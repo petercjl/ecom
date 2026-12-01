@@ -132,3 +132,55 @@ test('ROI workbook preserves all columns and validates the shop and requested da
   assert.equal(result.placeholderRows,1);
   await assert.rejects(parseItemRoiWorkbook(bytes,{...scope,shopName:'Wrong shop'}),{code:'REPORT_ROW_SCOPE_MISMATCH'});
 });
+
+test('item overall catalog selects shared and terminal fields, and accepts only complete periods', async () => {
+  const container = {id:'account-a',name:'Example'};
+  const connection = {endpoint:{sycmItemOverallReportProtocol:1}};
+  const base = ['sycm','item-overall','create','--container',container.name];
+  assert.throws(() => parse([...base,'--date-type','week','--start-date','2026-11-24','--end-date','2026-11-30']),{code:'INVALID_ARGUMENT'});
+  assert.throws(() => parse([...base,'--date-type','customDaySum','--device','pc','--start-date','2026-11-24','--end-date','2026-11-30']),{code:'INVALID_ARGUMENT'});
+  assert.equal(parse([...base,'--date-type','week','--start-date','2026-11-23','--end-date','2026-11-29']).command,'sycm item-overall create');
+  const result = await itemRoiCatalog({container:container.name,'date-type':'week',device:'pc'},{
+    discover:()=>connection,
+    list:async()=>({instance:{channel:'dev'},containers:[container]}),
+    request:async(_,req)=>{
+      const url = new URL(req.url);
+      const route = url.pathname.split('/').at(-1);
+      if (route!=='getAllShopListWithNoAuth.json') assert.equal(url.searchParams.get('dataDimension'),'整体');
+      if (route==='getValidDate.json') assert.equal(url.searchParams.get('dateType'),'week');
+      const responses = {
+        'getAllShopListWithNoAuth.json':[{haveAuth:true,shopName:'Example'}],
+        'getDateTypeList.json':['day','week','month','customDaySum'],
+        'getDimFilterList.json':[{columnName:'is_online',columnEnums:{Y:'在线',N:'下架'}}],
+        'getValidDate.json':{dateStart:'2026-09-01',dateEnd:'2026-11-29'},
+      };
+      return {data:{code:200,data:responses[route]}};
+    },
+    mailbox:async(_,payload)=>{
+      assert.equal(payload.method,'sycm.item-overall.report');
+      assert.equal(payload.params.dateType,'week');
+      return {containerId:container.id,businessOperation:'sycm.report.item-overall-fields',httpStatus:200,
+        data:{code:200,data:{needFilterDeviceType:true,indicators:{
+          item:{deviceType:'none',columnNameZh:'商品ID'},
+          uv:{deviceType:'0',columnNameZh:'商品访客数'},
+          pcUv:{deviceType:'1',columnNameZh:'PC端访客数'},
+          wirelessUv:{deviceType:'2',columnNameZh:'无线端访客数'},
+        }}}};
+    },
+  },true);
+  assert.deepEqual(result.dateTypes,['day','week','month','customDaySum']);
+  assert.deepEqual(result.availableDevices,['overall','pc','wireless']);
+  assert.deepEqual(result.fields.map(({name})=>name),['商品ID','PC端访客数']);
+});
+
+test('item overall decoder validates date ranges without changing platform period labels', async () => {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('data');
+  sheet.addRow(['统计日期','店铺名称','商品ID','商品访客数']);
+  sheet.addRow(['20261124~20261130','Example','999349616151',7]);
+  const buffer = await workbook.xlsx.writeBuffer();
+  const scope = {startDate:'2026-11-24',endDate:'2026-11-30',shopName:'Example',itemIds:[],dateType:'customDaySum',fieldNames:['商品访客数']};
+  assert.equal((await parseItemRoiWorkbook(buffer,scope)).rows[0][0],'20261124~20261130');
+  await assert.rejects(parseItemRoiWorkbook(buffer,{...scope,startDate:'2026-11-23'}),{code:'REPORT_ROW_SCOPE_MISMATCH'});
+  await assert.rejects(parseItemRoiWorkbook(buffer,{...scope,fieldNames:['PC端访客数']}),{code:'REPORT_WORKBOOK_INVALID'});
+});

@@ -2,4 +2,6 @@
 
 ## 2026-12-01
 
+Added the 商品 → 整体 route with date-grain and terminal-specific fields. It uses the same report lifecycle as daily ROI.
+
 Added the item ROI route and documented the CLI workflow, verification rules, and temporary report cleanup. The phase boundaries and delivered verification are tracked in the [Skill planning ledger](../planning/index.html).

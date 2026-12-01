@@ -7,6 +7,10 @@ import {businessResponse} from './sycm.mjs';
 const origin = 'https://sycm.taobao.com';
 const form = {channelName:'天猫淘宝', dataPlatform:'生意参谋', dataType:'商品', dataDimension:'经营投产比'};
 const page = '生意参谋-自助分析-取数报表-商品-经营投产比';
+const overallForm = {...form,dataDimension:'整体'};
+const overallPage = '生意参谋-自助分析-取数报表-商品-整体';
+const overallTypes = ['day','week','month','customDaySum'];
+const devices = {overall:'0',pc:'1',wireless:'2'};
 const idPattern = /^[1-9]\d{0,19}$/;
 const tempPrefix = 'ecom-roi-temp-';
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -20,18 +24,43 @@ function validDate(date) {
     new Date(date).toJSON()?.slice(0, 10) === date;
 }
 
-export function validateItemRoiOptions(action, options) {
+function dateTypeFor(options, overall) {
+  return overall ? options['date-type'] ?? 'day' : 'day';
+}
+
+function fullPeriods(dateType, startDate, endDate) {
+  if (dateType === 'week') {
+    return new Date(startDate).getUTCDay() === 1 && new Date(endDate).getUTCDay() === 0;
+  }
+  if (dateType === 'month') {
+    const end = new Date(endDate);
+    end.setUTCDate(end.getUTCDate() + 1);
+    return startDate.endsWith('-01') && end.getUTCDate() === 1;
+  }
+  return true;
+}
+
+export function validateItemRoiOptions(action, options, overall = false) {
+  const dateType = dateTypeFor(options,overall);
+  const device = options.device ?? 'overall';
+  if (overall && (!overallTypes.includes(dateType) || !Object.hasOwn(devices,device) ||
+      (dateType === 'customDaySum' && device !== 'overall'))) {
+    throw fail('INVALID_ARGUMENT', 'Use day, week, month or customDaySum; customDaySum provides only the overall terminal view');
+  }
   if (action === 'create') {
     const {['start-date']:startDate, ['end-date']:endDate} = options;
     if (!validDate(startDate) || !validDate(endDate) || startDate > endDate) {
       throw fail('INVALID_ARGUMENT', 'Specify a valid inclusive --start-date and --end-date in YYYY-MM-DD');
     }
-    if (Date.parse(endDate) - Date.parse(startDate) >= 90 * 86400000) {
+    if (!overall && Date.parse(endDate) - Date.parse(startDate) >= 90 * 86400000) {
       throw fail('INVALID_ARGUMENT', 'Select at most 90 calendar days per report');
+    }
+    if (!fullPeriods(dateType,startDate,endDate)) {
+      throw fail('INVALID_ARGUMENT', 'A weekly or monthly report requires complete Monday–Sunday weeks or calendar months');
     }
     if (options['item-ids'] !== undefined) productIds(options['item-ids']);
   } else if (['read','cleanup'].includes(action) && !idPattern.test(options['report-id'] ?? '')) {
-    throw fail('INVALID_ARGUMENT', 'Specify --report-id from the ROI report create result');
+    throw fail('INVALID_ARGUMENT', 'Specify --report-id from the item report create result');
   }
 }
 
@@ -44,7 +73,7 @@ function productIds(input) {
   return ids;
 }
 
-async function target(options, deps) {
+async function target(options, deps, overall) {
   const connection = (deps.discover ?? discover)(options);
   const listed = await (deps.list ?? readMailbox)(connection);
   const container = resolveContainer(listed.containers, options.container);
@@ -56,14 +85,15 @@ async function target(options, deps) {
     return businessResponse(result.data).data;
   }
   function requireProtocol() {
-    if (connection.endpoint.sycmRoiReportProtocol !== 1) {
-      throw fail('BROWSER_UPGRADE_REQUIRED', 'This Ecom build does not support native ROI report creation and cleanup');
+    if (connection.endpoint[overall ? 'sycmItemOverallReportProtocol' : 'sycmRoiReportProtocol'] !== 1) {
+      throw fail('BROWSER_UPGRADE_REQUIRED', 'This Ecom build does not support native operations for the requested item report');
     }
   }
   async function post(action, params) {
     requireProtocol();
-    const result = await (deps.mailbox ?? callMailbox)(connection, {method:'sycm.roi.report',containerId:container.id,action,params}, 60000);
-    if (result.containerId !== container.id || result.businessOperation !== 'sycm.report.roi-' + action ||
+    const kind = overall ? 'item-overall' : 'roi';
+    const result = await (deps.mailbox ?? callMailbox)(connection, {method:'sycm.'+kind+'.report',containerId:container.id,action,params}, 60000);
+    if (result.containerId !== container.id || result.businessOperation !== 'sycm.report.'+kind+'-' + action ||
         result.httpStatus !== 200 || !Object.hasOwn(result, 'data')) {
       throw fail('PROTOCOL_MISMATCH', 'ROI report response does not match the selected container or operation', {executed:'unknown'});
     }
@@ -72,8 +102,15 @@ async function target(options, deps) {
   return {publicTarget, read, post, requireProtocol};
 }
 
-export async function itemRoiCatalog(options, deps = {}) {
-  return (await catalog(await target(options, deps))).summary;
+export async function itemRoiCatalog(options, deps = {}, overall = false) {
+  validateItemRoiOptions('catalog',options,overall);
+  const current = await target(options,deps,overall);
+  const dateType = dateTypeFor(options,overall);
+  const {summary} = await catalog(current,overall,dateType);
+  if (!overall) return summary;
+  const fields = await current.post('fields', {dims:{is_online:allStatuses},dateType});
+  const availableDevices = fields?.needFilterDeviceType === true ? Object.keys(devices) : ['overall'];
+  return {...summary,availableDevices,fields:selectIndicators(fields,overall,options.device ?? 'overall').map(({code,name})=>({code,name}))};
 }
 
 async function listSources(read) {
@@ -84,14 +121,15 @@ async function listSources(read) {
   return sourceShops;
 }
 
-async function catalog({publicTarget,read}) {
+async function catalog({publicTarget,read}, overall, dateType) {
   const sourceShops = await listSources(read);
-  const dateTypes = await read('getDateTypeList', form);
-  if (!Array.isArray(dateTypes) || !dateTypes.includes('day')) {
-    throw fail('BUSINESS_RESPONSE_INVALID', 'The platform did not return the daily report grain');
+  const selectedForm = overall ? overallForm : form;
+  const dateTypes = await read('getDateTypeList', selectedForm);
+  if (!Array.isArray(dateTypes) || !dateTypes.includes(dateType)) {
+    throw fail('DATE_TYPE_UNAVAILABLE', 'The requested grain is not in the current report catalog');
   }
-  const dates = await read('getValidDate', {...form, dateType:'day'});
-  const filters = await read('getDimFilterList', form);
+  const dates = await read('getValidDate', {...selectedForm,dateType});
+  const filters = await read('getDimFilterList', selectedForm);
   const startDate = dates?.dateStart?.slice?.(0, 10);
   const endDate = dates?.dateEnd?.slice?.(0, 10);
   const status = Array.isArray(filters) && filters.find(filter => filter?.columnName === 'is_online');
@@ -103,9 +141,10 @@ async function catalog({publicTarget,read}) {
   return {
     sourceShops,
     summary:{
-      ok:true, schemaVersion:1, ...publicTarget, page,
+      ok:true, schemaVersion:1, ...publicTarget, page:overall ? overallPage : page,
       sourceShops:sourceShops.map(shop => shop.shopName),
-      dateType:'day', supportedDateRange:{startDate,endDate}, productStatuses,
+      dateType, supportedDateRange:{startDate,endDate}, productStatuses,
+      ...(overall ? {dateTypes:overallTypes.filter(type=>dateTypes.includes(type))} : {}),
     },
   };
 }
@@ -118,32 +157,46 @@ function singleSource(shops) {
   return {id,name:shop.shopName};
 }
 
-export async function createItemRoiReport(options, deps = {}) {
-  validateItemRoiOptions('create', options);
-  const current = await target(options, deps);
+function selectIndicators(fieldData, overall, device) {
+  const definitions = fieldData?.indicators;
+  if (!definitions || typeof definitions !== 'object' || Array.isArray(definitions) ||
+      (!overall && fieldData.needFilterDeviceType === true)) {
+    throw fail('BUSINESS_RESPONSE_INVALID', 'Unexpected item report field catalog');
+  }
+  if (overall && device !== 'overall' && fieldData.needFilterDeviceType !== true) {
+    throw fail('DEVICE_UNAVAILABLE', 'The selected report grain does not offer this terminal');
+  }
+  const selected = Object.entries(definitions)
+    .filter(([,field]) => !overall || fieldData.needFilterDeviceType !== true ||
+      [undefined,null,'none',devices[device]].includes(field.deviceType == null ? field.deviceType : String(field.deviceType)))
+    .sort(([,a],[,b]) => Number(a.columnIndex || 0) - Number(b.columnIndex || 0))
+    .map(([code,field]) => ({code,name:field.columnNameZh || code}));
+  if (!selected.length) throw fail('BUSINESS_RESPONSE_INVALID', 'The item report has no fields for the selected terminal');
+  return selected;
+}
+
+export async function createItemRoiReport(options, deps = {}, overall = false) {
+  validateItemRoiOptions('create', options, overall);
+  const current = await target(options, deps, overall);
   current.requireProtocol();
-  const {sourceShops, summary:{supportedDateRange}} = await catalog(current);
+  const dateType = dateTypeFor(options,overall);
+  const device = overall ? options.device ?? 'overall' : undefined;
+  const {sourceShops, summary:{supportedDateRange}} = await catalog(current,overall,dateType);
   const shop = singleSource(sourceShops);
   const {['start-date']:startDate, ['end-date']:endDate} = options;
   if (startDate < supportedDateRange.startDate || endDate > supportedDateRange.endDate) {
     throw fail('DATE_OUT_OF_RANGE', 'The requested dates are outside the current platform range');
   }
   const dims = {is_online:allStatuses};
-  const fieldData = await current.post('fields', {dims});
-  const definitions = fieldData?.indicators;
-  if (!definitions || typeof definitions !== 'object' || Array.isArray(definitions) ||
-      fieldData.needFilterDeviceType === true || !Object.keys(definitions).length) {
-    throw fail('BUSINESS_RESPONSE_INVALID', 'Missing all-device ROI field definitions in the live catalog');
-  }
-  const indicators = Object.entries(definitions)
-    .sort(([,a],[,b]) => Number(a.columnIndex || 0) - Number(b.columnIndex || 0))
-    .map(([key]) => key);
+  const grain = overall ? {dateType} : {};
+  const fieldData = await current.post('fields', {dims,...grain});
+  const indicators = selectIndicators(fieldData,overall,device).map(({code})=>code);
   const itemIds = productIds(options['item-ids']);
-  const reportName = tempPrefix + randomUUID();
+  const reportName = (overall ? 'ecom-overall-temp-' : tempPrefix) + randomUUID();
   let created;
   try {
     created = await current.post('create', {
-      shopIds:[shop.id], dims, indicators, itemIds, startDate, endDate, reportName,
+      shopIds:[shop.id], dims, indicators, itemIds, startDate, endDate, reportName,...grain,
     });
   } catch (error) {
     error.recovery ??= {reportName,action:'Look up this exact generated name before retrying creation if the outcome is unknown.'};
@@ -154,9 +207,9 @@ export async function createItemRoiReport(options, deps = {}) {
     throw fail('BUSINESS_RESPONSE_INVALID', 'The platform did not return the new report ID', {executed:'unknown',recovery:{reportName}});
   }
   return {
-    ok:true, schemaVersion:1, ...current.publicTarget, page, reportId, reportName,
+    ok:true, schemaVersion:1, ...current.publicTarget, page:overall ? overallPage : page, reportId, reportName,
     shopName:shop.name, requestedPeriod:{startDate,endDate}, itemIds, productStatuses:allStatuses,
-    indicatorCount:indicators.length,
+    indicatorCount:indicators.length, ...(overall ? {dateType,device} : {}),
   };
 }
 
@@ -169,16 +222,17 @@ function arrayField(value) {
   throw fail('BUSINESS_RESPONSE_INVALID', 'Unexpected ROI report definition');
 }
 
-async function reportDefinition(read, reportId) {
+async function reportDefinition(read, reportId, overall) {
   const meta = await read('getReportById', {reportId});
   const startDate = meta?.startDate?.slice?.(0,10);
   const endDate = meta?.endDate?.slice?.(0,10);
-  if (String(meta?.id) !== reportId || meta.dateType !== 'day' ||
-      !['channelName','dataPlatform','dataType','dataDimension'].every(key => meta[key] === form[key]) ||
+  if (String(meta?.id) !== reportId || !(overall ? overallTypes : ['day']).includes(meta.dateType) ||
+      !['channelName','dataPlatform','dataType','dataDimension'].every(key => meta[key] === (overall ? overallForm : form)[key]) ||
       !validDate(startDate) || !validDate(endDate) || startDate > endDate) {
-    throw fail('REPORT_MISMATCH', 'The report is not a daily item ROI report');
+    throw fail('REPORT_MISMATCH', 'The saved report does not match the requested item report dimension');
   }
-  return {reportName:meta.reportName,startDate,endDate,itemIds:arrayField(meta.itemIds),shopIds:arrayField(meta.shopIds)};
+  return {reportName:meta.reportName,startDate,endDate,itemIds:arrayField(meta.itemIds),shopIds:arrayField(meta.shopIds),
+    ...(overall ? {dateType:meta.dateType,indicators:arrayField(meta.indicators)} : {})};
 }
 
 async function downloadReport({read}, reportId, deps) {
@@ -220,6 +274,18 @@ async function fetchWorkbook(value, fetchImpl) {
   }
 }
 
+function cellPeriod(text, dateType) {
+  if (dateType === 'day') {
+    const date = text.slice(0,10);
+    return validDate(date) ? [date,date] : [];
+  }
+  const match = /^(\d{4}-?\d{2}-?\d{2})\s*[~～至]\s*(\d{4}-?\d{2}-?\d{2})$/.exec(text);
+  if (!match) return [];
+  const dates = match.slice(1).map(date=>date.length===8 ?
+    date.slice(0,4)+'-'+date.slice(4,6)+'-'+date.slice(6) : date);
+  return dates.every(validDate) ? dates : [];
+}
+
 export async function parseItemRoiWorkbook(buffer, expected) {
   let sheet;
   try {
@@ -237,8 +303,9 @@ export async function parseItemRoiWorkbook(buffer, expected) {
   const columns = Array.from({length:sheet.columnCount}, (_,i) => sheet.getCell(1,i+1).text.trim());
   const [dateColumn,shopColumn,itemColumn] = ['统计日期','店铺名称','商品ID'].map(header => columns.indexOf(header));
   if ([dateColumn,shopColumn,itemColumn].includes(-1) || columns.some(column => !column) ||
-      new Set(columns).size !== columns.length) {
-    throw fail('REPORT_WORKBOOK_INVALID', 'The ROI workbook is missing expected unique columns');
+      new Set(columns).size !== columns.length ||
+      expected.fieldNames?.some(name=>!columns.includes(name))) {
+    throw fail('REPORT_WORKBOOK_INVALID', 'The item report workbook is missing expected unique columns');
   }
   const rows = [];
   let placeholderRows = 0;
@@ -250,9 +317,14 @@ export async function parseItemRoiWorkbook(buffer, expected) {
       if (texts.some(Boolean)) placeholderRows++;
       continue;
     }
-    const date = texts[dateColumn].slice(0,10);
+    const dateType = expected.dateType ?? 'day';
+    const [start,end] = cellPeriod(texts[dateColumn],dateType);
     const item = texts[itemColumn];
-    if (!validDate(date) || date < expected.startDate || date > expected.endDate ||
+    if (!start || start < expected.startDate || end > expected.endDate || start > end ||
+        !fullPeriods(dateType,start,end) ||
+        (dateType === 'week' && Date.parse(end)-Date.parse(start)!==6*86400000) ||
+        (dateType === 'month' && start.slice(0,7)!==end.slice(0,7)) ||
+        (dateType === 'customDaySum' && (start!==expected.startDate || end!==expected.endDate)) ||
         texts[shopColumn] !== expected.shopName || !idPattern.test(item) ||
         (allowedIds.size && !allowedIds.has(item))) {
       throw fail('REPORT_ROW_SCOPE_MISMATCH', 'The workbook contains a row outside the expected shop, dates or product scope');
@@ -261,7 +333,7 @@ export async function parseItemRoiWorkbook(buffer, expected) {
       if (typeof cell.value === 'number' && Number.isFinite(cell.value)) return cell.value;
       return !texts[idx] || texts[idx].toUpperCase() === 'NULL' ? null : texts[idx];
     });
-    row[dateColumn] = date;
+    row[dateColumn] = dateType === 'day' ? start : texts[dateColumn];
     row[itemColumn] = item;
     rows.push(row);
   }
@@ -272,24 +344,39 @@ export async function parseItemRoiWorkbook(buffer, expected) {
   };
 }
 
-export async function readItemRoiReport(options, deps = {}) {
-  validateItemRoiOptions('read', options);
+async function overallReportFields(current, definition) {
+  const fields = await current.post('fields',{dims:{is_online:allStatuses},dateType:definition.dateType});
+  const definedCodes = new Set(definition.indicators);
+  for (const device of fields?.needFilterDeviceType === true ? Object.keys(devices) : ['overall']) {
+    const selected = selectIndicators(fields,true,device);
+    if (selected.length === definedCodes.size && selected.every(({code})=>definedCodes.has(code))) {
+      return {device,fieldNames:selected.map(({name})=>name)};
+    }
+  }
+  throw fail('REPORT_FIELD_MISMATCH','The report does not match a complete terminal field set in the current catalog');
+}
+
+export async function readItemRoiReport(options, deps = {}, overall = false) {
+  validateItemRoiOptions('read', options, overall);
   if (options.out && exists(options.out)) throw fail('OUTPUT_EXISTS', 'Choose a new output path for the JSON result');
-  const current = await target(options, deps);
+  const current = await target(options, deps, overall);
   const reportId = options['report-id'];
-  const definition = await reportDefinition(current.read, reportId);
+  const definition = await reportDefinition(current.read, reportId, overall);
   const shop = singleSource(await listSources(current.read));
   if (definition.shopIds.length !== 1 || definition.shopIds[0] !== shop.id) {
     throw fail('REPORT_SHOP_MISMATCH', 'The report does not belong to the selected shop');
   }
   const {startDate,endDate,itemIds} = definition;
+  const fieldScope = overall ? await overallReportFields(current,definition) : null;
   const data = await (deps.parseWorkbook ?? parseItemRoiWorkbook)(await downloadReport(current, reportId, deps), {
     startDate,endDate,itemIds,shopName:shop.name,
+    ...(fieldScope ? {fieldNames:fieldScope.fieldNames,dateType:definition.dateType} : {}),
   });
   const {rows, ...summary} = data;
   const result = {
-    ok:true, schemaVersion:1, ...current.publicTarget, page, reportId, shopName:shop.name,
+    ok:true, schemaVersion:1, ...current.publicTarget, page:overall ? overallPage : page, reportId, shopName:shop.name,
     requestedPeriod:{startDate,endDate}, requestedItemIds:itemIds, ...summary,
+    ...(fieldScope ? {device:fieldScope.device,dateType:definition.dateType} : {}),
   };
   if (options.out) {
     writeNew(options.out,{...result,rows});
@@ -298,16 +385,17 @@ export async function readItemRoiReport(options, deps = {}) {
   return {...result,rows};
 }
 
-export async function cleanupItemRoiReport(options, deps = {}) {
-  validateItemRoiOptions('cleanup', options);
-  const current = await target(options, deps);
+export async function cleanupItemRoiReport(options, deps = {}, overall = false) {
+  validateItemRoiOptions('cleanup', options, overall);
+  const current = await target(options, deps, overall);
   current.requireProtocol();
   const reportId = options['report-id'];
-  const definition = await reportDefinition(current.read, reportId);
+  const definition = await reportDefinition(current.read, reportId, overall);
+  const prefix = overall ? 'ecom-overall-temp-' : tempPrefix;
   const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-  if (!definition.reportName?.startsWith(tempPrefix) ||
-      !uuidPattern.test(definition.reportName.slice(tempPrefix.length))) {
-    throw fail('REPORT_NOT_OWNED', 'Only a temporary ROI report created by this Ecom instance can be cleaned up');
+  if (!definition.reportName?.startsWith(prefix) ||
+      !uuidPattern.test(definition.reportName.slice(prefix.length))) {
+    throw fail('REPORT_NOT_OWNED', 'Only a temporary item report created by this Ecom instance can be cleaned up');
   }
   await current.post('delete',{reportId});
   return {ok:true,schemaVersion:1,...current.publicTarget,reportId,temporaryReportDeleted:true};

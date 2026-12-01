@@ -1,5 +1,7 @@
 # Item ROI reference provenance
 
+The item performance route uses the live field and date catalogs and validates the returned columns and period labels. Use the planning ledger for verification scope and known limits for each revision.
+
 Coverage: sufficient for daily item ROI retrieval through the four declared commands. Live retention, account permissions, and the set of returned products depend on the platform. Runtime verification covers macOS Ecom Dev for this workflow.
 
 Source classes: W / U / E / A (reference, user-confirmed, verified execution, proposed).

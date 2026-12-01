@@ -1,6 +1,6 @@
 ---
 name: ecom-cli
-description: Use Ecom for configurable URL-to-container opening rules, browser memory diagnostics and automatic idle sleep settings, on-demand startup restoration and background restore limits, protected tab sleep/wake, account container inspection, opening and signing in to a shop through the Ecom desktop, registered Shengyicanmou data reads and daily item ROI reports, local mutation planning, authorized Qianniu login recovery, Xiaohongshu search and ordinary image note preparation or publication, native-session requests, or CLI and companion Skill maintenance. Business analysis and operating decisions belong to the caller.
+description: Use Ecom for configurable URL-to-container opening rules, browser memory diagnostics and automatic idle sleep settings, on-demand startup restoration and background restore limits, protected tab sleep/wake, account container inspection, opening and signing in to a shop through the Ecom desktop, registered Shengyicanmou reads and item performance or ROI reports, local mutation planning, authorized Qianniu login recovery, Xiaohongshu search and ordinary image note preparation or publication, native-session requests, or CLI and companion Skill maintenance. Business analysis and operating decisions belong to the caller.
 ---
 
 # Ecom CLI
@@ -97,6 +97,8 @@ Use this branch for ordinary image notes in a specified Xiaohongshu container. T
 ## Registered business operations
 
 For 「生意参谋 → 自助分析 → 取数报表 → 商品 → 经营投产比」, load the [item ROI route](references/queries/sycm-item-roi.md) on demand at operation selection. It coordinates the item ROI catalog, creation, full read, and cleanup commands. Return to result validation once the run has a read result and a separate cleanup disposition. Keep unrelated references and maintenance provenance deferred.
+
+For 「生意参谋 → 自助分析 → 取数报表 → 商品 → 整体」, load the [item performance route](references/queries/sycm-item-overall.md) at operation selection. It handles overall terminal metrics and explicit grain or terminal choices. Return with the full JSON and cleanup result.
 
 For a named shop's business data, run the [shop data workflow](references/sycm.md#shop-data-workflow) end to end. The Agent owns opening Ecom if needed, selecting the requested container, recovering an eligible browser-managed login and fetching the data. Report the requested business result. Bring the user in if the platform requires manual login or verification. For mutation planning, follow its separate branch in the [business contract](references/sycm.md#mutation-plan-flow). The business registry is bundled with this runtime. Inspect `sycm schema --operation ID --json` for endpoint requirements and preserve the requested dates.
 

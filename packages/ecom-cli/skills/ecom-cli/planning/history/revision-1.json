@@ -1,0 +1,83 @@
+{
+  "language": "zh-CN",
+  "title": "Ecom CLI 配套 Skill · 商品经营投产比",
+  "summary": "由现有 ecom-cli Skill 协调四个后台命令，完成生意参谋逐日经营投产比取数。",
+  "revision": 1,
+  "status": "DELIVERED",
+  "input": "目标淘宝店铺、明确日期范围、可选商品 ID。",
+  "output": "完整的结构化 JSON，实际取数范围、商品数、行数和临时报表清理状态。",
+  "steps": [
+    {
+      "name": "确认店铺和取数范围",
+      "input": "用户指定的店铺、起止日期或最近几天，以及可选的商品 ID。",
+      "work": "找到店铺和可查日期，明确查询某些商品还是所有商品。",
+      "handoff": "固定同一个 Ecom 实例和店铺，交给下一步。",
+      "method": "用 Ecom CLI 列出容器并核对唯一准确名称，再调用 catalog 查实时日期范围和商品状态。最近 N 天取截至昨天的 N 个完整日。",
+      "evidence": "用户确认的命令分工、实时目录以及已验证的日期样本。",
+      "decision": "查所有商品时省略商品 ID。显式给了商品 ID 时按指定范围查询。",
+      "exception": "店铺名称不完全匹配或出现多个候选时，请用户确认；日期越界时说明可查范围。",
+      "acceptance": "目标店铺和查询日期均明确、合法。"
+    },
+    {
+      "name": "创建本次查询的报表",
+      "input": "已确认的 Ecom 实例、店铺、商品范围和日期。",
+      "work": "在同一店铺创建本次取数用的临时报表。",
+      "handoff": "保存报表 ID、唯一临时名称和请求范围，供读取和收尾使用。",
+      "method": "调用 create，使用实时全部指标，默认包含当前在线和已下架商品，按日查询并关闭自动更新。",
+      "evidence": "tbcli 已验证的后台报表生成工作流和 Ecom 业务能力设计。",
+      "decision": "判断创建是否真实成功，以平台回执的报表 ID 为准。",
+      "exception": "结果未知时按唯一临时名称查证，避免重复创建。",
+      "acceptance": "CLI 回传实际报告 ID 与本次店铺和日期。"
+    },
+    {
+      "name": "读取并核对完整明细",
+      "input": "本次临时报表 ID 和业务范围。",
+      "work": "读取生意参谋生成的逐日经营投产比明细并核对。",
+      "handoff": "保留 JSON、商品数、记录数和实际覆盖日期。",
+      "method": "调用 read 等待平台生成完整文件并解析 JSON。校验店铺、商品、日期和必要字段；临时平台文件由 CLI 处理。",
+      "evidence": "tbcli 的完整工作簿链路，以及预览曾有 30 行上限的实测。",
+      "decision": "日期缺行保留为缺项。遇到平台截断信号后按适用边界拆分再取。",
+      "exception": "出现错店、超出日期、截断或异常文件时不当作完成。",
+      "acceptance": "结构化业务明细通过平台范围校验，并区分空结果、数据缺项和失败。"
+    },
+    {
+      "name": "清理并交付结果",
+      "input": "报表 ID、执行结果和独立保存的数据。",
+      "work": "清理当前任务的临时报表，汇报查询口径和数据。",
+      "handoff": "向用户交付 JSON 及覆盖说明。",
+      "method": "调用 cleanup，仅删除同一实例和容器中本次创建的报表。报告取数证据、清理状态和需要复查的缺项。",
+      "evidence": "已确认的临时报表所有权检查和用户授权的取数流程。",
+      "decision": "数据成功和清理成功分别记录。",
+      "exception": "清理失败时保留读取结果和报表 ID，按条件恢复清理，避免删除其他报表。",
+      "acceptance": "交付数据路径和清理回执，或明确交代未完成的步骤。"
+    }
+  ],
+  "knowledgeDesign": {
+    "mode": "hybrid",
+    "profile": "shareable",
+    "wikiAccess": "not-requested",
+    "entry": "references/index.md",
+    "strategyFiles": [
+      "references/topics/sycm-item-roi.md"
+    ]
+  },
+  "openDecisions": [],
+  "scope": "更新现有 ecom-cli 的 SKILL.md 和取数主题参考，新增唯一的 Skill 规划台账与配套原稿、生成脚本、历史。技能适用于具备本地 CLI 执行能力的 Agent。",
+  "verification": "用 macOS Ecom Dev 的已授权店铺取最近七天所有商品的明细。核对日期、店铺、数据行和商品 ID，并验证清理。报告已核实的平台范围。",
+  "template": {
+    "name": "skill-flow-explainer",
+    "version": "0.1.2",
+    "sha256": "7e7b17c3b83dd8c05e9ea1a0bc15f6f4ed427649c1aebd7313862b6d9db7a72f"
+  },
+  "changeHistory": [
+    {
+      "revision": 1,
+      "kind": "baseline",
+      "date": "2026-12-01",
+      "change": "补齐商品经营投产比的四步 CLI 取数流程和首份规划台账。",
+      "reason": "让 Agent 能固定目标店铺、按用户指定范围获取完整明细，并核对临时报表清理。",
+      "validation": "macOS Ecom Dev 已用真实店铺完成最近七天全商品取数。解码明细总行数与平台一致，已确认报表删除。完整 CLI 测试通过。",
+      "skillVersion": "0.6.8"
+    }
+  ]
+}

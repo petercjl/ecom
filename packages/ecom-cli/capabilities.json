@@ -661,6 +661,190 @@
         "temporaryReportDeleted": "True on successful deletion"
       }
     },
+    "sycm item-overall catalog": {
+      "description": "Read the live date grains, date window, authorized shop, product statuses and terminal fields for 商品-整体.",
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--date-type": {
+          "type": "string",
+          "enum": [
+            "day",
+            "week",
+            "month",
+            "customDaySum"
+          ],
+          "default": "day"
+        },
+        "--device": {
+          "type": "string",
+          "enum": [
+            "overall",
+            "pc",
+            "wireless"
+          ],
+          "default": "overall"
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Read the selected native Ecom container report catalog.",
+      "output": {
+        "page": "Full business page path",
+        "sourceShops": "Shop names authorized as report sources in this container",
+        "dateType": "Selected platform time grain",
+        "supportedDateRange": "First and last selectable calendar days",
+        "productStatuses": "Platform codes and labels for online and delisted products",
+        "fields": "Live fields for the selected terminal and grain",
+        "availableDevices": "Terminals supported for the selected grain",
+        "dateTypes": "All currently supported grains"
+      },
+      "requires": {
+        "sycmItemOverallReportProtocol": 1
+      }
+    },
+    "sycm item-overall create": {
+      "description": "Create a temporary 商品-整体 report for the requested grain and terminal, with every applicable field.",
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--start-date": {
+          "type": "string",
+          "required": true
+        },
+        "--end-date": {
+          "type": "string",
+          "required": true
+        },
+        "--item-ids": {
+          "type": "string",
+          "description": "Comma-separated product IDs. Omit to select all products."
+        },
+        "--date-type": {
+          "type": "string",
+          "enum": [
+            "day",
+            "week",
+            "month",
+            "customDaySum"
+          ],
+          "default": "day"
+        },
+        "--device": {
+          "type": "string",
+          "enum": [
+            "overall",
+            "pc",
+            "wireless"
+          ],
+          "default": "overall"
+        }
+      },
+      "sideEffects": "external-write",
+      "authorization": "Creates one non-updating temporary platform report in the selected shop.",
+      "requires": {
+        "sycmItemOverallReportProtocol": 1
+      },
+      "output": {
+        "reportId": "Temporary report ID to pass to read and cleanup",
+        "reportName": "Unique name for recovery",
+        "requestedPeriod": "Inclusive calendar dates",
+        "itemIds": "Empty array for all products",
+        "dateType": "Selected platform time grain",
+        "device": "The platform terminal scope: overall, pc or wireless"
+      }
+    },
+    "sycm item-overall read": {
+      "description": "Get and validate the full 商品-整体 data file as JSON.",
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--report-id": {
+          "type": "string",
+          "required": true
+        },
+        "--out": {
+          "type": "string",
+          "description": "Optional new local JSON output path; stdout then contains the summary."
+        }
+      },
+      "sideEffects": "external-write",
+      "authorization": "Triggers report-file generation. Writes a new local JSON file only when requested.",
+      "output": {
+        "columns": "Ordered workbook column names",
+        "rows": "Row arrays in column order, omitted from stdout with --out",
+        "returnedItemIds": "Unique product IDs returned for the requested dates",
+        "rowCount": "Verified business rows",
+        "dataStatus": "data, empty, or all-null-placeholder",
+        "device": "The platform terminal scope: overall, pc or wireless"
+      },
+      "requires": {
+        "sycmItemOverallReportProtocol": 1
+      }
+    },
+    "sycm item-overall cleanup": {
+      "description": "Remove only a 商品-整体 report created by the same Ecom instance and container.",
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--report-id": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "sideEffects": "external-write",
+      "authorization": "Deletes only the temporary report owned by the selected native instance and container.",
+      "requires": {
+        "sycmItemOverallReportProtocol": 1
+      },
+      "output": {
+        "reportId": "Report identity",
+        "temporaryReportDeleted": "True on successful deletion"
+      }
+    },
     "sycm run": {
       "options": {
         "--json": {
