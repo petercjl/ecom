@@ -673,6 +673,289 @@
         "temporaryReportDeleted": "True on successful deletion"
       }
     },
+    "sycm item-report list": {
+      "description": "List the supported 商品 reports and exact platform paths.",
+      "options": {
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "none"
+    },
+    "sycm item-report catalog": {
+      "description": "Read the live date window, filters and fields for a 商品 report.",
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--date-type": {
+          "type": "string",
+          "enum": [
+            "day",
+            "week",
+            "month",
+            "customDaySum"
+          ]
+        },
+        "--device": {
+          "type": "string",
+          "enum": [
+            "overall",
+            "pc",
+            "wireless"
+          ],
+          "default": "overall"
+        },
+        "--dataset": {
+          "type": "string",
+          "required": true,
+          "enum": [
+            "sku",
+            "bundle",
+            "traffic-source-new",
+            "traffic-detail-new",
+            "traffic-audience-new",
+            "traffic-source",
+            "traffic-detail",
+            "traffic-audience",
+            "refund-overall",
+            "refund-completed",
+            "refund-time",
+            "refund-status",
+            "refund-reason",
+            "lost-competing-shops",
+            "refund-sku"
+          ]
+        },
+        "--filters-json": {
+          "type": "string",
+          "description": "Object with live enum filter keys and arrays of selected value codes."
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Read the selected native Ecom container report catalog.",
+      "output": {
+        "page": "Full business page path",
+        "sourceShops": "Shop names authorized as report sources in this container",
+        "dateType": "Selected platform time grain",
+        "supportedDateRange": "First and last selectable calendar days",
+        "fields": "Live fields for the selected terminal and grain",
+        "availableDevices": "Terminals supported for the selected grain",
+        "dateTypes": "All currently supported grains",
+        "filters": "Available enum codes and selected values for this report"
+      },
+      "requires": {
+        "sycmItemTableReportProtocol": 1
+      }
+    },
+    "sycm item-report create": {
+      "description": "Create one non-updating 商品 report using all applicable fields.",
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--start-date": {
+          "type": "string",
+          "required": true
+        },
+        "--end-date": {
+          "type": "string",
+          "required": true
+        },
+        "--item-ids": {
+          "type": "string",
+          "description": "Comma-separated product IDs. Omit to select all products."
+        },
+        "--date-type": {
+          "type": "string",
+          "enum": [
+            "day",
+            "week",
+            "month",
+            "customDaySum"
+          ]
+        },
+        "--device": {
+          "type": "string",
+          "enum": [
+            "overall",
+            "pc",
+            "wireless"
+          ],
+          "default": "overall"
+        },
+        "--dataset": {
+          "type": "string",
+          "required": true,
+          "enum": [
+            "sku",
+            "bundle",
+            "traffic-source-new",
+            "traffic-detail-new",
+            "traffic-audience-new",
+            "traffic-source",
+            "traffic-detail",
+            "traffic-audience",
+            "refund-overall",
+            "refund-completed",
+            "refund-time",
+            "refund-status",
+            "refund-reason",
+            "lost-competing-shops",
+            "refund-sku"
+          ]
+        },
+        "--filters-json": {
+          "type": "string",
+          "description": "Object with live enum filter keys and arrays of selected value codes."
+        }
+      },
+      "sideEffects": "external-write",
+      "authorization": "Creates one non-updating temporary platform report in the selected shop.",
+      "requires": {
+        "sycmItemTableReportProtocol": 1
+      },
+      "output": {
+        "reportId": "Temporary report ID to pass to read and cleanup",
+        "reportName": "Unique name for recovery",
+        "requestedPeriod": "Inclusive calendar dates",
+        "itemIds": "Empty array for all products",
+        "dateType": "Selected platform time grain",
+        "device": "The platform terminal scope: overall, pc or wireless"
+      }
+    },
+    "sycm item-report read": {
+      "description": "Download and verify the complete 商品 report as JSON.",
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--report-id": {
+          "type": "string",
+          "required": true
+        },
+        "--out": {
+          "type": "string",
+          "description": "Optional new local JSON output path; stdout then contains the summary."
+        },
+        "--dataset": {
+          "type": "string",
+          "required": true,
+          "enum": [
+            "sku",
+            "bundle",
+            "traffic-source-new",
+            "traffic-detail-new",
+            "traffic-audience-new",
+            "traffic-source",
+            "traffic-detail",
+            "traffic-audience",
+            "refund-overall",
+            "refund-completed",
+            "refund-time",
+            "refund-status",
+            "refund-reason",
+            "lost-competing-shops",
+            "refund-sku"
+          ]
+        }
+      },
+      "sideEffects": "external-write",
+      "authorization": "Triggers report-file generation. Writes a new local JSON file only when requested.",
+      "output": {
+        "columns": "Ordered workbook column names",
+        "rows": "Row arrays in column order, omitted from stdout with --out",
+        "returnedItemIds": "Unique product IDs returned for the requested dates",
+        "rowCount": "Verified business rows",
+        "dataStatus": "data, empty, or all-null-placeholder",
+        "device": "The platform terminal scope: overall, pc or wireless"
+      },
+      "requires": {
+        "sycmItemTableReportProtocol": 1
+      }
+    },
+    "sycm item-report cleanup": {
+      "description": "Remove a temporary 商品 report created by this instance and verify deletion.",
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--report-id": {
+          "type": "string",
+          "required": true
+        },
+        "--dataset": {
+          "type": "string",
+          "required": true,
+          "enum": [
+            "sku",
+            "bundle",
+            "traffic-source-new",
+            "traffic-detail-new",
+            "traffic-audience-new",
+            "traffic-source",
+            "traffic-detail",
+            "traffic-audience",
+            "refund-overall",
+            "refund-completed",
+            "refund-time",
+            "refund-status",
+            "refund-reason",
+            "lost-competing-shops",
+            "refund-sku"
+          ]
+        }
+      },
+      "sideEffects": "external-write",
+      "authorization": "Deletes only the temporary report owned by the selected native instance and container.",
+      "requires": {
+        "sycmItemTableReportProtocol": 1
+      },
+      "output": {
+        "reportId": "Report identity",
+        "temporaryReportDeleted": "True on successful deletion"
+      }
+    },
     "sycm item-overall catalog": {
       "description": "Read the live date grains, date window, authorized shop, product statuses and terminal fields for 商品-整体.",
       "options": {

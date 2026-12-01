@@ -184,3 +184,91 @@ test('item overall decoder validates date ranges without changing platform perio
   await assert.rejects(parseItemRoiWorkbook(buffer,{...scope,startDate:'2026-11-23'}),{code:'REPORT_ROW_SCOPE_MISMATCH'});
   await assert.rejects(parseItemRoiWorkbook(buffer,{...scope,fieldNames:['PC端访客数']}),{code:'REPORT_WORKBOOK_INVALID'});
 });
+
+
+test('legacy item traffic reads expanded headers and confirms deletion in the originating dataset', async () => {
+  const container = {id:'shop-id',name:'Example'};
+  const date = '2026-11-30';
+  const reportId = '42';
+  const options = {container:container.name,dataset:'traffic-source','report-id':reportId};
+  let deleted = false;
+  const metadata = {
+    id:reportId,channelName:'天猫淘宝',dataPlatform:'生意参谋',dataType:'商品',
+    dataDimension:'流量来源',dateType:'day',startDate:date,endDate:date,
+    shopIds:'["11"]',itemIds:'[]',dims:'{"own_principle":["nearest"]}',
+    indicators:'["item_id","src_name"]',reportName:'ecom-item-table-temp-088eba75-3c14-4983-8980-e6bf4b212d01',
+  };
+  const deps = {
+    discover:()=>({endpoint:{sycmItemTableReportProtocol:1}}),
+    list:async()=>({instance:{id:'dev-id'},containers:[container]}),
+    request:async (_connection,{url})=>{
+      switch(new URL(url).pathname.split('/').at(-1)) {
+        case 'getReportById.json': return {data:deleted ? {code:404} : {code:200,data:metadata}};
+        case 'getAllShopListWithNoAuth.json': return {data:{code:200,data:[{id:'11',shopName:'Example',haveAuth:true}]}};
+        case 'download.json': return {data:{code:200,data:{}}};
+        case 'queryDownloadUrl.json': return {data:{code:200,data:{
+          status:'1',url:'https://one-fetch-report.oss-cn-zhangjiakou.aliyuncs.com/reports/fixture.xlsx',
+        }}};
+        default: throw new Error('Unexpected report endpoint');
+      }
+    },
+    mailbox:async (_connection,payload)=>{
+      assert.equal(payload.dataset,'traffic-source');
+      assert.equal(payload.method,'sycm.item-tables.report');
+      let data = {};
+      if (payload.action === 'fields') {
+        assert.deepEqual(payload.params.dims,{own_principle:['nearest']});
+        data = {indicators:{item_id:{columnNameZh:'商品ID'},src_name:{columnNameZh:'流量来源'}}};
+      } else {
+        assert.equal(payload.action,'delete');
+        deleted = true;
+      }
+      return {containerId:container.id,businessOperation:'sycm.report.item-tables-'+payload.action,
+        httpStatus:200,data:{code:200,data}};
+    },
+    fetch:async()=>new Response(Buffer.from('fixture')),
+    parseWorkbook:async (_buffer,scope)=>{
+      assert.deepEqual(scope.fieldNames,['商品ID','一级流量来源','二级流量来源','三级流量来源']);
+      return {rows:[],rowCount:0,dataStatus:'empty'};
+    },
+  };
+  const result = await readItemRoiReport(options,deps,true);
+  assert.equal(result.dataset,'traffic-source');
+  assert.equal(result.dataStatus,'empty');
+  await assert.rejects(cleanupItemRoiReport({...options,dataset:'traffic-audience'},deps,true),{code:'REPORT_MISMATCH'});
+  assert.equal(deleted,false);
+  assert.equal((await cleanupItemRoiReport(options,deps,true)).temporaryReportDeleted,true);
+});
+
+
+test('refund report catalogs default to both time bases and disjoint refund scenes', async () => {
+  const container = {id:'shop-id',name:'Example'};
+  const filters = [
+    {filterType:'enum',columnName:'date_type',columnEnums:{pay:'订单支付时间',rfd:'退款完结时间'}},
+    {filterType:'enum',columnName:'case_scene',columnEnums:{ALL:'全部',THTK:'退货退款',WFHJTK:'未发货仅退款'}},
+  ];
+  const payloads = {
+    'getAllShopListWithNoAuth.json':[{id:'11',shopName:'Example',haveAuth:true}],
+    'getDateTypeList.json':['day','week','month'],
+    'getValidDate.json':{dateStart:'2026-09-01',dateEnd:'2026-11-30'},
+    'getDimFilterList.json':filters,
+  };
+  const calls = [];
+  const deps = {
+    discover:()=>({endpoint:{sycmItemTableReportProtocol:1}}),
+    list:async()=>({instance:{id:'dev-id'},containers:[container]}),
+    request:async (_connection,{url})=>({data:{code:200,data:payloads[new URL(url).pathname.split('/').at(-1)]}}),
+    mailbox:async (_connection,payload)=>{
+      calls.push(payload.params.dims);
+      return {containerId:container.id,businessOperation:'sycm.report.item-tables-fields',httpStatus:200,
+        data:{code:200,data:{indicators:{item_id:{columnNameZh:'商品ID'}}}}};
+    },
+  };
+  const options = {container:container.name,dataset:'refund-completed'};
+  await itemRoiCatalog(options,deps,true);
+  await itemRoiCatalog({...options,'filters-json':'{"date_type":["rfd"],"case_scene":["ALL"]}'},deps,true);
+  assert.deepEqual(calls,[
+    {date_type:['pay','rfd'],case_scene:['THTK','WFHJTK']},
+    {date_type:['rfd'],case_scene:['ALL']},
+  ]);
+});

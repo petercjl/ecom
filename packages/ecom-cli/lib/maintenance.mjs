@@ -11,7 +11,49 @@ const ownsReceipt=(receipt,target,agent)=>receipt?.target===target&&receipt?.age
 const isPredecessor=receipt=>pkg.name==='@lumyne/ecom-cli'&&receipt?.package===legacyPackage;
 const runtimeNames=['package.json','capabilities.json','bin','lib','scripts','skills','README.md','INSTALL.md','UPDATE.md','LICENSE'];
 const desktopModule='node_modules/agent-desktop';
-function runtimeFiles(base, dependency) {
+function workbookModules(base) {
+  const modules = new Map([[base,'']]);
+  const files = new Map();
+  function collect(owner, name) {
+    let lookup = owner;
+    let source;
+    for (;;) {
+      const candidate = path.join(lookup,'node_modules',name);
+      if (exists(path.join(candidate,'package.json'))) {
+        source = candidate;
+        break;
+      }
+      const parent = path.dirname(lookup);
+      if (parent === lookup) throw fail('WORKBOOK_DEPENDENCY_UNAVAILABLE','Missing workbook dependency: '+name);
+      lookup = parent;
+    }
+    if (modules.has(source)) return;
+    const destination = path.join(modules.get(lookup) ?? '', 'node_modules', name);
+    if (fs.lstatSync(source).isSymbolicLink()) throw fail('UNSAFE_PATH','Workbook packages must be physical directories');
+    modules.set(source,destination);
+    for (const entry of fs.readdirSync(source)) {
+      if (entry === 'node_modules') continue;
+      const input = path.join(source,entry);
+      const output = path.join(destination,entry);
+      const info = fs.lstatSync(input);
+      if (info.isDirectory()) {
+        for (const [file,hash] of Object.entries(tree(input))) {
+          files.set(path.join(output,file),{source:path.join(input,file),hash});
+        }
+      } else if (info.isFile() && info.nlink === 1) {
+        files.set(output,{source:input,hash:crypto.createHash('sha256').update(fs.readFileSync(input)).digest('hex')});
+      } else {
+        throw fail('UNSAFE_PATH','Workbook dependencies must contain ordinary files');
+      }
+    }
+    const manifest = JSON.parse(fs.readFileSync(path.join(source,'package.json'),'utf8'));
+    for (const child of Object.keys(manifest.dependencies ?? {})) collect(source,child);
+  }
+  if (pkg.dependencies?.['@excel.js/exceljs']) collect(base,'@excel.js/exceljs');
+  return files;
+}
+
+function runtimeFiles(base, dependency, workbook) {
   const files={};
   for(const name of runtimeNames) {
     const item=path.join(base,name);
@@ -23,6 +65,7 @@ function runtimeFiles(base, dependency) {
   if(dependency) for(const file of dependency.files) {
     files[desktopModule+'/'+file]=crypto.createHash('sha256').update(fs.readFileSync(path.join(dependency.directory,file))).digest('hex');
   }
+  for (const [name,{hash}] of workbook) files[name.split(path.sep).join('/')] = hash;
   return files;
 }
 function legacyBackup(target,backup) {
@@ -64,12 +107,15 @@ export function status(options,base=root) {
   let dependency,dependencyError;
   try { dependency=desktopDependency(base); }
   catch(e) { if(e.code!=='DESKTOP_DEPENDENCY_UNAVAILABLE')throw e;dependencyError=e.code; }
-  const canonicalRuntime=runtimeFiles(base,dependency);
+  let workbook = new Map();
+  try { workbook=workbookModules(base); }
+  catch(e) { if(e.code!=='WORKBOOK_DEPENDENCY_UNAVAILABLE')throw e;dependencyError ??= e.code; }
+  const canonicalRuntime=runtimeFiles(base,dependency,workbook);
   const runtimeCurrent=managed&&!dependencyError&&Object.entries(canonicalRuntime).every(([name,hash])=>files['.runtime/'+name]===hash)&&Object.keys(files).filter(n=>n.startsWith('.runtime/')).length===Object.keys(canonicalRuntime).length;
   let runtimeVersion;try{runtimeVersion=JSON.parse(fs.readFileSync(path.join(target,'.runtime/package.json'),'utf8')).version;}catch{}
   const current=!!(managed&&!edited&&canonicalCurrent&&runtimeCurrent&&runtimeVersion===identity.version&&receipt.version===identity.version);
   const layoutRecovery=managed&&legacyBackup(target,receipt.backup);
-  return {...identity,target,installed,managed,current,edited:!!edited,adapter:'generic',agent:options.agent,entry:path.join(target,'.runtime/bin/ecom-cli.mjs'),verification:{verified:current,algorithm:'sha256',...(dependencyError?{dependencyError}:{})},recovery:{required:installed&&(!current||layoutRecovery),action:edited?'Preserve local edits; reconcile them before update':predecessor?'Run skill migrate --from-package '+legacyPackage+' for this exact target':dependencyError?'Restore the desktop dependency in the source npm installation before updating this target':layoutRecovery?'Run skill update using this new entry to relocate legacy backups outside host discovery':'Run skill update for this exact target'},hostDiscovery:{authority:'host',verified:false},migration:{available:!!predecessor,fromPackage:predecessor?legacyPackage:null,toPackage:pkg.name,explicitCommand:'skill migrate --from-package '+legacyPackage},...(recognized?{installedVersion:receipt.version,installedPackage:receipt.package,backup:receipt.backup??null,migratedBackups:receipt.migratedBackups??[]}:{})};
+  return {...identity,target,installed,managed,current,edited:!!edited,adapter:'generic',agent:options.agent,entry:path.join(target,'.runtime/bin/ecom-cli.mjs'),verification:{verified:current,algorithm:'sha256',...(dependencyError?{dependencyError}:{})},recovery:{required:installed&&(!current||layoutRecovery),action:edited?'Preserve local edits; reconcile them before update':predecessor?'Run skill migrate --from-package '+legacyPackage+' for this exact target':dependencyError?'Restore the runtime dependencies in the source npm installation before updating this target':layoutRecovery?'Run skill update using this new entry to relocate legacy backups outside host discovery':'Run skill update for this exact target'},hostDiscovery:{authority:'host',verified:false},migration:{available:!!predecessor,fromPackage:predecessor?legacyPackage:null,toPackage:pkg.name,explicitCommand:'skill migrate --from-package '+legacyPackage},...(recognized?{installedVersion:receipt.version,installedPackage:receipt.package,backup:receipt.backup??null,migratedBackups:receipt.migratedBackups??[]}:{})};
 }
 export function installSkill(options,base=root) {
   const before=status(options,base), target=before.target;
@@ -80,6 +126,7 @@ export function installSkill(options,base=root) {
   if(before.installed&&!before.managed&&!(migrating&&before.migration.available)) throw fail('UNMANAGED_TARGET','Existing Skill is user-owned; choose a fresh destination');
   if(before.edited) throw fail('LOCAL_EDITS','Managed Skill has local edits; preserve and reconcile them before update');
   const dependency=desktopDependency(base);
+  const workbook=workbookModules(base);
   const parent=path.dirname(target);fs.mkdirSync(parent,{recursive:true});
   const recovery=recoveryDirectory(target);
   const lock=target+'.ecom-lock';let fd;
@@ -98,6 +145,11 @@ export function installSkill(options,base=root) {
       const destination=path.join(runtime,desktopModule,file);
       fs.mkdirSync(path.dirname(destination),{recursive:true});
       fs.copyFileSync(path.join(dependency.directory,file),destination,fs.constants.COPYFILE_EXCL);
+    }
+    for (const [name,{source}] of workbook) {
+      const destination=path.join(runtime,name);
+      fs.mkdirSync(path.dirname(destination),{recursive:true});
+      fs.copyFileSync(source,destination,fs.constants.COPYFILE_EXCL);
     }
     const manifest=source(base);
     // Recheck edits after staging, before replacement.

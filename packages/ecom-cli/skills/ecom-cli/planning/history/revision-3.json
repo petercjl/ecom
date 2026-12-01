@@ -1,0 +1,80 @@
+{
+  "language": "zh-CN",
+  "title": "Ecom CLI 配套 Skill · 聚焦失败后的登录恢复",
+  "summary": "Agent 依据登录回执判断能否继续恢复，并在登录成功后回到原取数任务。",
+  "revision": 3,
+  "status": "DELIVERED",
+  "input": "目标实例、容器、原任务和 CLI 返回的登录错误及操作状态。",
+  "output": "已恢复登录时继续原取数任务，否则报告具体阻塞、操作是否送达和用户需要接手的步骤。",
+  "steps": [
+    {
+      "name": "判断失败发生在哪一步",
+      "input": "原任务、目标实例与容器、CLI 错误及回执。",
+      "work": "区分窗口聚焦、账号密码填充、表单提交和平台验证。",
+      "handoff": "输出可安全重试、需回查或需接手的判断。",
+      "method": "从 error.executed、loginClick、phase、focusAttempts 及错误代码判断是否已提交。复用现有本机 CLI 观察状态。",
+      "evidence": "盲测中聚焦失败、没有点击和已提交使用了同一个旧错误码，现有指导要求结束当前尝试。",
+      "decision": "聚焦失败且确认没有点击可重试。权限、账号不匹配和人工验证进入各自处理。",
+      "exception": "无法确认是否提交时先观察原容器，不再次提交表单。",
+      "acceptance": "确认目标未变、错误属于哪一步，以及是否送达。"
+    },
+    {
+      "name": "恢复并继续原任务",
+      "input": "可恢复判断和同一 Ecom 实例、容器、窗口。",
+      "work": "针对暂时性问题恢复登录，然后续跑原查询。",
+      "handoff": "已登录则返回报表查询；仍失败则给出可执行的接手说明。",
+      "method": "聚焦交给 CLI 短间隔重试。若仍失败但明确未点击，Agent 查同一容器状态；发现焦点已恢复或窗口重新可用时可再调用一次。缺帐号、密码或平台验证时保留原页并交接。",
+      "evidence": "用户希望 Agent 根据现场状态灵活恢复，点击前可重试、提交状态不明须回查。",
+      "decision": "已登录直接续跑。登录仍卡住且无状态变化时终止重复循环。",
+      "exception": "平台权限或系统权限问题报告具体阻塞；保留成功取数与后续清理的独立验收。",
+      "acceptance": "用实际平台响应确认恢复，然后复用已验证的报表流程。"
+    }
+  ],
+  "knowledgeDesign": {
+    "mode": "hybrid",
+    "profile": "shareable",
+    "wikiAccess": "not-requested",
+    "entry": "references/index.md",
+    "strategyFiles": [
+      "references/topics/sycm-item-roi.md",
+      "references/topics/sycm-item-overall.md"
+    ]
+  },
+  "openDecisions": [],
+  "scope": "针对已有配套 Skill，调整 desktop-login 指导和相应登录恢复引用，沿用唯一的规划台账。保持业务取数能力入口和发布范围。",
+  "verification": "验证暂时聚焦失败后可恢复、连续失败前未送达登录、未知点击回执仍不会触发再次提交。对 Skill 检查路由、能力声明和规划台账。",
+  "template": {
+    "name": "skill-flow-explainer",
+    "version": "0.1.2",
+    "sha256": "7e7b17c3b83dd8c05e9ea1a0bc15f6f4ed427649c1aebd7313862b6d9db7a72f"
+  },
+  "changeHistory": [
+    {
+      "revision": 1,
+      "kind": "baseline",
+      "date": "2026-12-01",
+      "change": "补齐商品经营投产比的四步 CLI 取数流程和首份规划台账。",
+      "reason": "让 Agent 能固定目标店铺、按用户指定范围获取完整明细，并核对临时报表清理。",
+      "validation": "macOS Ecom Dev 已用真实店铺完成最近七天全商品取数。解码明细总行数与平台一致，已确认报表删除。完整 CLI 测试通过。",
+      "skillVersion": "0.6.8"
+    },
+    {
+      "revision": 2,
+      "kind": "updated",
+      "date": "2026-12-01",
+      "change": "新增商品整体四步取数、统计粒度和终端口径，并沿用商品经营投产比的原生报表链路。",
+      "reason": "让 Agent 能用同一个 Ecom Skill 按确定口径获取完整的商品运营明细。",
+      "validation": "macOS Ecom Dev 通过最近七天全商品汇总，以及分周、分月、区间汇总、PC 和无线端样本。完整文件行数与平台一致，所有临时报表均已回查删除。",
+      "skillVersion": "0.6.9"
+    },
+    {
+      "revision": 3,
+      "kind": "updated",
+      "date": "2026-12-01",
+      "change": "为千牛取数前登录增加可恢复的窗口聚焦失败分支。",
+      "reason": "Agent 需要根据操作回执判断下一步，并在登录恢复后续跑原查询。",
+      "validation": "CLI 模拟验证暂时性聚焦错误恢复、三次失败后未点击和提交状态不明的处理。真实环境验收单独记录。",
+      "skillVersion": "0.6.9"
+    }
+  ]
+}

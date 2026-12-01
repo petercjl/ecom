@@ -1,0 +1,100 @@
+{
+  "language": "zh-CN",
+  "title": "Ecom CLI 配套 Skill · 千牛登录点击与恢复",
+  "summary": "千牛账号和密码由 Ecom 填入，CLI 管理登录点击和回执，Agent 根据状态恢复原取数任务。",
+  "revision": 4,
+  "status": "DELIVERED",
+  "input": "目标实例、容器和原取数需求。",
+  "output": "从确认登录状态继续取数，或报告具体的登录阻塞。",
+  "steps": [
+    {
+      "name": "定位登录页面",
+      "input": "指定店铺容器与实例。",
+      "work": "定位千牛登录页和可用按钮。",
+      "handoff": "在原窗口交给 CLI。",
+      "method": "使用 Ecom CLI 固定原容器，并复用已经打开的登录页。",
+      "evidence": "用户确认 Ecom 承担凭据填写。",
+      "decision": "后端已登录直接续跑。",
+      "exception": "出现验证或目标变化时交回对应状态。",
+      "acceptance": "实例、容器和登录按钮均已确认。"
+    },
+    {
+      "name": "提交并恢复",
+      "input": "已确认的登录页。",
+      "work": "等待 Ecom 填写后提交登录，处理未送达的点击。",
+      "handoff": "回读登录或人工接手状态。",
+      "method": "明确页面后等 500 ms。只有确认点击未送达，且原表单的登录按钮仍在时，刷新目标后重复，最多三次。",
+      "evidence": "真实盲测中曾将已显示的字段误判为空；用户给出新的执行口径。",
+      "decision": "送达或未知回执先查状态，聚焦失败可经验证恢复。",
+      "exception": "验证、权限或目标变化时停止提交动作。",
+      "acceptance": "回执明确是否点击、是否登录成功。"
+    },
+    {
+      "name": "返回原取数",
+      "input": "已经确认的登录状态。",
+      "work": "恢复原报表查询。",
+      "handoff": "返回结果或明确的阻塞。",
+      "method": "复用原容器的会话，重新请求报表目录。",
+      "evidence": "现有原生取数与登录恢复契约。",
+      "decision": "保留原报表条件。",
+      "exception": "若生意参谋仍未登录，报告确切平台状态。",
+      "acceptance": "实际平台响应确认取数状态。"
+    }
+  ],
+  "knowledgeDesign": {
+    "mode": "hybrid",
+    "profile": "shareable",
+    "wikiAccess": "not-requested",
+    "entry": "references/index.md",
+    "strategyFiles": [
+      "references/topics/sycm-item-roi.md",
+      "references/topics/sycm-item-overall.md"
+    ]
+  },
+  "openDecisions": [],
+  "scope": "调整已存在的 ecom-cli 配套 Skill 的千牛阶段说明及统一规划台账。",
+  "verification": "验证 500 ms 延时、未送达的有限重试、不能确认送达则观察原容器。",
+  "template": {
+    "name": "skill-flow-explainer",
+    "version": "0.1.2",
+    "sha256": "7e7b17c3b83dd8c05e9ea1a0bc15f6f4ed427649c1aebd7313862b6d9db7a72f"
+  },
+  "changeHistory": [
+    {
+      "revision": 1,
+      "kind": "baseline",
+      "date": "2026-12-01",
+      "change": "补齐商品经营投产比的四步 CLI 取数流程和首份规划台账。",
+      "reason": "让 Agent 能固定目标店铺、按用户指定范围获取完整明细，并核对临时报表清理。",
+      "validation": "macOS Ecom Dev 已用真实店铺完成最近七天全商品取数。解码明细总行数与平台一致，已确认报表删除。完整 CLI 测试通过。",
+      "skillVersion": "0.6.8"
+    },
+    {
+      "revision": 2,
+      "kind": "updated",
+      "date": "2026-12-01",
+      "change": "新增商品整体四步取数、统计粒度和终端口径，并沿用商品经营投产比的原生报表链路。",
+      "reason": "让 Agent 能用同一个 Ecom Skill 按确定口径获取完整的商品运营明细。",
+      "validation": "macOS Ecom Dev 通过最近七天全商品汇总，以及分周、分月、区间汇总、PC 和无线端样本。完整文件行数与平台一致，所有临时报表均已回查删除。",
+      "skillVersion": "0.6.9"
+    },
+    {
+      "revision": 3,
+      "kind": "updated",
+      "date": "2026-12-01",
+      "change": "为千牛取数前登录增加可恢复的窗口聚焦失败分支。",
+      "reason": "Agent 需要根据操作回执判断下一步，并在登录恢复后续跑原查询。",
+      "validation": "CLI 模拟验证暂时性聚焦错误恢复、三次失败后未点击和提交状态不明的处理。真实环境验收单独记录。",
+      "skillVersion": "0.6.9"
+    },
+    {
+      "revision": 4,
+      "kind": "updated",
+      "date": "2026-12-01",
+      "change": "千牛登录由 Ecom 填写凭据，CLI 在固定页面等待 500 毫秒，并在确认未送达时有限重试。",
+      "reason": "按浏览器和平台各自的回执判断何时恢复原取数任务。",
+      "validation": "CLI 回归覆盖等待和有限重试。macOS Ecom Dev 实测千牛登录后恢复商品报表取数。",
+      "skillVersion": "0.6.9"
+    }
+  ]
+}

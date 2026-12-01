@@ -9,6 +9,32 @@ const form = {channelName:'天猫淘宝', dataPlatform:'生意参谋', dataType:
 const page = '生意参谋-自助分析-取数报表-商品-经营投产比';
 const overallForm = {...form,dataDimension:'整体'};
 const overallPage = '生意参谋-自助分析-取数报表-商品-整体';
+const itemTables = Object.freeze({
+  "sku": "SKU",
+  "bundle": "连带",
+  "traffic-source-new": "流量来源(新版)",
+  "traffic-detail-new": "流量来源详情(新版)",
+  "traffic-audience-new": "流量来源分人群(新版)",
+  "traffic-source": "流量来源",
+  "traffic-detail": "流量来源详情",
+  "traffic-audience": "流量来源分人群",
+  "refund-overall": "整体退款分布",
+  "refund-completed": "已完结退款",
+  "refund-time": "退款时间分布",
+  "refund-status": "退款后状态分布",
+  "refund-reason": "退款原因分布",
+  "lost-competing-shops": "流失竞店分布",
+  "refund-sku": "退款SKU分布"
+});
+
+export function listItemTables() {
+  return {ok:true, datasets:Object.entries(itemTables).map(([dataset,name])=>({dataset,name,page:tablePage(name)}))};
+}
+
+function tablePage(name) {
+  return '生意参谋-自助分析-取数报表-商品-' + name;
+}
+
 const overallTypes = ['day','week','month','customDaySum'];
 const devices = {overall:'0',pc:'1',wireless:'2'};
 const idPattern = /^[1-9]\d{0,19}$/;
@@ -25,7 +51,7 @@ function validDate(date) {
 }
 
 function dateTypeFor(options, overall) {
-  return overall ? options['date-type'] ?? 'day' : 'day';
+  return overall ? options['date-type'] ?? (options.dataset === 'bundle' ? 'week' : 'day') : 'day';
 }
 
 function fullPeriods(dateType, startDate, endDate) {
@@ -41,11 +67,15 @@ function fullPeriods(dateType, startDate, endDate) {
 }
 
 export function validateItemRoiOptions(action, options, overall = false) {
+  if (options.dataset !== undefined && !Object.hasOwn(itemTables,options.dataset)) {
+    throw fail('INVALID_ARGUMENT','Choose a dataset from sycm item-report list');
+  }
+  if (options['filters-json'] !== undefined) filterInput(options);
   const dateType = dateTypeFor(options,overall);
   const device = options.device ?? 'overall';
   if (overall && (!overallTypes.includes(dateType) || !Object.hasOwn(devices,device) ||
-      (dateType === 'customDaySum' && device !== 'overall'))) {
-    throw fail('INVALID_ARGUMENT', 'Use day, week, month or customDaySum; customDaySum provides only the overall terminal view');
+      (!options.dataset && dateType === 'customDaySum' && device !== 'overall'))) {
+    throw fail('INVALID_ARGUMENT', 'Specify a supported date type and terminal from the report catalog');
   }
   if (action === 'create') {
     const {['start-date']:startDate, ['end-date']:endDate} = options;
@@ -73,7 +103,44 @@ function productIds(input) {
   return ids;
 }
 
+function filterInput(options) {
+  try {
+    const input = JSON.parse(options['filters-json'] ?? '{}');
+    if (input && typeof input === 'object' && !Array.isArray(input) &&
+        Object.values(input).every(values=>Array.isArray(values) && values.length &&
+          values.every(value=>typeof value === 'string'))) return input;
+  } catch {}
+  throw fail('INVALID_ARGUMENT','Use --filters-json with catalog keys and nonempty arrays of value codes');
+}
+
+function tableFilters(filters, options) {
+  if (!Array.isArray(filters)) throw fail('BUSINESS_RESPONSE_INVALID','Missing item report filter catalog');
+  const defaultValues = {own_principle:['nearest'],rfd_interval_level:['全部']};
+  const requested = filterInput(options);
+  const available = filters.filter(filter=>filter?.filterType === 'enum').map(filter=>{
+    const {columnName:key,columnNameZh:label,columnEnums} = filter;
+    if (!columnEnums || typeof columnEnums !== 'object') {
+      throw fail('BUSINESS_RESPONSE_INVALID','Invalid item report filter catalog');
+    }
+    const values = Object.entries(columnEnums).map(([value,label])=>({value,label}));
+    const codes = values.map(({value})=>value);
+    const defaults = key === 'case_scene' ? codes.filter(value=>value!=='ALL') :
+      defaultValues[key]?.filter(value=>codes.includes(value));
+    const selected = [...new Set(requested[key] ?? (defaults?.length ? defaults : codes))];
+    if (!selected.length || selected.some(value=>!codes.includes(value))) {
+      throw fail('FILTER_VALUE_UNAVAILABLE','Invalid value for filter '+key);
+    }
+    return {key,label,values,selected};
+  });
+  if (Object.keys(requested).some(key=>!available.some(filter=>filter.key===key))) {
+    throw fail('FILTER_UNAVAILABLE','A requested filter is unavailable for this table');
+  }
+  return {filters:available,dims:Object.fromEntries(available.map(({key,selected})=>[key,selected]))};
+}
+
 async function target(options, deps, overall) {
+  const dataset = options.dataset;
+  const kind = dataset ? 'item-tables' : overall ? 'item-overall' : 'roi';
   const connection = (deps.discover ?? discover)(options);
   const listed = await (deps.list ?? readMailbox)(connection);
   const container = resolveContainer(listed.containers, options.container);
@@ -82,33 +149,36 @@ async function target(options, deps, overall) {
     const url = new URL('/lyone/fetchData/' + route + '.json', origin);
     url.search = new URLSearchParams(params).toString();
     const result = await (deps.request ?? requestInConnection)(connection, {container:container.id, url:url.href});
+    if (dataset && route === 'getReportById' && String(result.data?.code) === '404') {
+      throw fail('REPORT_NOT_FOUND','The platform cannot find the report');
+    }
     return businessResponse(result.data).data;
   }
   function requireProtocol() {
-    if (connection.endpoint[overall ? 'sycmItemOverallReportProtocol' : 'sycmRoiReportProtocol'] !== 1) {
+    if (connection.endpoint[dataset ? 'sycmItemTableReportProtocol' : overall ? 'sycmItemOverallReportProtocol' : 'sycmRoiReportProtocol'] !== 1) {
       throw fail('BROWSER_UPGRADE_REQUIRED', 'This Ecom build does not support native operations for the requested item report');
     }
   }
   async function post(action, params) {
     requireProtocol();
-    const kind = overall ? 'item-overall' : 'roi';
-    const result = await (deps.mailbox ?? callMailbox)(connection, {method:'sycm.'+kind+'.report',containerId:container.id,action,params}, 60000);
+    const result = await (deps.mailbox ?? callMailbox)(connection, {method:'sycm.'+kind+'.report',containerId:container.id,action,params,...(dataset ? {dataset} : {})}, 60000);
     if (result.containerId !== container.id || result.businessOperation !== 'sycm.report.'+kind+'-' + action ||
         result.httpStatus !== 200 || !Object.hasOwn(result, 'data')) {
-      throw fail('PROTOCOL_MISMATCH', 'ROI report response does not match the selected container or operation', {executed:'unknown'});
+      throw fail('PROTOCOL_MISMATCH', 'Item report response does not match the selected container or operation', {executed:'unknown'});
     }
     return businessResponse(result.data).data;
   }
-  return {publicTarget, read, post, requireProtocol};
+  return {publicTarget, read, post, requireProtocol, dataset,
+    page:dataset ? tablePage(itemTables[dataset]) : overall ? overallPage : page};
 }
 
 export async function itemRoiCatalog(options, deps = {}, overall = false) {
   validateItemRoiOptions('catalog',options,overall);
   const current = await target(options,deps,overall);
   const dateType = dateTypeFor(options,overall);
-  const {summary} = await catalog(current,overall,dateType);
+  const {summary,dims} = await catalog(current,overall,dateType,options);
   if (!overall) return summary;
-  const fields = await current.post('fields', {dims:{is_online:allStatuses},dateType});
+  const fields = await current.post('fields', {dims,dateType});
   const availableDevices = fields?.needFilterDeviceType === true ? Object.keys(devices) : ['overall'];
   return {...summary,availableDevices,fields:selectIndicators(fields,overall,options.device ?? 'overall').map(({code,name})=>({code,name}))};
 }
@@ -121,9 +191,10 @@ async function listSources(read) {
   return sourceShops;
 }
 
-async function catalog({publicTarget,read}, overall, dateType) {
+async function catalog(current, overall, dateType, options) {
+  const {publicTarget,read,dataset,page:reportPage} = current;
   const sourceShops = await listSources(read);
-  const selectedForm = overall ? overallForm : form;
+  const selectedForm = reportForm(overall,dataset);
   const dateTypes = await read('getDateTypeList', selectedForm);
   if (!Array.isArray(dateTypes) || !dateTypes.includes(dateType)) {
     throw fail('DATE_TYPE_UNAVAILABLE', 'The requested grain is not in the current report catalog');
@@ -134,16 +205,20 @@ async function catalog({publicTarget,read}, overall, dateType) {
   const endDate = dates?.dateEnd?.slice?.(0, 10);
   const status = Array.isArray(filters) && filters.find(filter => filter?.columnName === 'is_online');
   if (!validDate(startDate) || !validDate(endDate) || startDate > endDate ||
-      typeof status?.columnEnums?.Y !== 'string' || typeof status?.columnEnums?.N !== 'string') {
+      (!dataset && (typeof status?.columnEnums?.Y !== 'string' || typeof status?.columnEnums?.N !== 'string'))) {
     throw fail('BUSINESS_RESPONSE_INVALID', 'Missing valid report dates or product status options');
   }
-  const productStatuses = allStatuses.map(value => ({value,label:status.columnEnums[value]}));
+  const selected = dataset ? tableFilters(filters,options) : {
+    dims:{is_online:allStatuses},
+    productStatuses:allStatuses.map(value => ({value,label:status.columnEnums[value]})),
+  };
+  const {dims,...filterSummary} = selected;
   return {
-    sourceShops,
+    sourceShops,dims,
     summary:{
-      ok:true, schemaVersion:1, ...publicTarget, page:overall ? overallPage : page,
+      ok:true, schemaVersion:1, ...publicTarget, page:reportPage, ...(dataset ? {dataset} : {}),
       sourceShops:sourceShops.map(shop => shop.shopName),
-      dateType, supportedDateRange:{startDate,endDate}, productStatuses,
+      dateType, supportedDateRange:{startDate,endDate}, ...filterSummary,
       ...(overall ? {dateTypes:overallTypes.filter(type=>dateTypes.includes(type))} : {}),
     },
   };
@@ -181,18 +256,17 @@ export async function createItemRoiReport(options, deps = {}, overall = false) {
   current.requireProtocol();
   const dateType = dateTypeFor(options,overall);
   const device = overall ? options.device ?? 'overall' : undefined;
-  const {sourceShops, summary:{supportedDateRange}} = await catalog(current,overall,dateType);
+  const {sourceShops,dims,summary:{supportedDateRange}} = await catalog(current,overall,dateType,options);
   const shop = singleSource(sourceShops);
   const {['start-date']:startDate, ['end-date']:endDate} = options;
   if (startDate < supportedDateRange.startDate || endDate > supportedDateRange.endDate) {
     throw fail('DATE_OUT_OF_RANGE', 'The requested dates are outside the current platform range');
   }
-  const dims = {is_online:allStatuses};
   const grain = overall ? {dateType} : {};
   const fieldData = await current.post('fields', {dims,...grain});
   const indicators = selectIndicators(fieldData,overall,device).map(({code})=>code);
   const itemIds = productIds(options['item-ids']);
-  const reportName = (overall ? 'ecom-overall-temp-' : tempPrefix) + randomUUID();
+  const reportName = reportPrefix(overall,current.dataset) + randomUUID();
   let created;
   try {
     created = await current.post('create', {
@@ -207,8 +281,8 @@ export async function createItemRoiReport(options, deps = {}, overall = false) {
     throw fail('BUSINESS_RESPONSE_INVALID', 'The platform did not return the new report ID', {executed:'unknown',recovery:{reportName}});
   }
   return {
-    ok:true, schemaVersion:1, ...current.publicTarget, page:overall ? overallPage : page, reportId, reportName,
-    shopName:shop.name, requestedPeriod:{startDate,endDate}, itemIds, productStatuses:allStatuses,
+    ok:true, schemaVersion:1, ...current.publicTarget, page:current.page, reportId, reportName,
+    shopName:shop.name, requestedPeriod:{startDate,endDate}, itemIds, ...(current.dataset ? {dataset:current.dataset,filters:dims} : {productStatuses:allStatuses}),
     indicatorCount:indicators.length, ...(overall ? {dateType,device} : {}),
   };
 }
@@ -219,20 +293,45 @@ function arrayField(value) {
     const parsed = JSON.parse(value);
     if (Array.isArray(parsed)) return parsed.map(String);
   } catch {}
-  throw fail('BUSINESS_RESPONSE_INVALID', 'Unexpected ROI report definition');
+  throw fail('BUSINESS_RESPONSE_INVALID', 'Unexpected item report definition');
 }
 
-async function reportDefinition(read, reportId, overall) {
+function reportForm(overall, dataset) {
+  return dataset ? {...form,dataDimension:itemTables[dataset]} : overall ? overallForm : form;
+}
+
+function reportPrefix(overall, dataset) {
+  return dataset ? 'ecom-item-table-temp-' : overall ? 'ecom-overall-temp-' : tempPrefix;
+}
+
+async function reportDefinition(current, reportId, overall, ownershipOnly = false) {
+  const {read,dataset} = current;
   const meta = await read('getReportById', {reportId});
+  if (ownershipOnly) {
+    if (String(meta?.id) !== reportId || meta.dataDimension !== itemTables[dataset]) {
+      throw fail('REPORT_MISMATCH', 'The saved report does not match the requested item report dimension');
+    }
+    return {reportName:meta.reportName};
+  }
   const startDate = meta?.startDate?.slice?.(0,10);
   const endDate = meta?.endDate?.slice?.(0,10);
   if (String(meta?.id) !== reportId || !(overall ? overallTypes : ['day']).includes(meta.dateType) ||
-      !['channelName','dataPlatform','dataType','dataDimension'].every(key => meta[key] === (overall ? overallForm : form)[key]) ||
+      !['channelName','dataPlatform','dataType','dataDimension'].every(key => meta[key] === reportForm(overall,dataset)[key]) ||
       !validDate(startDate) || !validDate(endDate) || startDate > endDate) {
     throw fail('REPORT_MISMATCH', 'The saved report does not match the requested item report dimension');
   }
   return {reportName:meta.reportName,startDate,endDate,itemIds:arrayField(meta.itemIds),shopIds:arrayField(meta.shopIds),
-    ...(overall ? {dateType:meta.dateType,indicators:arrayField(meta.indicators)} : {})};
+    ...(overall ? {dateType:meta.dateType,indicators:arrayField(meta.indicators)} : {}),
+    ...(dataset ? {dims:definitionFilters(meta.dims,meta)} : {})};
+}
+
+function definitionFilters(value, meta) {
+  if (value == null && meta.dimFilters != null) value = meta.dimFilters;
+  try {
+    const dims = typeof value === 'string' ? JSON.parse(value) : value;
+    if (dims && typeof dims === 'object' && !Array.isArray(dims)) return dims;
+  } catch {}
+  throw fail('BUSINESS_RESPONSE_INVALID','Missing saved report filters');
 }
 
 async function downloadReport({read}, reportId, deps) {
@@ -243,10 +342,10 @@ async function downloadReport({read}, reportId, deps) {
     const status = await read('queryDownloadUrl', {reportId});
     const flag = String(status?.status ?? '');
     if (flag === '1' && typeof status.url === 'string') return fetchWorkbook(status.url, deps.fetch ?? fetch);
-    if (flag && flag !== '2') throw fail('REPORT_GENERATION_FAILED', 'The platform did not generate the ROI report');
+    if (flag && flag !== '2') throw fail('REPORT_GENERATION_FAILED', 'The platform did not generate the item report');
     await (deps.delay ?? delay)(1500);
   }
-  throw fail('REPORT_GENERATION_TIMEOUT', 'The platform has not finished generating the ROI report');
+  throw fail('REPORT_GENERATION_TIMEOUT', 'The platform has not finished generating the item report');
 }
 
 async function fetchWorkbook(value, fetchImpl) {
@@ -302,10 +401,12 @@ export async function parseItemRoiWorkbook(buffer, expected) {
   }
   const columns = Array.from({length:sheet.columnCount}, (_,i) => sheet.getCell(1,i+1).text.trim());
   const [dateColumn,shopColumn,itemColumn] = ['统计日期','店铺名称','商品ID'].map(header => columns.indexOf(header));
+  const missingFields = (expected.fieldNames ?? []).filter(name=>!columns.includes(name));
   if ([dateColumn,shopColumn,itemColumn].includes(-1) || columns.some(column => !column) ||
-      new Set(columns).size !== columns.length ||
-      expected.fieldNames?.some(name=>!columns.includes(name))) {
-    throw fail('REPORT_WORKBOOK_INVALID', 'The item report workbook is missing expected unique columns');
+      new Set(columns).size !== columns.length || missingFields.length) {
+    throw fail('REPORT_WORKBOOK_INVALID', 'The item report workbook is missing expected unique columns', {
+      diagnostics:{columns,missingFields},
+    });
   }
   const rows = [];
   let placeholderRows = 0;
@@ -344,13 +445,20 @@ export async function parseItemRoiWorkbook(buffer, expected) {
   };
 }
 
+function workbookFields(dataset, names) {
+  if (dataset !== 'traffic-source' && dataset !== 'traffic-audience') return names;
+  // Legacy workbooks expand the traffic-source dimension to its three levels.
+  return [...new Set(names.flatMap(name=>name === '流量来源' || (dataset === 'traffic-source' && name === '来源类型') ?
+    ['一级流量来源','二级流量来源','三级流量来源'] : [name]))];
+}
+
 async function overallReportFields(current, definition) {
-  const fields = await current.post('fields',{dims:{is_online:allStatuses},dateType:definition.dateType});
+  const fields = await current.post('fields',{dims:definition.dims ?? {is_online:allStatuses},dateType:definition.dateType});
   const definedCodes = new Set(definition.indicators);
   for (const device of fields?.needFilterDeviceType === true ? Object.keys(devices) : ['overall']) {
     const selected = selectIndicators(fields,true,device);
     if (selected.length === definedCodes.size && selected.every(({code})=>definedCodes.has(code))) {
-      return {device,fieldNames:selected.map(({name})=>name)};
+      return {device,fieldNames:workbookFields(current.dataset,selected.map(({name})=>name))};
     }
   }
   throw fail('REPORT_FIELD_MISMATCH','The report does not match a complete terminal field set in the current catalog');
@@ -361,7 +469,7 @@ export async function readItemRoiReport(options, deps = {}, overall = false) {
   if (options.out && exists(options.out)) throw fail('OUTPUT_EXISTS', 'Choose a new output path for the JSON result');
   const current = await target(options, deps, overall);
   const reportId = options['report-id'];
-  const definition = await reportDefinition(current.read, reportId, overall);
+  const definition = await reportDefinition(current, reportId, overall);
   const shop = singleSource(await listSources(current.read));
   if (definition.shopIds.length !== 1 || definition.shopIds[0] !== shop.id) {
     throw fail('REPORT_SHOP_MISMATCH', 'The report does not belong to the selected shop');
@@ -374,8 +482,9 @@ export async function readItemRoiReport(options, deps = {}, overall = false) {
   });
   const {rows, ...summary} = data;
   const result = {
-    ok:true, schemaVersion:1, ...current.publicTarget, page:overall ? overallPage : page, reportId, shopName:shop.name,
+    ok:true, schemaVersion:1, ...current.publicTarget, page:current.page, reportId, shopName:shop.name,
     requestedPeriod:{startDate,endDate}, requestedItemIds:itemIds, ...summary,
+    ...(current.dataset ? {dataset:current.dataset,filters:definition.dims} : {}),
     ...(fieldScope ? {device:fieldScope.device,dateType:definition.dateType} : {}),
   };
   if (options.out) {
@@ -390,13 +499,24 @@ export async function cleanupItemRoiReport(options, deps = {}, overall = false) 
   const current = await target(options, deps, overall);
   current.requireProtocol();
   const reportId = options['report-id'];
-  const definition = await reportDefinition(current.read, reportId, overall);
-  const prefix = overall ? 'ecom-overall-temp-' : tempPrefix;
+  const definition = await reportDefinition(current, reportId, overall, Boolean(current.dataset));
+  const prefix = reportPrefix(overall,current.dataset);
   const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
   if (!definition.reportName?.startsWith(prefix) ||
       !uuidPattern.test(definition.reportName.slice(prefix.length))) {
     throw fail('REPORT_NOT_OWNED', 'Only a temporary item report created by this Ecom instance can be cleaned up');
   }
   await current.post('delete',{reportId});
+  if (current.dataset) {
+    try {
+      await current.read('getReportById',{reportId});
+    } catch (error) {
+      if (error.code === 'REPORT_NOT_FOUND') {
+        return {ok:true,schemaVersion:1,...current.publicTarget,reportId,temporaryReportDeleted:true};
+      }
+      throw error;
+    }
+    throw fail('REPORT_CLEANUP_UNVERIFIED','Platform still returns the temporary report after deletion');
+  }
   return {ok:true,schemaVersion:1,...current.publicTarget,reportId,temporaryReportDeleted:true};
 }

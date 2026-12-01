@@ -84,6 +84,15 @@ test('actual npm packed install, update repair, isolation, local-edits and docto
     assert.equal(invoke(survivor,['sycm','operations','--json']).count,137);
     assert.equal(invoke(survivor,['sycm','schema','--operation','shop.trade-summary','--json']).operation.path,'/bda/tradinganaly/overview/get_summary.json');
     assert.equal(invoke(survivor,args('status',b,'custom-agent')).current,true);
+    const workbookCheck=spawnSync(process.execPath,['--input-type=module','-e',`
+      import ExcelJS from '@excel.js/exceljs';
+      const book = new ExcelJS.Workbook();
+      book.addWorksheet('Fixture').addRow(['value']);
+      const copy = new ExcelJS.Workbook();
+      await copy.xlsx.load(await book.xlsx.writeBuffer());
+      if (copy.worksheets[0].getCell('A1').text !== 'value') process.exitCode = 1;
+    `],{cwd:path.join(b,'.runtime'),encoding:'utf8'});
+    assert.equal(workbookCheck.status,0,workbookCheck.stderr);
     const doctor=invoke(survivor,['doctor','--json']);assert.ok(doctor.node);assert.equal(doctor.debuggingRequired,false);
     if(['darwin','win32'].includes(process.platform)&&['arm64','x64'].includes(process.arch)) {
       assert.deepEqual(doctor.desktop,{available:true,version:pkg.dependencies['agent-desktop']});

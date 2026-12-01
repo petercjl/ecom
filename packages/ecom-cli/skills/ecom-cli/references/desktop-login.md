@@ -9,9 +9,9 @@
 
 ### Qianniu recovery
 
-Ecom CLI confirms the exact window and container, retries transient focus failures up to three attempts, and checks both prefilled credentials before submitting once. The prefill check makes an initial observation plus up to five checks 300 ms apart. It observes password presence only. Treat focus, autofill, login submission, and merchant session verification as separate evidence.
+Ecom fills the saved Qianniu credentials. The CLI pins the exact window and container and waits 500 ms after confirming the login form. It attempts the login click up to three times only while the original form and button persist and an earlier attempt is known to be undelivered. Use the merchant session readback to distinguish a delivered click from completed login.
 
-If focus still fails, inspect the same container using `shops login-status --service qianniu`. Use a backend already available to continue the original task. When the original window and login form are available again, the CLI reported `LOGIN_FOCUS_FAILED` with `recovery.retryable=true`, and `error.executed=false` and `loginClick=not-attempted` establish that the form was untouched, one further CLI attempt is appropriate. If the focus failure persists, keep the original tab available and explain the specific foreground or permissions blocker. A missing or unverifiable prefill requires the user's help when the form cannot be verified. A delivered or uncertain login click requires readback in the same container before deciding how to proceed.
+If focus still fails, inspect the same container using `shops login-status --service qianniu`. Use a backend already available to continue the original task. When the original window and login form are available again, the CLI reported `LOGIN_FOCUS_FAILED` with `recovery.retryable=true`, and `error.executed=false` and `loginClick=not-attempted` establish that the form was untouched, one further CLI attempt is appropriate. If the focus failure persists, keep the original tab available and explain the specific foreground or permissions blocker. A delivered or uncertain login click requires readback in the same container before deciding how to proceed.
 
 ### Pinduoduo Merchant
 

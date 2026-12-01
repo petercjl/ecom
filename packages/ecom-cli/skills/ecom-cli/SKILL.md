@@ -100,6 +100,8 @@ For 「生意参谋 → 自助分析 → 取数报表 → 商品 → 经营投�
 
 For 「生意参谋 → 自助分析 → 取数报表 → 商品 → 整体」, load the [item performance route](references/queries/sycm-item-overall.md) at operation selection. It handles overall terminal metrics and explicit grain or terminal choices. Return with the full JSON and cleanup result.
 
+For the other reports under 「生意参谋 → 自助分析 → 取数报表 → 商品」, load the [product table route](references/queries/sycm-item-tables.md). Match the exact page title, including the version of traffic reports. Use the live catalog for available dates, terminal and filters. Return with the complete JSON, actual coverage, and cleanup disposition for each requested report.
+
 For a named shop's business data, run the [shop data workflow](references/sycm.md#shop-data-workflow) end to end. The Agent owns opening Ecom if needed, selecting the requested container, recovering an eligible browser-managed login and fetching the data. Report the requested business result. Bring the user in if the platform requires manual login or verification. For mutation planning, follow its separate branch in the [business contract](references/sycm.md#mutation-plan-flow). The business registry is bundled with this runtime. Inspect `sycm schema --operation ID --json` for endpoint requirements and preserve the requested dates.
 
 `sycm open --operation ID --container VALUE --json` is the authorized page-preparation branch: background/reuse by default, `--foreground` for explicit visible login/verification. Opening is not proof of authentication; resume the same registered read after preparation. Prefer native initialization and honor the user's choice about page fallback.
