@@ -18,11 +18,15 @@ export function prepareReleaseSource(repo, workspace) {
 }
 async function main() {
   if (process.argv.includes('--help')) {
-    console.log('node ecom/build-macos.mjs [--prepare-only] [--wait] [--with-installer]\nBuild the committed macOS arm64 release, then prepare the npm payload. --with-installer also creates a DMG. --wait queues behind the active native build. Does not quit Dev, install or publish.'); return;
+    console.log('node ecom/build-macos.mjs [--prepare-only | --native-only | --with-installer] [--wait]\nBuild the committed macOS arm64 release, then prepare the npm payload. --native-only stops after compiling the browser. --with-installer also creates a DMG. --wait queues behind the active native build. Does not quit Dev, install or publish.'); return;
   }
   const args = process.argv.slice(2);
-  if (new Set(args).size !== args.length || args.some(arg => !['--prepare-only', '--wait', '--with-installer'].includes(arg))) throw new Error('Unsupported argument');
+  if (new Set(args).size !== args.length || args.some(arg => !['--prepare-only', '--native-only', '--wait', '--with-installer'].includes(arg))) throw new Error('Unsupported argument');
   const prepareOnly = args.includes('--prepare-only');
+  const nativeOnly = args.includes('--native-only');
+  if (nativeOnly && (prepareOnly || args.includes('--with-installer'))) {
+    throw new Error('--native-only cannot be combined with --prepare-only or --with-installer');
+  }
   if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('This entry currently targets macOS arm64');
   const node = [process.env.ECOM_NODE, process.execPath, path.join(os.homedir(), '.local/share/ecom-toolchain/node_modules/node/bin/node')].filter(Boolean).find(file => /^v24\.(?:1[6-9]|[2-9]\d)\./.test(spawnSync(file, ['--version'], { encoding: 'utf8' }).stdout || ''));
   if (!node) throw new Error('Node >=24.16 <25 is required');
@@ -75,7 +79,7 @@ async function main() {
     const log = path.join(runDir, 'build.log');
     if (fs.existsSync(log)) throw new Error('Build log exists');
     const fd = fs.openSync(log, 'wx', 0o600);
-    console.log(JSON.stringify({ revision, log, mode: prepareOnly ? 'prepare' : 'build', output: 'Release_arm64', restartsDev: false, rootHasUncommittedChanges: source.rootHasUncommittedChanges }));
+    console.log(JSON.stringify({ revision, log, mode: prepareOnly ? 'prepare' : nativeOnly ? 'native' : 'build', output: 'Release_arm64', restartsDev: false, rootHasUncommittedChanges: source.rootHasUncommittedChanges }));
     const buildArgs = [path.join(workspace, 'build/commands/scripts/build.ts'), 'Release', '--target_arch', 'arm64', '--channel', 'release', '--skip_signing', '--use_remoteexec', 'false', '--offline', '--gn', 'is_official_build:false', '--gn', 'enable_stripping:true', '--gn', 'enable_dsyms:true', '--gn', 'symbol_level:1', '--gn', 'chrome_pgo_phase:0', '--gn', 'use_thin_lto:false', '--gn', 'enable_updater:false', '--gn', 'enable_sparkle:false', '--gn', 'enable_update_notifications:false'];
     if (prepareOnly) buildArgs.push('--prepare_only');
     try {
@@ -89,6 +93,12 @@ async function main() {
     if (prepareOnly) { console.log(JSON.stringify({ prepared: true, revision, log, compiled: false })); return; }
     const buildOutput = path.join(buildRoot, 'src/out/Release_arm64');
     const sourceApp = path.join(buildOutput, 'Ecom.app');
+    if (nativeOnly) {
+      const executable = path.join(sourceApp, 'Contents/MacOS/Ecom');
+      fs.accessSync(executable, fs.constants.X_OK);
+      console.log(JSON.stringify({ ok: true, sourceRevision: revision, sourceApp, executable, log, packaged: false }));
+      return;
+    }
     const framework = path.join(sourceApp, 'Contents/Frameworks/Ecom Framework.framework/Ecom Framework');
     const frameworkDsym = path.join(buildOutput, 'Ecom Framework.dSYM');
     const uuid = file => {
