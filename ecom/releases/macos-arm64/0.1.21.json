@@ -31,7 +31,7 @@
   "codesignVerified": true,
   "nativeSmokeTest": true,
   "updateRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "integrity": "sha512-BgAtvT0XqMju+o0wSCt+ivYgjJnWfWA0ORSIUbG8Lqxp4XGjTCtw9fXH3VvoxI/q8ybLz3zqlBFBYWF93LTZ4Q==",
   "isolatedUIRoundTripVerified": true,
   "migrationInstallVerified": true,
