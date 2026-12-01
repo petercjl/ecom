@@ -14,6 +14,7 @@ import {source,status,installSkill,checkUpdate,updateInstall} from './maintenanc
 import {openDesktopShop} from './login/open-shop.mjs';
 import {desktopDependency} from './login/desktop-runtime.mjs';
 import {inventory,operationSchema,runRead,openOperation,planMutation,showPlan,authorizePlan,nativeRegistryHash} from './data/taobao/sycm.mjs';
+const pageCommands = ['page read', 'media download', 'taobao search'];
 export const capabilities=()=>JSON.parse(fs.readFileSync(path.join(root,'capabilities.json'),'utf8'));
 export function parse(argv) {
   const positions=[],options={}, caps=capabilities();
@@ -37,7 +38,7 @@ export function parse(argv) {
   if(command.startsWith('routing '))routingPayload(command.slice(8),options);
   if(command.startsWith('xhs note '))validateNoteOptions(command.slice(9),options);
   if(command==='xhs search'&&(!options.container||typeof options.keyword!=='string'||!options.keyword.trim()||Buffer.byteLength(options.keyword.trim())>180||options.via!=='page'))throw fail('INVALID_ARGUMENT','Specify --container, --keyword (up to 180 UTF-8 bytes), and --via page; Cookie-only search is not yet supported');
-  if(['page read','media download'].includes(command))validatePageOptions(command,options);
+  if(pageCommands.includes(command))validatePageOptions(command,options);
   if(command==='containers inspect'&&!options.container)throw fail('INVALID_ARGUMENT','containers inspect requires --container');
   if(command==='containers verify'&&!options.container?.trim())throw fail('INVALID_ARGUMENT','containers verify requires --container');
   if(['tabs discard','tabs wake','tabs protect'].includes(command))validateTabTarget(options);
@@ -65,10 +66,10 @@ export function parse(argv) {
 export async function main(argv) {
   const {command,options,requested}=parse(argv);
   if(command.startsWith('routing ')){const update=await checkUpdate({automatic:true});if(update.available)process.stderr.write('Ecom CLI update available: '+update.latest+'\n');return routingCommand(command.slice(8),options);}
-  if(command==='help')return {ok:true,package:pkg.name,version:pkg.version,usage:'ecom-cli routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled | containers list|inspect|verify | shops open|open-login|login-status | xhs search --via page | xhs note preflight|open|upload|fill|verify|status|prepare|submit | item media | cdp endpoint|tabs|call | page read | media download | session request | sycm operations|schema|run|open|capabilities|mutation plan|show|apply | skill source|status|install|update|migrate | update check|install | doctor; use help --json for required options',...capabilities(),...(capabilities().commandContracts[requested]??{})};
+  if(command==='help')return {ok:true,package:pkg.name,version:pkg.version,usage:'ecom-cli routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled | containers list|inspect|verify | shops open|open-login|login-status | taobao search | xhs search --via page | xhs note preflight|open|upload|fill|verify|status|prepare|submit | item media | cdp endpoint|tabs|call | page read | media download | session request | sycm operations|schema|run|open|capabilities|mutation plan|show|apply | skill source|status|install|update|migrate | update check|install | doctor; use help --json for required options',...capabilities(),...(capabilities().commandContracts[requested]??{})};
   if(command==='item media')return collectItemMedia(options);
   if(command.startsWith('cdp '))return cdpCommand(command.slice(4),options);
-  if(['page read','media download'].includes(command))return pageCommand(command,options);
+  if(pageCommands.includes(command))return pageCommand(command,options);
   if(command==='version')return {ok:true,package:pkg.name,version:pkg.version,protocolVersion:1};
   if(['memory status','memory tabs','memory processes','memory containers'].includes(command))return readMemory(options);
   if(['tabs discard','tabs wake'].includes(command))return tabMemoryAction(command.slice(5),options);
@@ -110,7 +111,7 @@ export async function main(argv) {
     return authorizePlan(options);
   }
   if(command==='doctor') {
-    let instance,error;try{const found=discover(options);instance={id:found.endpoint.instanceId,pid:found.endpoint.pid,channel:found.channel,businessReadProtocol:found.endpoint.businessReadProtocol??0,businessRouteProtocol:found.endpoint.businessRouteProtocol??0,signedBusinessRouteProtocol:found.endpoint.signedBusinessRouteProtocol??0,businessPageOpenProtocol:found.endpoint.businessPageOpenProtocol??0,xhsNoteProtocol:found.endpoint.xhsNoteProtocol??0,xhsNoteReviewProtocol:found.endpoint.xhsNoteReviewProtocol??0,businessRegistryMatches:found.endpoint.businessReadRegistryHash===nativeRegistryHash()};}catch(e){error={code:e.code,message:e.message};}
+    let instance,error;try{const found=discover(options);instance={id:found.endpoint.instanceId,pid:found.endpoint.pid,channel:found.channel,businessReadProtocol:found.endpoint.businessReadProtocol??0,businessRouteProtocol:found.endpoint.businessRouteProtocol??0,signedBusinessRouteProtocol:found.endpoint.signedBusinessRouteProtocol??0,businessPageOpenProtocol:found.endpoint.businessPageOpenProtocol??0,taobaoSearchProtocol:found.endpoint.taobaoSearchProtocol??0,xhsNoteProtocol:found.endpoint.xhsNoteProtocol??0,xhsNoteReviewProtocol:found.endpoint.xhsNoteReviewProtocol??0,businessRegistryMatches:found.endpoint.businessReadRegistryHash===nativeRegistryHash()};}catch(e){error={code:e.code,message:e.message};}
     let desktop;
     try { const dependency=desktopDependency();desktop=dependency?{available:true,version:dependency.version}:{available:false,code:'PLATFORM_UNSUPPORTED'}; }
     catch(e) { desktop={available:false,code:e.code??'DESKTOP_DEPENDENCY_UNAVAILABLE'}; }

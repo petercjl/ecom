@@ -51,6 +51,19 @@ For an exact account and authorized sign-in, read [Desktop login](references/des
 
 For Qianniu sign-in or a sign-in-only acceptance test, use the same desktop command. A delivered click and `backend-page` show that the CLI pressed Login and reached the merchant page in the selected container. If the backend was already open, report that the click was not exercised. For status observation, use `shops login-status --container VALUE --service qianniu --json` with the same instance selector. If manual verification appears or the click outcome is unknown, inspect the same tab and leave it available for the user.
 
+## Taobao title search
+
+Use Ecom CLI for Agent operations in Ecom. For a title search, run
+`taobao search --container VALUE --keyword TITLE --profile PATH --json` or pin Dev
+with its instance ID. Select the intended buyer container. Ecom reads the initial
+search results in a temporary background tab using that container's session.
+
+Check `search.status` before interpreting results. Match `search.products[].itemId`
+for exact identity. Each product includes a canonical URL and `routingCandidate`,
+which indicates whether the automatic jump would consider its link. Treat loading
+timeouts, unrecognized results, login and verification separately from an explicit
+empty result. Use `closeRequested` to check temporary tab cleanup.
+
 ## Taobao product media
 
 Use `item media --container VALUE --item-id ID --out NEW.json --json` with an explicitly selected Ecom Dev instance and its fixed CDP port. The command binds a new foreground tab to the selected container, listens for the product description response before navigation, and writes a private JSON report with ordered main images, video sources and covers, description images, and SKU image mappings.

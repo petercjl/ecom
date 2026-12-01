@@ -169,15 +169,25 @@ GURL FindTaobaoSearchProductLink(const base::ListValue& links,
     if (GetTaobaoProductId(url) == item_id) {
       return url;
     }
-    if (!redirect.is_valid() && SafeUrl(url) && url.SchemeIs("https") &&
-        !url.has_port() && url.path() == "/cc_im" &&
-        (url.host() == "click.simba.taobao.com" ||
-         url.host() == "mclick.simba.taobao.com") &&
-        ProductIdQuery(url) == item_id) {
+    if (!redirect.is_valid() && GetTaobaoSearchLinkProductId(url) == item_id) {
       redirect = url;
     }
   }
   return redirect;
+}
+
+std::string GetTaobaoSearchLinkProductId(const GURL& url) {
+  auto id = GetTaobaoProductId(url);
+  if (!id.empty()) {
+    return id;
+  }
+  if (SafeUrl(url) && url.SchemeIs("https") && !url.has_port() &&
+      url.path() == "/cc_im" &&
+      (url.host() == "click.simba.taobao.com" ||
+       url.host() == "mclick.simba.taobao.com")) {
+    return ProductIdQuery(url);
+  }
+  return {};
 }
 
 bool IsMerchantDenialTemplateUrl(const GURL& url) {

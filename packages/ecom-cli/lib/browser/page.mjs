@@ -6,6 +6,13 @@ import {exists, fail, privatePath} from '../common.mjs';
 import {mediaPageUrl} from '../data/douyin/media-url.mjs';
 
 export function validatePageOptions(command, options) {
+  if (command === 'taobao search') {
+    const keyword = options.keyword?.trim();
+    if (!options.container?.trim() || !keyword || Buffer.byteLength(keyword) > 720 ||
+        /[\r\n\t]/.test(keyword))
+      throw fail('INVALID_ARGUMENT', 'Specify a container and a single-line search title up to 720 UTF-8 bytes');
+    return;
+  }
   let url;
   try { url = new URL(options.url); } catch {}
   if (!options.container || !url || url.protocol !== 'https:' ||
@@ -22,10 +29,23 @@ export async function pageCommand(command, options) {
   if (output && !fs.statSync(path.dirname(output), {throwIfNoEntry:false})?.isDirectory())
     throw fail('INVALID_ARGUMENT', 'Output parent directory must exist');
   const connection = discover(options);
-  if (connection.endpoint.backgroundPageProtocol !== 1)
+  const search = command === 'taobao search';
+  if (search && connection.endpoint.taobaoSearchProtocol !== 1)
+    throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom Dev build with Taobao search protocol 1');
+  if (!search && connection.endpoint.backgroundPageProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build with background page protocol 1');
   const {containers} = await readMailbox(connection);
   const {id} = resolveContainer(containers, options.container);
+  if (search) {
+    const result = await callMailbox(connection, {
+      method: 'taobao.search',
+      containerId: id,
+      keyword: options.keyword.trim(),
+    }, 21000);
+    if (result.containerId !== id || !Array.isArray(result.search?.products))
+      throw fail('PROTOCOL_MISMATCH', 'Taobao search response did not match the selected container and result contract');
+    return {...result, keyword: options.keyword.trim()};
+  }
   const pageUrl = output ? mediaPageUrl(options.url) : new URL(options.url).href;
   const result = await callMailbox(connection, {
     method: output ? 'media.download' : 'page.read',

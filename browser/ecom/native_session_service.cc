@@ -312,6 +312,7 @@ class NativeSessionService final : public ProfileObserver {
         metadata.Set("signedBusinessRouteProtocol", 1);
         metadata.Set("xhsPageSearchProtocol", 1);
         metadata.Set("backgroundPageProtocol", 1);
+        metadata.Set("taobaoSearchProtocol", 1);
       }
 #if BUILDFLAG(IS_MAC)
       metadata.Set("xhsNoteProtocol", 1);
@@ -482,7 +483,20 @@ class NativeSessionService final : public ProfileObserver {
       Respond(id, RunUrlRoutingCommand(profile_, request));
       return;
     }
-    if (method && (*method == "page.read" || *method == "media.download")) {
+    const bool taobao_search = method && *method == "taobao.search";
+    if (taobao_search) {
+      const auto* keyword = request.FindString("keyword");
+      if (!keyword || keyword->empty() || keyword->size() > 720 ||
+          keyword->find_first_of("\r\n\t") != std::string::npos) {
+        Fail(id, "INVALID_ARGUMENT");
+        return;
+      }
+      request.Set("url", TaobaoSearchPageUrl(*keyword).spec());
+      method = request.FindString("method");
+    }
+    const bool background_page = taobao_search ||
+        (method && (*method == "page.read" || *method == "media.download"));
+    if (background_page) {
       const auto* url = request.FindString("url");
       const auto* target = request.FindString("containerId");
       if (url && target) {
@@ -542,7 +556,7 @@ class NativeSessionService final : public ProfileObserver {
       return;
     }
     const auto* container_id = request.FindString("containerId");
-    if (method && (*method == "page.read" || *method == "media.download")) {
+    if (background_page) {
       const auto* url_text = request.FindString("url");
       GURL url(url_text ? *url_text : "");
       if (!SupportsSignedBusinessRoutes() ||
@@ -565,7 +579,10 @@ class NativeSessionService final : public ProfileObserver {
         return;
       }
       auto operation = std::make_unique<PageRead>(
-          *container_id, std::move(url), *method == "media.download",
+          *container_id, std::move(url),
+          taobao_search ? PageRead::Mode::kTaobaoSearch
+                        : *method == "media.download"
+                              ? PageRead::Mode::kDownload : PageRead::Mode::kRead,
           base::BindOnce(&NativeSessionService::PageFinished,
                          weak_.GetWeakPtr(), id));
       auto* task = operation.get();

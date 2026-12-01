@@ -1331,6 +1331,25 @@
         "XHS_FIXTURE_DEV_REQUIRED"
       ]
     },
+    "taobao search": {
+      "options": {
+        "--container": {"type": "string", "required": true},
+        "--keyword": {"type": "string", "required": true, "maxUtf8Bytes": 720},
+        "--profile": {"type": "string"},
+        "--instance": {"type": "string"},
+        "--json": {"type": "boolean"}
+      },
+      "sideEffects": "local-write",
+      "authorization": "Search Taobao in a temporary background tab using the explicitly selected container and its existing session",
+      "compatibility": "Ecom Dev with taobaoSearchProtocol 1",
+      "output": {
+        "search.status": "results, no-results, loading-timeout, results-unrecognized, login-required, verification-required, access-restricted, or target-unavailable",
+        "search.products": "Up to 100 distinct observed products with itemId, title, canonical URL and routingCandidate",
+        "search.routingCardCount": "Count of cards using the automatic jump selector",
+        "containerId": "Selected container",
+        "closeRequested": "Temporary tab close request status"
+      }
+    },
     "page read": {
       "options": {
         "--container": {

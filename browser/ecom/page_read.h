@@ -4,6 +4,8 @@
 #ifndef BRAVE_BROWSER_ECOM_PAGE_READ_H_
 #define BRAVE_BROWSER_ECOM_PAGE_READ_H_
 
+#include <map>
+
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
 #include "base/memory/weak_ptr.h"
@@ -12,6 +14,7 @@
 #include "base/timer/timer.h"
 #include "base/values.h"
 #include "brave/browser/ecom/memory_actions.h"
+#include "brave/browser/ecom/taobao_search_page.h"
 #include "brave/components/containers/content/browser/storage_partition_utils.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -42,8 +45,9 @@ inline bool IsPageReadUrl(const GURL& url) {
 class PageRead {
  public:
   using Reply = base::OnceCallback<void(base::DictValue)>;
+  enum class Mode { kRead, kDownload, kTaobaoSearch };
 
-  PageRead(std::string container, GURL url, bool download, Reply reply);
+  PageRead(std::string container, GURL url, Mode mode, Reply reply);
   ~PageRead();
 
   void Start(Profile* profile) {
@@ -75,7 +79,8 @@ class PageRead {
     started_ = base::TimeTicks::Now();
     page_->SetAudioMuted(true);
     protection_ = ProtectMemoryPageTask(contents);
-    timer_.Start(FROM_HERE, base::Seconds(24),
+    timer_.Start(FROM_HERE,
+                 base::Seconds(mode_ == Mode::kTaobaoSearch ? 15 : 24),
                  base::BindOnce(&PageRead::TimedOut, weak_.GetWeakPtr()));
     Poll();
   }
@@ -93,6 +98,16 @@ class PageRead {
     if (!page_) {
       Fail("PAGE_CLOSED");
       return;
+    }
+    if (mode_ == Mode::kTaobaoSearch) {
+      const GURL& current = page_->GetLastCommittedURL();
+      if (current.SchemeIs("https") &&
+          (current.host() == "login.taobao.com" ||
+           current.host() == "login.tmall.com" ||
+           current.host() == "passport.taobao.com")) {
+        FinishSearch("login-required");
+        return;
+      }
     }
     if (!SameTarget() || !page_->GetPrimaryMainFrame()->IsRenderFrameLive()) {
       Wait();
@@ -139,7 +154,8 @@ class PageRead {
       };
     })()))JS";
     page_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
-        kRead, base::BindOnce(&PageRead::OnRead, weak_.GetWeakPtr()),
+        mode_ == Mode::kTaobaoSearch ? kReadTaobaoSearchPage : kRead,
+        base::BindOnce(&PageRead::OnRead, weak_.GetWeakPtr()),
         ISOLATED_WORLD_ID_CHROME_INTERNAL);
   }
 
@@ -160,14 +176,18 @@ class PageRead {
       return;
     }
     auto& data = parsed->GetDict();
-    if (!download_ && !data.FindBool("ready").value_or(false) &&
+    if (mode_ == Mode::kTaobaoSearch) {
+      OnSearchRead(data);
+      return;
+    }
+    if (mode_ == Mode::kRead && !data.FindBool("ready").value_or(false) &&
         base::TimeTicks::Now() - started_ < base::Seconds(7)) {
       Wait();
       return;
     }
     const auto* title = data.FindString("title");
     title_ = title ? *title : "";
-    if (!download_) {
+    if (mode_ == Mode::kRead) {
       data.Remove("media");
       data.Remove("workReady");
       Finish(base::DictValue().Set("ok", true).Set("page", std::move(data)));
@@ -196,6 +216,76 @@ class PageRead {
       return;
     }
     Download(media_url);
+  }
+
+  void OnSearchRead(const base::DictValue& data) {
+    if (data.FindBool("verification").value_or(false)) {
+      FinishSearch("verification-required");
+      return;
+    }
+    if (data.FindBool("accessRestricted").value_or(false)) {
+      FinishSearch("access-restricted");
+      return;
+    }
+    search_loading_ = data.FindBool("loading").value_or(true);
+    search_card_count_ = data.FindInt("cardCount").value_or(0);
+    search_products_.clear();
+    std::map<std::string, size_t> positions;
+    if (const auto* links = data.FindList("links")) {
+      for (const auto& value : *links) {
+        const auto* link = value.GetIfDict();
+        const auto* href = link ? link->FindString("href") : nullptr;
+        if (!href || href->size() > 8192) {
+          continue;
+        }
+        const GURL url(*href);
+        const std::string item_id = GetTaobaoSearchLinkProductId(url);
+        if (item_id.empty()) {
+          continue;
+        }
+        const bool routing_candidate =
+            link->FindBool("routingCandidate").value_or(false);
+        const auto match = positions.find(item_id);
+        if (match != positions.end()) {
+          if (routing_candidate) {
+            search_products_[match->second].GetDict().Set("routingCandidate",
+                                                         true);
+          }
+          continue;
+        }
+        if (search_products_.size() == 100) {
+          continue;
+        }
+        positions.emplace(item_id, search_products_.size());
+        const auto* title = link->FindString("title");
+        const bool direct = GetTaobaoProductId(url) == item_id;
+        search_products_.Append(base::DictValue()
+            .Set("itemId", item_id)
+            .Set("title", title ? *title : "")
+            .Set("url", "https://" +
+                            std::string(direct ? url.host() : "item.taobao.com") +
+                            "/item.htm?id=" + item_id)
+            .Set("routingCandidate", routing_candidate));
+      }
+    }
+    if (!search_loading_ && data.FindBool("empty").value_or(false) &&
+        search_products_.empty()) {
+      FinishSearch("no-results");
+      return;
+    }
+    if (!search_loading_ && !search_products_.empty()) {
+      FinishSearch("results");
+      return;
+    }
+    Wait();
+  }
+
+  void FinishSearch(const char* status) {
+    Finish(base::DictValue().Set("ok", true).Set(
+        "search", base::DictValue()
+                      .Set("status", status)
+                      .Set("routingCardCount", search_card_count_)
+                      .Set("products", std::move(search_products_))));
   }
 
   void Download(const GURL& url) {
@@ -255,8 +345,15 @@ class PageRead {
   }
 
   void TimedOut() {
+    if (mode_ == Mode::kTaobaoSearch) {
+      FinishSearch(!SameTarget() ? "target-unavailable"
+                                 : search_loading_ ? "loading-timeout"
+                                                   : "results-unrecognized");
+      return;
+    }
     Fail(!SameTarget() ? "PAGE_TARGET_UNAVAILABLE"
-                       : download_ ? "MEDIA_NOT_FOUND" : "PAGE_NOT_READY");
+                       : mode_ == Mode::kDownload ? "MEDIA_NOT_FOUND"
+                                                  : "PAGE_NOT_READY");
   }
 
   void Fail(const char* code) {
@@ -288,9 +385,12 @@ class PageRead {
 
   const std::string container_;
   const GURL url_;
-  const bool download_;
+  const Mode mode_;
   Reply reply_;
   std::string title_;
+  bool search_loading_ = true;
+  int search_card_count_ = 0;
+  base::ListValue search_products_;
   base::TimeTicks started_;
   base::WeakPtr<content::WebContents> page_;
   base::ScopedClosureRunner protection_;
@@ -300,11 +400,11 @@ class PageRead {
   std::unique_ptr<network::SimpleURLLoader> loader_;
   base::WeakPtrFactory<PageRead> weak_{this};
 };
-inline PageRead::PageRead(std::string container, GURL url, bool download,
+inline PageRead::PageRead(std::string container, GURL url, Mode mode,
            Reply reply)
       : container_(std::move(container)),
         url_(std::move(url)),
-        download_(download),
+        mode_(mode),
         reply_(std::move(reply)) {}
 
 inline PageRead::~PageRead() = default;
