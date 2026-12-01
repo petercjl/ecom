@@ -10,8 +10,15 @@ import { auditMacBundle, verifyMacArchitecture, packNativePayload } from '../pac
 import { verifyDevValidation, releaseVersionOnly } from '../publication-evidence.mjs';
 import { registryPayloadStatus } from '../registry-payload-status.mjs';
 import crypto from 'node:crypto';
-import { artifactManifest, payloadPackage, validateRelease, sha256 } from '../release-contract.mjs';
+import { artifactManifest, payloadPackage, validateRelease, sha256, signReleaseManifest, verifyReleaseSignature } from '../release-contract.mjs';
 const config = JSON.parse(fs.readFileSync(new URL('../release-config.json', import.meta.url)));
+function fixtureReleaseKey() {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+  return {
+    privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    updatePublicKey: publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64'),
+  };
+}
 test('Dev proof permits only release-number metadata changes, not runtime or target changes', () => {
   assert.equal(releaseVersionOnly({version:'0.1.3',arch:'arm64'}, {version:'0.1.4',arch:'arm64'}), true);
   assert.equal(releaseVersionOnly({version:'0.1.3',arch:'arm64'}, {version:'0.1.4',arch:'x64'}), false);
@@ -28,6 +35,18 @@ test('release artifact pins native source, payload hash and supported target', (
   assert.equal(result.archiveSha256, 'b'.repeat(64));
   for (const patch of [{ bundleId: 'app.ecom.browser.dev' }, { channel: 'next' }, { arch: 'x64' }, { version: '0.1.0-beta' }, { updateProtocol: 2 }]) assert.throws(() => validateRelease({ ...config, ...patch }));
   assert.throws(() => artifactManifest(config, 'HEAD', 'b'.repeat(64), 1234));
+});
+test('macOS release signature binds the archive, version and installed key', () => {
+  const { privateKey, updatePublicKey } = fixtureReleaseKey();
+  const otherKey = fixtureReleaseKey().updatePublicKey;
+  const unsigned = artifactManifest({ ...config, updatePublicKey }, 'a'.repeat(40), 'b'.repeat(64), 1234);
+  const manifest = signReleaseManifest(unsigned, privateKey);
+  verifyReleaseSignature(manifest, updatePublicKey);
+  assert.throws(() => verifyReleaseSignature(unsigned, updatePublicKey), /Missing Ecom release signature/);
+  assert.throws(() => verifyReleaseSignature(manifest, otherKey), /wrong update key/);
+  for (const change of [{ archiveSha256: 'c'.repeat(64) }, { archiveBytes: 1235 }, { version: '0.1.99' }]) {
+    assert.throws(() => verifyReleaseSignature({ ...manifest, ...change }, updatePublicKey), /verification failed/);
+  }
 });
 test('binary payload has an explicit allowlist and no install scripts or runtime dependency', () => {
   const pkg = payloadPackage(config);
@@ -70,6 +89,8 @@ test('application audit refuses profile files, external links and private build 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 test('publication verifies an actual tarball and rejects changed transport bytes', { skip: process.platform === 'win32' && 'macOS tar payload integration test' }, async () => {
+  const { privateKey, updatePublicKey } = fixtureReleaseKey();
+  const fixtureConfig = { ...config, updatePublicKey };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecom-payload-'));
   const repo = path.join(dir, 'repo'); fs.mkdirSync(repo);
   const run = (file, args, cwd = repo) => {
@@ -79,14 +100,15 @@ test('publication verifies an actual tarball and rejects changed transport bytes
   const write = (name, data) => { const target = path.join(repo, name); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, data, { flag: 'wx' }); };
   try {
     run('git', ['init', '-b', 'main']); run('git', ['config', 'user.name', 'Test']); run('git', ['config', 'user.email', 'test@example.invalid']);
-    write('ecom/release-config.json', JSON.stringify(config)); write('ecom/distribution/package.json', JSON.stringify(payloadPackage(config)));
+    write('ecom/release-config.json', JSON.stringify(fixtureConfig)); write('ecom/distribution/package.json', JSON.stringify(payloadPackage(fixtureConfig)));
     run('git', ['add', '.']); run('git', ['commit', '-m', 'Fixture source']);
     const sourceRevision = run('git', ['rev-parse', 'HEAD']);
     const stage = path.join(dir, 'stage'), pkg = path.join(stage, 'package'); fs.mkdirSync(pkg, { recursive: true });
     // Transport-only fixture: these bytes are not a native application.
     const zip = path.join(pkg, 'Ecom.tar.xz'); fs.writeFileSync(zip, 'archive fixture', { flag: 'wx' });
     fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify(payloadPackage(config)), { flag: 'wx' });
-    fs.writeFileSync(path.join(pkg, 'artifact.json'), JSON.stringify(artifactManifest(config, sourceRevision, await sha256(zip), fs.statSync(zip).size)), { flag: 'wx' });
+    const manifest = artifactManifest(fixtureConfig, sourceRevision, await sha256(zip), fs.statSync(zip).size);
+    fs.writeFileSync(path.join(pkg, 'artifact.json'), JSON.stringify(signReleaseManifest(manifest, privateKey)), { flag: 'wx' });
     fs.writeFileSync(path.join(pkg, 'LICENSE'), 'fixture', { flag: 'wx' });
     const tgz = path.join(dir, 'payload.tgz');
     run('/usr/bin/tar', ['-czf', tgz, '-C', stage, 'package/Ecom.tar.xz', 'package/LICENSE', 'package/artifact.json', 'package/package.json']);

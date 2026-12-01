@@ -3,7 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { artifactManifest, payloadPackage, sha256, validateRelease } from './release-contract.mjs';
+import { artifactManifest, payloadPackage, sha256, signReleaseManifest, validateRelease } from './release-contract.mjs';
 import { git } from './workspace.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -120,6 +120,17 @@ export function retainSimplifiedChinese(app, removedLocales) {
 export async function packageMacos({ sourceApp, output, sourceRevision, sourceRoot = root, withInstaller = false }) {
   if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('Currently verified target: macOS arm64');
   const config = validateRelease(JSON.parse(fs.readFileSync(path.join(sourceRoot, 'ecom/release-config.json'), 'utf8')));
+  let releaseKey;
+  if (config.updatePublicKey) {
+    const keyPath = process.env.ECOM_MACOS_RELEASE_KEY_FILE || path.join(os.homedir(), '.local/state/ecom-release/macos-update-ed25519.pem');
+    const revision = '0'.repeat(40);
+    const fixture = artifactManifest(config, revision, '0'.repeat(64), 1);
+    const keyInfo = fs.lstatSync(keyPath);
+    if (!keyInfo.isFile() || keyInfo.uid !== process.getuid() || (keyInfo.mode & 0o077))
+      throw new Error('The Ecom release key must be a private file owned by the current user');
+    releaseKey = fs.readFileSync(keyPath);
+    signReleaseManifest(fixture, releaseKey);
+  }
   if (fs.existsSync(output)) throw new Error('Choose a new output directory; existing artifacts are preserved');
   const infoFile = path.join(sourceApp, 'Contents/Info.plist');
   const metadata = JSON.parse(run('/usr/bin/plutil', ['-convert', 'json', '-o', '-', infoFile]));
@@ -144,6 +155,7 @@ export async function packageMacos({ sourceApp, output, sourceRevision, sourceRo
   fs.copyFileSync(plist, path.join(output, 'original-Info.plist'), fs.constants.COPYFILE_EXCL);
   // This is a newly created packaging copy; the build output stays intact.
   const packagedInfo = { ...metadata, CFBundleDevelopmentRegion: 'zh_CN', EcomReleaseVersion: config.version, EcomSourceRevision: sourceRevision, EcomUpdateProtocol: config.updateProtocol, EcomUpdatePackage: config.packageName, EcomUpdateChannel: config.channel };
+  if (config.updatePublicKey) packagedInfo.EcomUpdatePublicKey = config.updatePublicKey;
   fs.writeFileSync(plist, JSON.stringify(packagedInfo));
   run('/usr/bin/plutil', ['-convert', 'xml1', plist]);
   const helpers = path.join(app, 'Contents/Helpers'); fs.mkdirSync(helpers, { recursive: true });
@@ -158,7 +170,8 @@ export async function packageMacos({ sourceApp, output, sourceRevision, sourceRo
   const payload = path.join(output, 'npm'); fs.mkdirSync(payload);
   const archive = path.join(payload, 'Ecom.tar.xz');
   run('/usr/bin/tar', ['-cJf', archive, '-C', stage, config.appName]);
-  const manifest = artifactManifest(config, sourceRevision, await sha256(archive), fs.statSync(archive).size);
+  const unsignedManifest = artifactManifest(config, sourceRevision, await sha256(archive), fs.statSync(archive).size);
+  const manifest = releaseKey ? signReleaseManifest(unsignedManifest, releaseKey) : unsignedManifest;
   writeNew(path.join(payload, 'artifact.json'), JSON.stringify(manifest, null, 2) + '\n');
   writeNew(path.join(payload, 'package.json'), JSON.stringify(payloadPackage(config), null, 2) + '\n');
   fs.copyFileSync(path.join(sourceRoot, 'LICENSE'), path.join(payload, 'LICENSE'), fs.constants.COPYFILE_EXCL);

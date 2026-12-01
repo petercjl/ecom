@@ -52,6 +52,25 @@ func validateBundleLinks(_ candidate: URL) throws {
         try require(item.resolvingSymlinksInPath().path.hasPrefix(candidate.path + "/"), "external bundle symlink")
     }
 }
+// Called on the verified candidate in the private, same-volume staging directory.
+// Do not apply this treatment to website downloads, the running app or its profile.
+private func prepareAuthenticatedCandidate(_ candidate: URL) throws {
+    let root = candidate.resolvingSymlinksInPath()
+    try require(root.path == candidate.path && root.lastPathComponent == "Ecom.app" &&
+        root.deletingLastPathComponent().lastPathComponent.hasPrefix(".ecom-stage-"), "staged application path")
+    var failedEnumeration = false
+    guard let items = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil, errorHandler: { _, _ in
+        failedEnumeration = true
+        return false
+    }) else { throw UpdateFailure.invalid("staged application enumeration") }
+    func clear(_ item: URL) throws {
+        let status = removexattr(item.path, "com.apple.quarantine", XATTR_NOFOLLOW)
+        try require(status == 0 || errno == ENOATTR, "could not prepare authenticated application")
+    }
+    try clear(root)
+    for case let item as URL in items { try clear(item) }
+    try require(!failedEnumeration, "staged application enumeration failed")
+}
 func activateBundle(app: URL, candidate: URL, backup: URL) throws {
     let fm = FileManager.default
     try require(fm.fileExists(atPath: app.path) && !fm.fileExists(atPath: backup.path), "replacement preflight")
@@ -121,8 +140,20 @@ struct Artifact: Decodable {
     let packageName: String, version: String, channel: String, platform: String, arch: String
     let bundleId: String, appName: String, signing: String, notarized: Bool
     let sourceRevision: String, archive: String, archiveSha256: String, archiveBytes: Int
+    let updatePublicKey: String?, releaseSignature: String?
     func validate(version expected: String) throws {
         try require(schemaVersion == 1 && updateProtocol == 1 && packageName == "@lumyne/ecom-macos-arm64" && version == expected && channel == "latest" && platform == "darwin" && arch == "arm64" && bundleId == "app.ecom.browser" && appName == "Ecom.app" && archive == "Ecom.tar.xz" && signing == "ad-hoc" && !notarized && sourceRevision.range(of: "^[a-f0-9]{40}$", options: .regularExpression) != nil && archiveSha256.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil && archiveBytes > 0, "artifact contract")
+    }
+    func verifyReleaseSignature(pinnedKey: String) throws {
+        guard updatePublicKey == pinnedKey,
+              let rawKey = Data(base64Encoded: pinnedKey), rawKey.count == 32,
+              let encoded = releaseSignature, let signature = Data(base64Encoded: encoded),
+              signature.count == 64 else { throw UpdateFailure.invalid("missing release signature or wrong update key") }
+        let key = try Curve25519.Signing.PublicKey(rawRepresentation: rawKey)
+        let fields = ["Ecom macOS update v1", String(schemaVersion), String(updateProtocol),
+            packageName, version, channel, platform, arch, bundleId, appName, signing,
+            String(notarized), pinnedKey, sourceRevision, archive, archiveSha256, String(archiveBytes)]
+        try require(key.isValidSignature(signature, for: Data(fields.joined(separator: "\0").utf8)), "invalid Ecom release signature")
     }
 }
 final class RegistrySession: NSObject, URLSessionTaskDelegate {
@@ -138,6 +169,7 @@ final class Updater: NSObject {
     let app: URL, owner: NSRunningApplication, current: String, currentSource: String, profile: String, channel: String, origin: String?
     let fm = FileManager.default
     let delegate = RegistrySession()
+    let updatePublicKey: String?
     var downloadRequested = false
     var manualCheckRequested = false
     let controller: String?
@@ -220,6 +252,7 @@ final class Updater: NSObject {
         try require(profilePath.hasPrefix("/") && !profilePath.contains("\0"), "profile path")
         _ = try stableVersion(version); current = version; currentSource = source; owner = process
         profile = profilePath; channel = selectedChannel; origin = allowedOrigin(cliOrigin)
+        updatePublicKey = bundle.object(forInfoDictionaryKey: "EcomUpdatePublicKey") as? String
         super.init()
         if controller != nil {
             DistributedNotificationCenter.default().addObserver(self, selector: #selector(receiveMenuCommand(_:)),
@@ -247,6 +280,19 @@ final class Updater: NSObject {
         NSRunningApplication.runningApplications(withBundleIdentifier: "app.ecom.browser").filter {
             $0.bundleURL?.resolvingSymlinksInPath() == app && !processHasExited($0)
         }
+    }
+    func waitForUpdatedApplication() async throws {
+        var readyPid: pid_t?
+        for _ in 0..<30 {
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            guard let running = runningInstalledApplications().first(where: {
+                $0.isFinishedLaunching && $0.executableURL?.resolvingSymlinksInPath() ==
+                    app.appendingPathComponent("Contents/MacOS/Ecom")
+            }) else { readyPid = nil; continue }
+            if readyPid == running.processIdentifier { return }
+            readyPid = running.processIdentifier
+        }
+        throw UpdateFailure.invalid("updated application did not finish launching")
     }
     func check(targetVersion: String? = nil) async throws -> Bool {
         downloadRequested = false
@@ -297,6 +343,12 @@ final class Updater: NSObject {
         }
         let manifest = try JSONDecoder().decode(Artifact.self, from: Data(contentsOf: work.appendingPathComponent("artifact.json")))
         try manifest.validate(version: version)
+        if let updatePublicKey {
+            try manifest.verifyReleaseSignature(pinnedKey: updatePublicKey)
+        } else {
+            // A legacy standalone repair can still perform its original transaction.
+            try require(targetVersion != nil, "missing installed Ecom update key")
+        }
         let packed = try JSONSerialization.jsonObject(with: Data(contentsOf: work.appendingPathComponent("package.json"))) as? [String: Any]
         try require(packed?["name"] as? String == manifest.packageName && packed?["version"] as? String == version, "packed identity")
         let archive = work.appendingPathComponent("Ecom.tar.xz")
@@ -315,6 +367,11 @@ final class Updater: NSObject {
         try require(bundle.object(forInfoDictionaryKey: "EcomUpdateChannel") as? String == "latest" && bundle.object(forInfoDictionaryKey: "EcomUpdateTestSeed") as? Bool != true, "production candidate channel")
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", candidate.path])
         try verifyArm64(candidate.appendingPathComponent("Contents/MacOS/Ecom"))
+        if let updatePublicKey {
+            try require(bundle.object(forInfoDictionaryKey: "EcomUpdatePublicKey") as? String == updatePublicKey,
+                        "candidate update key changed")
+            try prepareAuthenticatedCandidate(candidate)
+        }
         if processHasExited(owner) { return false }
         if !(try await requestRestart(version)) { return false }
         try require(owner.bundleURL?.resolvingSymlinksInPath() == app && owner.bundleIdentifier == "app.ecom.browser", "owner changed")
@@ -338,8 +395,7 @@ final class Updater: NSObject {
         }
         do {
             try run("/usr/bin/open", ["-n", app.path, "--args"] + relaunchArguments(profile: profile, origin: origin))
-            try await Task.sleep(nanoseconds: 8_000_000_000)
-            try require(!runningInstalledApplications().isEmpty, "updated application failed to start")
+            try await waitForUpdatedApplication()
         } catch {
             // Keep both artifacts. Recovery never writes website profile data.
             let started = runningInstalledApplications()

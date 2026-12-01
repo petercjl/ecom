@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { validateRelease, payloadPackage, sha256 } from './release-contract.mjs';
+import { validateRelease, payloadPackage, sha256, verifyReleaseSignature } from './release-contract.mjs';
 import { git } from './workspace.mjs';
 import { validateDevValidation, verifyDevValidation, publicationOnly } from './publication-evidence.mjs';
 
@@ -49,6 +49,7 @@ export async function verifyPayload(repositoryRoot, version, tgz, tag = 'latest'
   const manifest = JSON.parse(tar(['-xOzf', tgz, 'package/artifact.json']));
   for (const [key, value] of Object.entries(config)) if (manifest[key] !== value) throw new Error('Artifact contract differs: ' + key);
   if (manifest.sourceRevision !== record.sourceRevision || manifest.archive !== 'Ecom.tar.xz' || !/^[a-f0-9]{64}$/.test(manifest.archiveSha256) || !Number.isSafeInteger(manifest.archiveBytes) || manifest.archiveBytes <= 0) throw new Error('Invalid native artifact identity');
+  if (config.updatePublicKey) verifyReleaseSignature(manifest, config.updatePublicKey);
   const checksum = crypto.createHash('sha256'); let bytes = 0;
   await new Promise((resolve, reject) => {
     const child = spawn('/usr/bin/tar', ['-xOzf', tgz, 'package/Ecom.tar.xz'], { stdio: ['ignore', 'pipe', 'ignore'] });
