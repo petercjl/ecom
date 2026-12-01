@@ -162,9 +162,8 @@ void CollectDataFlows(const base::Value &value, std::vector<int64_t> &ids) {
   }
 }
 const base::DictValue *Spec(const std::string &operation) {
-  if (operation == "sycm.report.roi-fields" ||
-      operation == "sycm.report.roi-create" ||
-      operation == "sycm.report.roi-delete") {
+  if (operation.starts_with("sycm.report.roi-") ||
+      operation.starts_with("sycm.report.item-overall-")) {
     static const base::NoDestructor<base::DictValue> fields(
         base::DictValue()
             .Set("service", "sycm-report")
@@ -198,9 +197,11 @@ const base::DictValue *Spec(const std::string &operation) {
             .Set("path", "/lyone/fetchData/delReportById.json")
             .Set("requiredParams", base::ListValue().Append("reportId"))
             .Set("defaultParams", base::DictValue()));
-    if (operation == "sycm.report.roi-fields")
+    if (operation.ends_with("-fields"))
       return fields.get();
-    return operation == "sycm.report.roi-create" ? create.get() : remove.get();
+    if (operation.ends_with("-create"))
+      return create.get();
+    return operation.ends_with("-delete") ? remove.get() : nullptr;
   }
   if (operation == "xhs.self-cookie-probe" && SupportsSignedBusinessRoutes()) {
     static const base::NoDestructor<base::DictValue> self(
