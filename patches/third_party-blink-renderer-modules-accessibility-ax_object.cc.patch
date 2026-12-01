@@ -1,0 +1,9 @@
+diff --git a/third_party/blink/renderer/modules/accessibility/ax_object.cc b/third_party/blink/renderer/modules/accessibility/ax_object.cc
+--- a/third_party/blink/renderer/modules/accessibility/ax_object.cc
++++ b/third_party/blink/renderer/modules/accessibility/ax_object.cc
+@@ -7943,4 +7943,5 @@ bool AXObject::OnNativeClickAction() {
+   // Text elements activate IME on focus
+   if (IsTextField()) {
+     OnNativeFocusAction();
++    if (IsDetached()) return false;
+   }
