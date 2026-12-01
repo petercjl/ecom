@@ -159,12 +159,22 @@ async function main() {
         throw new Error('指定 CDP 端口已被占用或无法检查，保留当前 Dev');
       }
     }
+    const stagedAppExists = fs.existsSync(app);
+    if (stagedAppExists && (!fs.lstatSync(app).isDirectory() ||
+        query('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', path.join(app, 'Contents/Info.plist')]) !== 'app.ecom.browser.dev')) {
+      throw new Error('既有应用身份与工作区 Dev 不符，已保留');
+    }
+    const backupProfile = fs.existsSync(profile) &&
+      (!stagedAppExists || previous?.executable === legacyExecutable);
+    if (backupProfile && !fs.lstatSync(profile).isDirectory()) {
+      throw new Error('既有 Dev Profile 路径不是普通目录，已保留');
+    }
     const staged = stageReleaseDev(runDir);
     if (previous) {
       console.log('编译成功，正在正常退出 Ecom Dev…');
       await quitDev(previous);
     }
-    if (previous?.executable === legacyExecutable) {
+    if (backupProfile) {
       const profileBackup = path.join(runDir, 'profile-before-keychain-switch');
       query('/bin/cp', ['-cRp', profile, profileBackup]);
       if (!fs.statSync(profileBackup).isDirectory()) throw new Error('Dev Profile 恢复副本未创建');
