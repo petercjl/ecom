@@ -5,10 +5,21 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import { canonicalRepository, git, assertCommittedBuildEntries } from './workspace.mjs';
+import { macosReleaseBuildArgs } from './build-macos.mjs';
+import { retainSimplifiedChinese, signMacBundle } from './package-macos.mjs';
 
 const root = canonicalRepository(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const profile = path.join(root, '.brave-build/profiles/Ecom-Dev');
-const executable = path.join(root, '.brave-build/src/out', `Component${process.arch === 'x64' ? '' : '_' + process.arch}`, 'Ecom Dev.app/Contents/MacOS/Ecom Dev');
+export function macosDevExecutables(repo, arch = process.arch) {
+  const component = arch === 'x64' ? 'Component' : 'Component_' + arch;
+  const relative = 'Ecom Dev.app/Contents/MacOS/Ecom Dev';
+  return [
+    path.join(repo, '.brave-build/mac-dev', relative),
+    path.join(repo, '.brave-build/src/out', component, relative),
+  ];
+}
+const [executable, legacyExecutable] = macosDevExecutables(root);
+const app = path.resolve(executable, '../../..');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { if (error.code === 'ESRCH') return false; throw error; } };
 const query = (file, args) => { const r = spawnSync(file, args, { encoding: 'utf8' }); if (r.error || r.status !== 0) throw r.error || new Error(r.stderr.trim()); return r.stdout.trim(); };
@@ -29,9 +40,17 @@ export function findDevProcess(listing, expected) {
   return matches[0] || null;
 }
 function runningDev() {
-  const instance = findDevProcess(query('ps', ['-axo', 'pid=,uid=,command=', '-ww']), { executable, profile, uid: process.getuid() });
-  if (instance && query('ps', ['-p', String(instance.pid), '-o', 'comm=']) !== executable) throw new Error('Dev 可执行文件身份不匹配，已保留原进程');
-  return instance;
+  const listing = query('ps', ['-axo', 'pid=,uid=,command=', '-ww']);
+  const instances = [executable, legacyExecutable].flatMap(candidate => {
+    const result = findDevProcess(listing, { executable: candidate, profile, uid: process.getuid() });
+    if (!result) return [];
+    if (query('ps', ['-p', String(result.pid), '-o', 'comm=']) !== candidate) {
+      throw new Error('Dev 可执行文件身份不匹配，已保留原进程');
+    }
+    return [{ ...result, executable: candidate }];
+  });
+  if (instances.length > 1) throw new Error('发现多个使用固定 Dev Profile 的进程');
+  return instances[0] || null;
 }
 
 async function quitDev(instance) {
@@ -50,24 +69,29 @@ function verifyInteractiveDev(instance) {
   if (fs.existsSync(path.join(profile, 'DevToolsActivePort'))) throw new Error('Dev 重新生成了调试端点文件，未通过普通启动验证');
 }
 
-function prepareComponentExecutable(runDir) {
-  const info = fs.lstatSync(executable);
-  if (!info.isFile()) throw new Error('Dev 主程序不是普通文件，已停止启动');
-  if (info.nlink <= 1) return;
-  // Chromium's update clone can retain a hard link to this executable. Give
-  // the Component build its own inode so dyld resolves sibling libraries from
-  // the build directory rather than from a former update clone.
-  const backup = path.join(runDir, 'previous-main-executable');
-  const temporary = executable + '.ecom-restart-' + crypto.randomUUID();
-  if (fs.existsSync(backup) || fs.existsSync(temporary)) throw new Error('Dev 主程序准备路径已存在');
-  const checksum = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-  fs.copyFileSync(executable, backup, fs.constants.COPYFILE_EXCL);
-  fs.chmodSync(backup, info.mode & 0o777);
-  fs.copyFileSync(executable, temporary, fs.constants.COPYFILE_EXCL);
-  fs.chmodSync(temporary, info.mode & 0o777);
-  if (checksum(backup) !== checksum(executable) || checksum(temporary) !== checksum(backup)) throw new Error('Dev 主程序备份校验失败');
-  fs.renameSync(temporary, executable);
-  if (fs.statSync(executable).nlink !== 1 || checksum(executable) !== checksum(backup)) throw new Error('Dev 主程序准备校验失败');
+function stageReleaseDev(runDir) {
+  const output = process.arch === 'x64' ? 'Release' : 'Release_' + process.arch;
+  const releaseApp = path.join(root, '.brave-build/src/out', output, 'Ecom.app');
+  const staged = path.join(runDir, 'Ecom Dev.app');
+  query('/bin/cp', ['-cRp', releaseApp, staged]);
+  const plist = path.join(staged, 'Contents/Info.plist');
+  const id = query('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', plist]);
+  if (id !== 'app.ecom.browser') throw new Error('Release 构建产物的应用标识不匹配');
+  for (const [key, value] of Object.entries({
+    CFBundleIdentifier: 'app.ecom.browser.dev',
+    CFBundleExecutable: 'Ecom Dev',
+    CFBundleName: 'Ecom Dev',
+    CFBundleDisplayName: 'Ecom Dev',
+    CFBundleDevelopmentRegion: 'zh_CN',
+  })) {
+    query('/usr/bin/plutil', ['-replace', key, '-string', value, plist]);
+  }
+  const binary = path.join(staged, 'Contents/MacOS/Ecom Dev');
+  fs.renameSync(path.join(staged, 'Contents/MacOS/Ecom'), binary);
+  fs.accessSync(binary, fs.constants.X_OK);
+  retainSimplifiedChinese(staged, path.join(runDir, 'excluded-locales'));
+  signMacBundle(staged);
+  return staged;
 }
 
 export function devBuildJobs(args) {
@@ -120,7 +144,7 @@ async function main() {
   try {
     console.log('开始本地增量编译 Ecom Dev…');
     await new Promise((resolve, reject) => {
-      const child = spawn(node, [path.join(root, 'ecom/workspace.mjs'), 'build', 'Component', ...selection, '--target_arch', process.arch, '--use_remoteexec', 'false', '--offline', ...concurrency.ninjaArgs], { cwd: root, env, stdio: 'inherit' });
+      const child = spawn(node, [path.join(root, 'ecom/workspace.mjs'), 'build', ...macosReleaseBuildArgs(process.arch), ...selection, ...concurrency.ninjaArgs], { cwd: root, env, stdio: 'inherit' });
       child.once('error', reject); child.once('exit', code => code === 0 ? resolve() : reject(new Error('编译未成功，未执行 Dev 退出或重启动作')));
     });
     assertCommittedBuildEntries(root);
@@ -135,7 +159,17 @@ async function main() {
         throw new Error('指定 CDP 端口已被占用或无法检查，保留当前 Dev');
       }
     }
-    if (previous) { console.log('编译成功，正在正常退出 Ecom Dev…'); await quitDev(previous); }
+    const staged = stageReleaseDev(runDir);
+    if (previous) {
+      console.log('编译成功，正在正常退出 Ecom Dev…');
+      await quitDev(previous);
+    }
+    if (previous?.executable === legacyExecutable) {
+      const profileBackup = path.join(runDir, 'profile-before-keychain-switch');
+      query('/bin/cp', ['-cRp', profile, profileBackup]);
+      if (!fs.statSync(profileBackup).isDirectory()) throw new Error('Dev Profile 恢复副本未创建');
+      console.log(JSON.stringify({ profileBackup }));
+    }
     const oldEndpoint = path.join(profile, 'DevToolsActivePort');
     if (fs.existsSync(oldEndpoint)) {
       if (!fs.lstatSync(oldEndpoint).isFile()) throw new Error('旧调试端点不是普通文件，已保留现场');
@@ -143,15 +177,32 @@ async function main() {
       if (fs.existsSync(saved)) throw new Error('调试端点归档路径已存在');
       fs.renameSync(oldEndpoint, saved); fs.chmodSync(saved, 0o600);
     }
-    prepareComponentExecutable(runDir);
+    const installDirectory = path.dirname(app);
+    fs.mkdirSync(installDirectory, { mode: 0o700, recursive: true });
+    if (!fs.lstatSync(installDirectory).isDirectory()) throw new Error('Dev 应用目录无效');
+    const previousApp = path.join(runDir, 'previous-Ecom-Dev.app');
+    if (fs.existsSync(app)) fs.renameSync(app, previousApp);
+    try {
+      fs.renameSync(staged, app);
+    } catch (error) {
+      if (fs.existsSync(previousApp)) fs.renameSync(previousApp, app);
+      throw error;
+    }
     const log = path.join(runDir, 'start.log');
     if (fs.existsSync(log)) throw new Error('启动日志已存在');
     const fd = fs.openSync(log, 'wx', 0o600);
-    const child = spawn(node, [path.join(root, 'ecom/workspace.mjs'), 'start', 'Component', ...selection, ...(port ? ['--ecom-local-cdp=' + port] : []), '--no-first-run', '--no-default-browser-check', '--restore-last-session', '--disable-features=MacAppCodeSignClone'], { cwd: root, env, stdio: ['ignore', fd, fd], detached: true });
+    const browserArgs = [
+      '--user-data-dir=' + profile, '--restore-last-session',
+      ...(port ? ['--remote-debugging-port=' + port] : []),
+    ];
+    const crashpad = path.join(profile, 'Crashpad');
+    fs.mkdirSync(crashpad, { mode: 0o700, recursive: true });
+    const browserEnv = { ...env, BREAKPAD_DUMP_LOCATION: crashpad };
+    const child = spawn(executable, browserArgs, { cwd: root, env: browserEnv, stdio: ['ignore', fd, fd], detached: true });
     child.on('error', () => {}); child.unref(); fs.closeSync(fd);
     for (let n = 0; n < 480; n++) {
       const current = runningDev();
-      if (current && current.pid !== previous?.pid) {
+      if (current?.executable === executable && current.pid !== previous?.pid) {
         await pause(2000);
         const ready = runningDev();
         if (!ready || ready.pid !== current.pid) throw new Error('Dev 启动后未保持运行');
@@ -174,10 +225,14 @@ async function main() {
             await quitDev(ready);
             throw error;
           }
+          fs.rmSync(previousApp, { recursive: true, force: true });
+          fs.rmSync(path.join(runDir, 'excluded-locales'), { recursive: true, force: true });
           console.log(JSON.stringify({ ok: true, sourceRevision: base, pid: ready.pid, profile, log, launchMode: 'cdp', debugging: true, port: Number(port) }));
           return;
         }
         verifyInteractiveDev(ready);
+        fs.rmSync(previousApp, { recursive: true, force: true });
+        fs.rmSync(path.join(runDir, 'excluded-locales'), { recursive: true, force: true });
         console.log(JSON.stringify({ ok: true, sourceRevision: base, pid: ready.pid, profile, log, launchMode: 'interactive', debugging: false })); return;
       }
       if (child.exitCode !== null) throw new Error('Dev 启动未成功，请查看启动日志：' + log);

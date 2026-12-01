@@ -99,6 +99,24 @@ async function shareHelperResources(app, output, version) {
   }
 }
 
+export function retainSimplifiedChinese(app, removedLocales) {
+  function visit(directory) {
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const child = path.join(directory, entry.name);
+      if (entry.name.endsWith('.lproj') && entry.name !== 'Base.lproj' &&
+          !/^zh_CN(?:_(?:FEMININE|MASCULINE|NEUTER))?\.lproj$/.test(entry.name)) {
+        const backup = path.join(removedLocales, path.relative(app, child));
+        fs.mkdirSync(path.dirname(backup), { recursive: true });
+        if (fs.existsSync(backup)) throw new Error('Locale backup already exists');
+        fs.renameSync(child, backup);
+      } else {
+        visit(child);
+      }
+    }
+  }
+  visit(app);
+}
 export async function packageMacos({ sourceApp, output, sourceRevision, sourceRoot = root, withInstaller = false }) {
   if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('Currently verified target: macOS arm64');
   const config = validateRelease(JSON.parse(fs.readFileSync(path.join(sourceRoot, 'ecom/release-config.json'), 'utf8')));
@@ -112,23 +130,7 @@ export async function packageMacos({ sourceApp, output, sourceRevision, sourceRo
   const stage = path.join(output, withInstaller ? 'dmg-root' : 'app-stage'); fs.mkdirSync(stage);
   const app = path.join(stage, 'Ecom.app');
   run('/usr/bin/ditto', [sourceApp, app]);
-  const removedLocales = path.join(output, 'excluded-locales');
-  function retainSimplifiedChinese(directory) {
-    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const child = path.join(directory, entry.name);
-      if (entry.name.endsWith('.lproj') && entry.name !== 'Base.lproj' &&
-          !/^zh_CN(?:_(?:FEMININE|MASCULINE|NEUTER))?\.lproj$/.test(entry.name)) {
-        const backup = path.join(removedLocales, path.relative(app, child));
-        fs.mkdirSync(path.dirname(backup), { recursive: true });
-        if (fs.existsSync(backup)) throw new Error('Locale backup already exists');
-        fs.renameSync(child, backup);
-      } else {
-        retainSimplifiedChinese(child);
-      }
-    }
-  }
-  retainSimplifiedChinese(app);
+  retainSimplifiedChinese(app, path.join(output, 'excluded-locales'));
   await shareHelperResources(app, output, metadata.CFBundleShortVersionString);
   const resources = path.join(app, 'Contents/Frameworks/Ecom Framework.framework/Versions',
                               metadata.CFBundleShortVersionString, 'Resources');

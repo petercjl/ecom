@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { macosDevExecutables } from './build-dev.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const error = (code,message,details={}) => Object.assign(new Error(message),{code,...details});
@@ -33,10 +34,10 @@ export async function nativeCall(profile,request) {
   privatePath(folder,true);privatePath(endpointFile);
   const endpoint=JSON.parse(fs.readFileSync(endpointFile,'utf8'));
   if(endpoint.schemaVersion!==1||!Number.isSafeInteger(endpoint.pid)||endpoint.pid<=0||!endpoint.instanceId||!endpoint.authToken) throw error('INVALID_ENDPOINT','本地会话入口格式无效');
-  const expected=path.join(root,'.brave-build/src/out',process.arch==='arm64'?'Component_arm64':'Component','Ecom Dev.app/Contents/MacOS/Ecom Dev');
+  const expected=macosDevExecutables(root);
   const result=spawnSync('ps',['-ww','-p',String(endpoint.pid),'-o','uid=,command='],{encoding:'utf8'});
   const match=result.stdout?.trim().match(/^(\d+)\s+(.+)$/);
-  if(result.status!==0||!match||Number(match[1])!==process.getuid()||!match[2].startsWith(expected+' ')||!match[2].split(' ').includes('--user-data-dir='+profile)) throw error('INSTANCE_NOT_RUNNING','原生入口不属于当前工作区、用户及数据目录的运行实例');
+  if(result.status!==0||!match||Number(match[1])!==process.getuid()||!expected.some(executable=>match[2].startsWith(executable+' '))||!match[2].split(' ').includes('--user-data-dir='+profile)) throw error('INSTANCE_NOT_RUNNING','原生入口不属于当前工作区、用户及数据目录的运行实例');
   if(/--(?:remote-debugging|headless|enable-automation)/.test(match[2])) throw error('LAUNCH_MODE_CONFLICT','当前只支持普通有界面且无远程调试参数的 Ecom');
   const id=crypto.randomUUID(); const temporary=path.join(folder,id+'.request.tmp');const target=path.join(folder,id+'.request.json');const response=path.join(folder,id+'.response.json');
   for(const p of [temporary,target,response]) if(fs.existsSync(p)) throw error('OPERATION_COLLISION','操作路径已存在');

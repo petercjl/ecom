@@ -8,6 +8,21 @@ import { canonicalRepository, git, prepareWorkspace } from './workspace.mjs';
 import { packageMacos } from './package-macos.mjs';
 
 const root = canonicalRepository(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
+export function macosReleaseBuildArgs(arch = 'arm64') {
+  return [
+    'Release', '--target_arch', arch, '--channel', 'release', '--skip_signing',
+    '--use_remoteexec', 'false', '--offline',
+    '--gn', 'is_official_build:false',
+    '--gn', 'enable_stripping:true',
+    '--gn', 'enable_dsyms:true',
+    '--gn', 'symbol_level:1',
+    '--gn', 'chrome_pgo_phase:0',
+    '--gn', 'use_thin_lto:false',
+    '--gn', 'enable_updater:false',
+    '--gn', 'enable_sparkle:false',
+    '--gn', 'enable_update_notifications:false',
+  ];
+}
 export function prepareReleaseSource(repo, workspace) {
   if (git(repo, ['branch', '--show-current']) !== 'main') throw new Error('Integrate release source on main before building');
   const revision = git(repo, ['rev-parse', 'HEAD']);
@@ -80,7 +95,7 @@ async function main() {
     if (fs.existsSync(log)) throw new Error('Build log exists');
     const fd = fs.openSync(log, 'wx', 0o600);
     console.log(JSON.stringify({ revision, log, mode: prepareOnly ? 'prepare' : nativeOnly ? 'native' : 'build', output: 'Release_arm64', restartsDev: false, rootHasUncommittedChanges: source.rootHasUncommittedChanges }));
-    const buildArgs = [path.join(workspace, 'build/commands/scripts/build.ts'), 'Release', '--target_arch', 'arm64', '--channel', 'release', '--skip_signing', '--use_remoteexec', 'false', '--offline', '--gn', 'is_official_build:false', '--gn', 'enable_stripping:true', '--gn', 'enable_dsyms:true', '--gn', 'symbol_level:1', '--gn', 'chrome_pgo_phase:0', '--gn', 'use_thin_lto:false', '--gn', 'enable_updater:false', '--gn', 'enable_sparkle:false', '--gn', 'enable_update_notifications:false'];
+    const buildArgs = [path.join(workspace, 'build/commands/scripts/build.ts'), ...macosReleaseBuildArgs()];
     if (prepareOnly) buildArgs.push('--prepare_only');
     try {
       await new Promise((resolve, reject) => {

@@ -8,9 +8,9 @@
 node ecom/build-dev.mjs
 ```
 
-也可使用 `pnpm run dev:restart`。脚本选择满足项目要求的本机 Node 24 与完整 Xcode，调用现有工作区入口增量编译 Component 开发版。显式配置的 DEVELOPER_DIR 优先；系统工具选择保持原状。
+也可使用 `pnpm run dev:restart`。脚本选择满足项目要求的本机 Node 24 与完整 Xcode，复用 macOS 正式版的 Release 构建参数和增量输出，再从同一个浏览器产物生成 Dev 应用。显式配置的 DEVELOPER_DIR 优先；系统工具选择保持原状。
 
-日常增量编译可随开发和验收需要直接执行，由 Siso 自动确定并发。如需为本次构建指定并发，可传入 `--jobs=<并发数>`。两种方式均复用同一输出目录和编译缓存。
+日常增量编译可随开发和验收需要直接执行，由 Siso 自动确定并发。如需为本次构建指定并发，可传入 `--jobs=<并发数>`。两种方式均复用 `Release_arm64` 和对应缓存。原 `Component_arm64` 缓存继续保留。
 
 编译成功且源码版本保持一致后，脚本根据可执行文件、当前用户和工作区 Dev Profile 校验实例，正常退出浏览器，再使用原 Profile 及会话恢复参数启动。实例未运行时直接启动。编译失败时不执行浏览器退出或重启动作。
 
@@ -20,7 +20,7 @@ node ecom/build-dev.mjs
 
 当前 Profile 为 `.brave-build/profiles/Ecom-Dev`。启动日志位于每次单独创建的 `.brave-build/dev-restart-*/start.log`；日志目录和文件分别采用 0700、0600 权限。脚本使用任务锁避免重复执行，保留中断任务的旧锁记录。
 
-Component 开发版依赖构建目录中的动态库。启动时使用构建目录里的主程序，并在需要时保留备份、校验字节后解除旧更新副本的可执行文件硬链接。此开发入口关闭仅服务于整包自动更新的 MacAppCodeSignClone 功能；正式产物的更新与签名流程单独验证。
+Dev 副本使用相同的原生内核、产品功能、简体中文资源和系统钥匙串。应用标识 `app.ecom.browser.dev`、工作区 Dev Profile 与 Crashpad 路径用于隔离两个实例。第一次从旧 Component 应用切换时，脚本在正式启动前保留 Dev Profile 恢复副本。更新安装流程使用单独的 Release 包验证。
 
 本机 macOS arm64 是当前验证环境。Windows 的构建与重启实现及验收在后续平台工作中补充。
 
