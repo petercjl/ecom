@@ -53,7 +53,6 @@ namespace {
 
 constexpr char kProductNavigationTask[] = "ecom.taobao-product-navigation";
 constexpr char kLoadingUrl[] = "chrome://shops/product-status.html";
-constexpr char kSearchUrl[] = "https://s.taobao.com/search";
 constexpr char kProductPageCheck[] = "ecom.product-page-check";
 
 // Native UI owns this action; page scripts never receive a routing capability.
@@ -428,14 +427,7 @@ class ProductNavigation final : public base::SupportsUserData::Data,
   }
 
   bool IsSearchPage(const GURL& url) const {
-    std::string expected_query;
-    std::string actual_query;
-    return url.SchemeIs("https") && url.host() == "s.taobao.com" &&
-           !url.has_username() && !url.has_password() && !url.has_port() &&
-           url.path() == "/search" &&
-           net::GetValueForKeyInQuery(search_url_, "q", &expected_query) &&
-           net::GetValueForKeyInQuery(url, "q", &actual_query) &&
-           expected_query == actual_query;
+    return IsTaobaoSearchPageForQuery(url, search_url_);
   }
 
   void ArmDeadline(base::TimeDelta timeout) {
@@ -542,7 +534,7 @@ class ProductNavigation final : public base::SupportsUserData::Data,
         (require_search_ || state->FindBool("gallery").value_or(false)) &&
         ready_for_search) {
       stage_ = Stage::kSearch;
-      search_url_ = net::AppendQueryParameter(GURL(kSearchUrl), "q", *title);
+      search_url_ = TaobaoSearchPageUrl(*title);
       Navigate(search_url_, GURL(), base::Seconds(15));
       return;
     }

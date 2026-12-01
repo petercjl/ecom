@@ -15,6 +15,7 @@
 #include "base/values.h"
 #include "brave/browser/ecom/memory_actions.h"
 #include "brave/browser/ecom/taobao_search_page.h"
+#include "brave/browser/ecom/url_routing_rules.h"
 #include "brave/components/containers/content/browser/storage_partition_utils.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -90,6 +91,9 @@ class PageRead {
     if (!page_ || containers::GetContainerIdForWebContents(page_.get()) != container_)
       return false;
     const GURL& current = page_->GetLastCommittedURL();
+    if (mode_ == Mode::kTaobaoSearch) {
+      return IsTaobaoSearchPageForQuery(current, url_);
+    }
     return current.DeprecatedGetOriginAsURL() == url_.DeprecatedGetOriginAsURL() &&
            current.path() == url_.path() && current.query() == url_.query();
   }

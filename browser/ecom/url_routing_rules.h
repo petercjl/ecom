@@ -2,6 +2,7 @@
 #ifndef BRAVE_BROWSER_ECOM_URL_ROUTING_RULES_H_
 #define BRAVE_BROWSER_ECOM_URL_ROUTING_RULES_H_
 #include <string>
+#include <string_view>
 #include "base/values.h"
 class GURL;
 namespace ecom {
@@ -15,6 +16,8 @@ GURL TransformUrlRoutingDestination(const base::DictValue& rule, const GURL& url
 bool UrlRoutingConditionMatches(const base::DictValue& condition, const GURL& url);
 std::string GetTaobaoProductId(const GURL& url);
 std::string GetTaobaoSearchLinkProductId(const GURL& url);
+GURL TaobaoSearchPageUrl(std::string_view keyword);
+bool IsTaobaoSearchPageForQuery(const GURL& url, const GURL& expected_url);
 bool IsMerchantDenialTemplateUrl(const GURL& url);
 // Only the requested product or the platform's merchant-access verdict page.
 bool IsMerchantProductOwnershipPage(const GURL& url, const std::string& item_id);

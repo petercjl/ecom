@@ -154,6 +154,23 @@ std::string GetTaobaoProductId(const GURL& url) {
   return ProductIdQuery(url);
 }
 
+GURL TaobaoSearchPageUrl(std::string_view keyword) {
+  // Taobao's search page treats a literal '+' as part of the keyword.
+  return GURL("https://s.taobao.com/search?q=" +
+              base::EscapeQueryParamValue(keyword, /*use_plus=*/false));
+}
+
+bool IsTaobaoSearchPageForQuery(const GURL& url, const GURL& expected_url) {
+  if (!SafeUrl(url) || !url.SchemeIs("https") || url.has_port() ||
+      url.host() != "s.taobao.com" || url.path() != "/search") {
+    return false;
+  }
+  std::string expected;
+  std::string actual;
+  return net::GetValueForKeyInQuery(expected_url, "q", &expected) &&
+         net::GetValueForKeyInQuery(url, "q", &actual) && expected == actual;
+}
+
 GURL FindTaobaoSearchProductLink(const base::ListValue& links,
                                 const std::string& item_id) {
   if (item_id.empty()) {

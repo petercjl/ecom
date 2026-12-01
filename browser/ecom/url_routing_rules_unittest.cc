@@ -136,6 +136,20 @@ TEST(UrlRoutingRules, ProductDestinationKeepsExactlyOneNumericId) {
   EXPECT_EQ(NormalizeUrlRoutingRule(rule), "INVALID_ROUTING_TRANSFORM");
 }
 
+TEST(UrlRoutingRules, TaobaoSearchPreservesSpacesAndLiteralPlus) {
+  const GURL search = TaobaoSearchPageUrl("John snow + 滑雪服");
+  EXPECT_EQ(search.query(),
+            "q=John%20snow%20%2B%20%E6%BB%91%E9%9B%AA%E6%9C%8D");
+  EXPECT_TRUE(IsTaobaoSearchPageForQuery(
+      GURL("https://s.taobao.com/search?page=1&" +
+           std::string(search.query()) + "&tab=all"), search));
+  EXPECT_FALSE(IsTaobaoSearchPageForQuery(
+      TaobaoSearchPageUrl("John+snow + 滑雪服"), search));
+  EXPECT_FALSE(IsTaobaoSearchPageForQuery(
+      GURL("https://example.com/search?" + std::string(search.query())),
+      search));
+}
+
 TEST(UrlRoutingRules, ExactProductMatchUsesOnlyTrustedSearchLinks) {
   base::ListValue links;
   links.Append("https://item.taobao.com.example.org/item.htm?id=913102520132");

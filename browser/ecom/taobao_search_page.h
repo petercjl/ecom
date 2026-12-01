@@ -2,18 +2,7 @@
 #ifndef BRAVE_BROWSER_ECOM_TAOBAO_SEARCH_PAGE_H_
 #define BRAVE_BROWSER_ECOM_TAOBAO_SEARCH_PAGE_H_
 
-#include <string_view>
-
-#include "brave/browser/ecom/url_routing_rules.h"
-#include "net/base/url_util.h"
-#include "url/gurl.h"
-
 namespace ecom {
-
-inline GURL TaobaoSearchPageUrl(std::string_view keyword) {
-  return net::AppendQueryParameter(GURL("https://s.taobao.com/search"), "q",
-                                   keyword);
-}
 
 // The routing selector provides a direct comparison with the product jump.
 // The remaining anchors include layouts not covered by that selector.
