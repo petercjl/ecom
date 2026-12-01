@@ -248,11 +248,12 @@ final class Updater: NSObject {
             $0.bundleURL?.resolvingSymlinksInPath() == app && !processHasExited($0)
         }
     }
-    func check() async throws -> Bool {
+    func check(targetVersion: String? = nil) async throws -> Bool {
         downloadRequested = false
         manualCheckRequested = requestedAction != nil
         requestedAction = nil
-        let url = URL(string: "https://registry.npmjs.org/@lumyne%2fecom-macos-arm64/" + channel)!
+        if let targetVersion { _ = try stableVersion(targetVersion) }
+        let url = URL(string: "https://registry.npmjs.org/@lumyne%2fecom-macos-arm64/" + (targetVersion ?? channel))!
         let (data, response) = try await session.data(from: url)
         // An unpublished first version is an ordinary no-update result.
         if (response as? HTTPURLResponse)?.statusCode == 404 { publishPhase("none"); return false }
@@ -265,6 +266,7 @@ final class Updater: NSObject {
               let tarball = dist["tarball"] as? String, let downloadURL = URL(string: tarball),
               let integrity = dist["integrity"] as? String else { throw UpdateFailure.invalid("registry metadata") }
         try require(RegistrySession.allowed(downloadURL) && integrity.hasPrefix("sha512-"), "registry integrity")
+        try require(targetVersion == nil || targetVersion == version, "unexpected repair target")
         if processHasExited(owner) { return false }
         if !(try newer(version, than: current)) {
             publishPhase("none")
@@ -355,6 +357,7 @@ final class Updater: NSObject {
     }
 }
 
+#if !ECOM_REPAIR
 @main
 struct Main {
     @MainActor static func main() {
@@ -428,3 +431,4 @@ struct Main {
         } catch { exit(2) }
     }
 }
+#endif
