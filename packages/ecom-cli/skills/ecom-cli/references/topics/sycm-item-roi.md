@@ -6,6 +6,7 @@ Use this workflow to retrieve daily operating and promotion metrics for one or m
 
 - Resolve the target with `containers list --json`. Use a stable container ID or a unique exact name. Ask for clarification when the name is only a partial match or multiple containers match.
 - Run `sycm item-roi catalog --container ID --json`. Confirm that the authorized source shop matches the request and that the dates fall inside the live window. Keep the returned instance ID and container ID in the run record. Pass the same `--instance ID` and `--container ID` to the following commands, and keep the same profile selector when one was used. Ordinary invocation uses the CLI's standard discovery.
+- If the catalog returns `AUTH_REQUIRED` and login recovery is authorized, use the [Qianniu recovery branch](../desktop-login.md#qianniu-recovery) in the same container. Retry the catalog after confirming sign-in, then continue here.
 - Resolve “最近 N 天” to N complete calendar days in Asia/Shanghai ending yesterday. The input is an inclusive start and end in `YYYY-MM-DD`. A single day uses the same date twice. The report grain is daily. A command accepts at most 90 days, subject to the live platform date window and report availability.
 - For selected products, supply their exact numeric IDs. For all products, omit the item selection. The returned IDs describe products with report rows in the requested period.
 

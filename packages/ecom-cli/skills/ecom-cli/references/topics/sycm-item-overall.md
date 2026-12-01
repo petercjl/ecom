@@ -6,6 +6,7 @@ Use the selected Ecom container to retrieve the platform's item traffic, orders,
 
 - Resolve the exact container with `containers list --json`. Ask if a partial name or multiple containers match. Pin the same instance and container for all steps. Keep the profile selector when one was used.
 - Run `sycm item-overall catalog --instance INSTANCE --container CONTAINER --json`. Add `--date-type day|week|month|customDaySum` and `--device overall|pc|wireless` for the user's scope. Inspect the authorized source shop, available grains, date window, and selected fields.
+- If the catalog returns `AUTH_REQUIRED` and login recovery is authorized, use the [Qianniu recovery branch](../desktop-login.md#qianniu-recovery) in the same container. Retry the catalog after confirming sign-in, then continue here.
 - Default to `day`, `overall`, and all products. The overall terminal includes the platform's cross-device metrics and shared identity fields. Keep PC and wireless views separate. The interval summary `customDaySum` has one platform-wide terminal scope.
 - Resolve “最近 N 天” to N complete calendar days ending yesterday in Asia/Shanghai. Dates are inclusive `YYYY-MM-DD`. A weekly period runs Monday through Sunday. A monthly period uses the first and last day of the month. Use the exact date boundaries for interval summary. Recheck the live window and clarify if the user's time range is ambiguous.
 
