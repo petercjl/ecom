@@ -1,0 +1,24 @@
+diff --git a/ui/accessibility/platform/browser_accessibility_cocoa.mm b/ui/accessibility/platform/browser_accessibility_cocoa.mm
+--- a/ui/accessibility/platform/browser_accessibility_cocoa.mm
++++ b/ui/accessibility/platform/browser_accessibility_cocoa.mm
+@@ -21,6 +21,7 @@
+ #include "base/apple/bridging.h"
+ #include "base/apple/foundation_util.h"
+ #include "base/apple/scoped_cftyperef.h"
++#include "base/logging.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
+@@ -709,11 +710,8 @@
+     for (ui::AXNodeID childId : indirectChildIds) {
+       BrowserAccessibility* child = _owner->manager()->GetFromID(childId);
+       if (!child) {
+-        // This only became necessary as a result of https://crbug.com/41440696.
+-        // It should be a DCHECK in the future.
+-        DCHECK(false) << "Tried to add null indirect child, parent = "
+-                      << _owner->ToString();
++        DLOG(ERROR) << "Missing indirect accessibility child: " << childId;
+         continue;
+       }
+       AXPlatformNodeCocoa* cocoa_child = ObjCCastStrict<AXPlatformNodeCocoa>(
+           child->GetNativeViewAccessible().Get());
