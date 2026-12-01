@@ -1,6 +1,6 @@
 ---
 name: ecom-cli
-description: Use Ecom for configurable URL-to-container opening rules, browser memory diagnostics and automatic idle sleep settings, on-demand startup restoration and background restore limits, protected tab sleep/wake, account container inspection, opening and signing in to a shop through the Ecom desktop, registered Shengyicanmou data reads, local mutation planning, authorized Qianniu login recovery, Xiaohongshu search and ordinary image note preparation or publication, native-session requests, or CLI and companion Skill maintenance. Business analysis and operating decisions belong to the caller.
+description: Use Ecom for configurable URL-to-container opening rules, browser memory diagnostics and automatic idle sleep settings, on-demand startup restoration and background restore limits, protected tab sleep/wake, account container inspection, opening and signing in to a shop through the Ecom desktop, registered Shengyicanmou data reads and daily item ROI reports, local mutation planning, authorized Qianniu login recovery, Xiaohongshu search and ordinary image note preparation or publication, native-session requests, or CLI and companion Skill maintenance. Business analysis and operating decisions belong to the caller.
 ---
 
 # Ecom CLI
@@ -96,9 +96,11 @@ Use this branch for ordinary image notes in a specified Xiaohongshu container. T
 
 ## Registered business operations
 
+For 「生意参谋 → 自助分析 → 取数报表 → 商品 → 经营投产比」, load the [item ROI route](references/queries/sycm-item-roi.md) on demand at operation selection. It coordinates the item ROI catalog, creation, full read, and cleanup commands. Return to result validation once the run has a read result and a separate cleanup disposition. Keep unrelated references and maintenance provenance deferred.
+
 For a named shop's business data, run the [shop data workflow](references/sycm.md#shop-data-workflow) end to end. The Agent owns opening Ecom if needed, selecting the requested container, recovering an eligible browser-managed login and fetching the data. Report the requested business result. Bring the user in if the platform requires manual login or verification. For mutation planning, follow its separate branch in the [business contract](references/sycm.md#mutation-plan-flow). The business registry is bundled with this runtime. Inspect `sycm schema --operation ID --json` for endpoint requirements and preserve the requested dates.
 
-`sycm open --operation ID --container VALUE --json` is the authorized page-preparation branch: background/reuse by default, `--foreground` for explicit visible login/verification. Opening is not proof of authentication; resume the same registered read after preparation. Prefer native initialization and preserve the caller’s page-fallback preference.
+`sycm open --operation ID --container VALUE --json` is the authorized page-preparation branch: background/reuse by default, `--foreground` for explicit visible login/verification. Opening is not proof of authentication; resume the same registered read after preparation. Prefer native initialization and honor the user's choice about page fallback.
 
 `sycm run --operation ID --container VALUE --params-json JSON --json` fixes the native instance and container and validates the business envelope. Verify the returned period, data completeness and platform update time when available. The user is responsible for the shop signed in to the selected container. A successful all-zero response is not by itself proof of zero business activity.
 
@@ -147,6 +149,8 @@ For an authorized package update, invoke the installed entry's `update install -
 Always inspect `skill status` using the newly activated entry. If `recovery.required=true` identifies legacy backups in host discovery, run the new entry's `skill update` for that same target and verify recovery clears. Backups are preserved outside the Skill discovery directory; migration records identify both old and new locations.
 
 ## QA and evolution
+
+[Skill planning and revision history](planning/index.html) records the delivered workflow and its verification scope.
 
 Success requires actual structured CLI output, not inferred browser state. Maintenance additionally requires integrity plus native host discovery. Runtime checks do not claim clean-context regression or other Agents/OS tests. Add new commands to the browser capability layer, CLI schema, tests and this canonical Skill together in an authorized development cycle. This simple deterministic Skill uses direct internalization of user-confirmed scope and verified CLI contracts; private knowledge bases are not runtime dependencies.
 
