@@ -81,8 +81,7 @@ async function main() {
     const env=windowsBuildEnvironment(process.env);
     if (values.dev) os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
     // Windows Dev stages the same Release configuration used for distribution.
-    // Match Chromium production DCHECK behavior in unsigned Ecom builds.
-    const args=['build/commands/scripts/build.ts','Release','--target_os','win','--target_arch','x64','--channel','release','--skip_signing','--use_remoteexec','false','--gn','is_official_build:false','--gn','dcheck_always_on:false','--gn','chrome_pgo_phase:0','--gn','use_thin_lto:false','--gn','enable_updater:false','--gn','ecom_source_revision:'+revision,'--target',values.dev?'brave,setup':'brave,mini_installer'];
+    const args=['build/commands/scripts/build.ts','Release','--target_os','win','--target_arch','x64','--channel','release','--skip_signing','--use_remoteexec','false','--gn','is_official_build:false','--gn','chrome_pgo_phase:0','--gn','use_thin_lto:false','--gn','enable_updater:false','--gn','ecom_source_revision:'+revision,'--target',values.dev?'brave,setup':'brave,mini_installer'];
     const result=spawnSync(process.execPath,args,{cwd:workspace,env,stdio:'inherit'});
     if(result.error||result.status!==0)throw result.error||new Error('Native Windows build failed');
     const buildOutput=path.join(buildRoot,'src/out/Release');

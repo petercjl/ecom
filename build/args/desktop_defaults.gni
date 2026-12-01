@@ -8,3 +8,6 @@
 # builds for non-mobile builds (mac, linux, win)
 
 safe_browsing_mode = 1
+
+# Use the same diagnostic assertion policy for desktop development and release.
+dcheck_always_on = false
