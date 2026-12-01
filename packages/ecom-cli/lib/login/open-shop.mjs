@@ -4,7 +4,7 @@ import {fail} from '../common.mjs';
 import {createDesktop, ecomDesktop, selectDesktopInstance} from './desktop-runtime.mjs';
 import {isDocument, isVisible, usableButton, canClick, named, descend, uniqueButton, containedPoint} from './accessibility.mjs';
 import {pinduoduoHost, pinduoduoLoginState} from './pinduoduo.mjs';
-import {qianniuDesktopState} from './qianniu.mjs';
+import {qianniuDesktopState, awaitQianniuPrefill} from './qianniu.mjs';
 import {openContainerHome} from '../browser/session.mjs';
 
 const managerLabels = ['账号管理', 'Account manager'];
@@ -206,11 +206,27 @@ export async function openDesktopShop(options, dependencies = {}) {
     let state;
     let ready = await wait(() => {
       state = readPage();
-      return state?.button || state?.prepare || ['backend-page', 'verification-required'].includes(state?.status) ? state : null;
+      return state?.button || state?.prepare || state?.requiresPrefill ||
+        ['backend-page', 'verification-required'].includes(state?.status) ? state : null;
     }, desktop.focus ? 25000 : 12000);
 
     if (ready?.prepare) {
       ready = await ready.prepare(ready, {desktop, readPage, wait, setPhase: next => {phase = next;}});
+    }
+    if (ready?.requiresPrefill) {
+      phase = 'check-prefill';
+      if (!ready.window.is_focused) {
+        try {
+          (desktop.focusForPrefill ?? desktop.focus)?.(ready.window);
+        } catch (error) {
+          const message = error.diagnostics?.desktopKind === 'lease_directory_untrusted'
+            ? error.message : 'Could not focus the selected Ecom window to confirm the login form.';
+          throw fail('LOGIN_CLICK_FAILED', message, {
+            executed:false,diagnostics:error.diagnostics,
+          });
+        }
+      }
+      ready = await awaitQianniuPrefill(readPage,desktop,dependencies.prefillDelay ?? delay);
     }
     if (!ready?.button) {
       const observed = ready ?? state;
@@ -232,7 +248,7 @@ export async function openDesktopShop(options, dependencies = {}) {
           });
         }
       }
-      const fresh = readPage({bounds: true});
+      const fresh = ready.requiresPrefill ? ready : readPage({bounds: true});
       if (['backend-page', 'verification-required'].includes(fresh?.status)) {
         return receipt(fresh.status, fresh.host ? {host: fresh.host} : {});
       }
@@ -248,6 +264,9 @@ export async function openDesktopShop(options, dependencies = {}) {
     }
 
     phase = 'submit-login';
+    if (ready.requiresPrefill && !readWindow()?.is_focused) {
+      throw fail('LOGIN_CLICK_FAILED', 'The selected Ecom window lost focus before sign-in.', {executed:false});
+    }
     let clickError;
     loginClick = 'unknown';
     try {

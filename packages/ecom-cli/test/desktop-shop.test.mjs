@@ -14,7 +14,13 @@ const row = (name, ref = '@table:open') => node('row', '', [
 ]);
 const manager = title => [title, 'ecom://shops', node('table', '', [row(name)])];
 const backend = ['天猫商家中心', 'myseller.taobao.com/home.htm/?access_token=secret'];
-const login = ['登录', 'loginmyseller.taobao.com/', node('form', '登录', [button('登录', '@form:login')])];
+const qianniuForm = (account = 'fixture-account', submit = button('登录', '@form:login'), role = 'form') =>
+  ['登录','loginmyseller.taobao.com/',node(role,'登录',[
+    node('textfield','账号',[],{value:account}),
+    node('textfield','密码',[],{states:['secure'],bounds:{x:30,y:40,width:80,height:20}}),
+    submit,
+  ])];
+const login = qianniuForm();
 const challenge = ['身份验证', 'loginmyseller.taobao.com/', node('heading', '安全验证')];
 const pddLogin = 'mms.pinduoduo.com/login/';
 const pddBackend = ['拼多多 商家后台', 'mms.pinduoduo.com/home/'];
@@ -28,7 +34,7 @@ const pddForm = (account = 'fixture-account') => ['拼多多商家后台', pddLo
   button('登录', '@form:login'),
 ])];
 
-function scenario({initial = manager('Ecom · 账号管理'), landing = login, after = backend, clickError, wrongContainer, initiallyClosed = false, duplicateOpenRef = false, accountForm, prefill, focused = true, focusError, nativeNavigation = false, windowsPointer = false, boundedPage} = {}) {
+function scenario({initial = manager('Ecom · 账号管理'), landing = login, after = backend, clickError, wrongContainer, initiallyClosed = false, duplicateOpenRef = false, accountForm, prefill, onPrefillDelay, focused = true, focusError, nativeNavigation = false, windowsPointer = false, boundedPage} = {}) {
   let page = initial;
   let stage = initiallyClosed ? 'closed' : 'initial';
   const clicks = [];
@@ -59,9 +65,9 @@ function scenario({initial = manager('Ecom · 账号管理'), landing = login, a
       }
     },
   };
-  if (prefill) desktop.securePrefill = (_window, point) => {
+  if (prefill || landing[1] === login[1]) desktop.securePrefill = (_window, point) => {
     assert.deepEqual(point, [70, 50]);
-    return prefill;
+    return typeof prefill === 'function' ? prefill() : prefill ?? 'filled';
   };
   if (duplicateOpenRef || focusError || windowsPointer) {
     desktop.focus = () => {
@@ -86,8 +92,10 @@ function scenario({initial = manager('Ecom · 账号管理'), landing = login, a
     stage = 'opened';
     page = landing;
   } : undefined;
-  const run = () => openDesktopShop({container: name}, {desktop, navigate, wait: async check => check() ?? null});
-  return {run, clicks};
+  const prefillWaits = [];
+  const run = () => openDesktopShop({container: name}, {desktop, navigate, wait: async check => check() ?? null,
+    prefillDelay:async ms=>{prefillWaits.push(ms);onPrefillDelay?.(prefillWaits.length);}});
+  return {run, clicks, prefillWaits};
 }
 
 test('discovers the desktop command and the pinned platform executable layouts', () => {
@@ -238,6 +246,33 @@ test('Pinduoduo reports a verification challenge or an existing merchant session
   }
 });
 
+test('Qianniu waits for both fields and submits once only after a fresh prefill check', async () => {
+  const landing = qianniuForm('',undefined,'group');
+  let password = 'empty';
+  let flow;
+  flow = scenario({landing,prefill:()=>password,onPrefillDelay:attempt=>{
+    assert.equal(flow.clicks.filter(([,headed])=>headed).length,0);
+    if (attempt === 2) landing[2].children[0].value = 'fixture-account';
+    if (attempt === 4) password = 'filled';
+  }});
+  const result = await flow.run();
+  assert.equal(result.status,'backend-page');
+  assert.deepEqual(flow.prefillWaits,[300,300,300,300]);
+  assert.deepEqual(flow.clicks,[['@table:open',false],['@form:login',true]]);
+});
+
+test('Qianniu stops after five 300 ms retries with empty or unverifiable prefill', async () => {
+  for (const [prefill,code] of [['empty','LOGIN_CREDENTIALS_MISSING'],['unknown','LOGIN_PREFILL_UNVERIFIABLE']]) {
+    let checks = 0;
+    const flow = scenario({prefill:()=>{checks++;return prefill;}});
+    await assert.rejects(flow.run(),error=>error.code===code && error.executed===false &&
+      error.diagnostics.loginClick==='not-attempted');
+    assert.equal(checks,6);
+    assert.deepEqual(flow.prefillWaits,[300,300,300,300,300]);
+    assert.deepEqual(flow.clicks,[['@table:open',false]]);
+  }
+});
+
 test('an undelivered Windows UIA Open click can use the matching row’s live bounds', async () => {
   const initial = manager('Ecom · 账号管理');
   initial[2].children[0].children[1].children[0].bounds = {x: -160, y: 100, width: 40, height: 20};
@@ -253,9 +288,8 @@ test('an undelivered Windows UIA Open click can use the matching row’s live bo
 
 test('Windows only clicks fresh foreground bounds for the form-scoped Login button', async () => {
   const focusError = fail('DESKTOP_OPERATION_FAILED', 'Windows denied foreground focus', {executed: false});
-  const boundedPage = [login[0], login[1], node('form', '登录', [
-    node('button', '登录', [], {ref_id: '@fresh:login', bounds: {x: -80, y: 90, width: 40, height: 20}}),
-  ])];
+  const boundedPage = qianniuForm('fixture-account',
+    node('button', '登录', [], {ref_id: '@fresh:login', bounds: {x: -80, y: 90, width: 40, height: 20}}));
   const options = {focused: false, windowsPointer: true, nativeNavigation: true, boundedPage};
   const flow = scenario(options);
   const result = await flow.run();
@@ -285,9 +319,8 @@ test('Windows reports an untrusted interaction lock without retrying desktop inp
   const leaseError = command => fail('DESKTOP_OPERATION_FAILED', message, {
     executed: false, diagnostics: {command, desktopCode: 'INTERNAL', desktopKind: 'lease_directory_untrusted'},
   });
-  const boundedPage = [login[0], login[1], node('form', '登录', [
-    node('button', '登录', [], {ref_id: '@fresh:login', bounds: {x: 20, y: 90, width: 40, height: 20}}),
-  ])];
+  const boundedPage = qianniuForm('fixture-account',
+    node('button', '登录', [], {ref_id: '@fresh:login', bounds: {x: 20, y: 90, width: 40, height: 20}}));
   const options = {windowsPointer: true, nativeNavigation: true, boundedPage};
   const focus = scenario({...options, focused: false, focusError: leaseError('focus-window')});
   const click = scenario({...options, clickError: leaseError('mouse-click')});

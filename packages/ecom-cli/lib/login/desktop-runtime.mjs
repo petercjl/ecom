@@ -105,6 +105,9 @@ export function ecomDesktop(run, {instance = null, platform = process.platform, 
   return {
     instance: instance ? identity : null,
     ...(platform === 'darwin' ? {
+      focusForPrefill(window) {
+        return run('focus-window', '--app', app, '--window-id', window.id, '--headed');
+      },
       securePrefill(window, point) {
         return observeSecurePrefill(window, point, platform);
       },

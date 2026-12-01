@@ -126,7 +126,7 @@
       "authorization": "Open the saved homepage or explicit Qianniu entry in a foreground tab in the selected container"
     },
     "shops open-login": {
-      "description": "Open an exact account from Account manager in the selected Ecom instance. The default can start formal Ecom. On macOS and Windows, explicit selectors pin a compatible running instance. Eligible HTTPS login forms are submitted once; Pinduoduo account login requires both fields to be prefilled.",
+      "description": "Open an exact account from Account manager in the selected Ecom instance. Submit one eligible Qianniu or Pinduoduo HTTPS login form only after account and password prefill are confirmed.",
       "options": {
         "--container": {
           "type": "string",
@@ -169,6 +169,13 @@
         "pinduoduoPrefillPlatforms": [
           "darwin"
         ],
+        "qianniuPrefillPlatforms": [
+          "darwin"
+        ],
+        "qianniuPrefillRetry": {
+          "intervalMs": 300,
+          "maxRetries": 5
+        },
         "dependency": "agent-desktop@1.3.1"
       },
       "output": {
