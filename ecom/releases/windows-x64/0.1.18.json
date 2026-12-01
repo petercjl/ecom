@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "version": "0.1.18",
+  "packageName": "@lumyne/ecom-windows-x64",
+  "channel": "latest",
+  "platform": "win32",
+  "arch": "x64",
+  "appName": "Ecom.exe",
+  "updateProtocol": 1,
+  "signing": "unsigned",
+  "sourceRevision": "217fe09f969a0ec679e20496e16545fa7f8e412a",
+  "archive": "EcomSetup.exe",
+  "archiveSha256": "cf9d17ca8bcfbb1d9b35f2c29757a155542fd8c77417f8326059449cabc0e109",
+  "archiveBytes": 209146880,
+  "exeSha256": "e30ca982b44f21bebee46d4fd06fae3836cb9723e67667133a0ab4bdc4981433",
+  "frameworkSha256": "9fe611b9ed33c021c9b363253cf2ea12dba255840f80f24f95574ed69038d1cf",
+  "updaterSha256": "c7cd7779c75ab2736673c16fc8c1ab0121dbaa66d725099b4831c05b41b05094",
+  "payloadFormat": "npm-parts-v1",
+  "parts": [
+    {
+      "index": 0,
+      "version": "0.1.18-payload.0",
+      "bytes": 50000000,
+      "sha256": "95f1f8dd165d5e0c88a3f56d55854188fcd017bec63a00dd5569ec88e0c84615",
+      "tarballBytes": 49988180,
+      "tarballSha256": "fa3b87f793805175e1521170f1e073224a050bb9e303717ffca97d28d23eec64",
+      "integrity": "sha512-BTmmau8np2GE34iQME2wmGGmtUlnJ38KWQ8SFUnUxSPXGtoZi7q+KDaDsGnzEgEzdiS2l8ccFm84lDkIocyTfA=="
+    },
+    {
+      "index": 1,
+      "version": "0.1.18-payload.1",
+      "bytes": 50000000,
+      "sha256": "8b2e99857ec77ea1c834ab0f4f926a7a5fea37e6104ad207ee0cfc6a66ac6b5b",
+      "tarballBytes": 50022285,
+      "tarballSha256": "2b9e7cf9a2c7d69fa1a0f8d424ff457de8bc751e6af56af9ed51cc5f9316a98e",
+      "integrity": "sha512-7sPBDuE7PYqsAnVQuK+DyfzA0Q/LRLKrhybYs/btvFzmVBan+f1RPXUuqedM4+2PY5Gy6eqQeI7We6F4nhNKVw=="
+    },
+    {
+      "index": 2,
+      "version": "0.1.18-payload.2",
+      "bytes": 50000000,
+      "sha256": "69e9b1646cc04c05357ec340f084486bb31bde3f5ce5bb62c06ec9fd9708801b",
+      "tarballBytes": 50020849,
+      "tarballSha256": "c061a0f379b0809644961929b3ea4f1f534a115005acc80822690f50201e0d2c",
+      "integrity": "sha512-c23r+ZHYzf87WtBZ2YatCTKqT85/07KeDovhLCYcjzH/5fHeFSl00NRCnlpXn+uBguryYie2VvMOfrcOo1Tr2A=="
+    },
+    {
+      "index": 3,
+      "version": "0.1.18-payload.3",
+      "bytes": 50000000,
+      "sha256": "45a1284c810344027d9710d2a5594279ec9663ac87c6de92e4c093371dcc7c71",
+      "tarballBytes": 50003247,
+      "tarballSha256": "7bbd5167c0ad4410a5e37df7109210f8387931b0ce792ab0279d74ba379950ee",
+      "integrity": "sha512-CVopc0o3dvM8ITEwJ8yv9FburrObgjQaXtIy9kqsR+lhbiVC+qejIf5yOeUGOsnPZPtnMqn/MIhfBsDN/UHBrA=="
+    },
+    {
+      "index": 4,
+      "version": "0.1.18-payload.4",
+      "bytes": 9146880,
+      "sha256": "b8e98e8cef3b75de0b1132f8c31a2ab61a829e0548c1ddd808804a1bed9c8e56",
+      "tarballBytes": 9143333,
+      "tarballSha256": "2c227a02bfc43e63d7f815212a523872bfd632cf68f8058cc6012273f815a170",
+      "integrity": "sha512-NsTY4ln12logvk7HrKs9J0pgxpwirzuZAGdTk+EjXMgEU9uLjWBkITLP/Qicl+vO+5R1FDTborr26vHqT4+9+g=="
+    }
+  ],
+  "tarball": "lumyne-ecom-windows-x64-0.1.18.tgz",
+  "tarballSha256": "fe5c3da27be983440cb782476560ecc0cb2c4664c4a662a821bf00ea8a2022c6",
+  "integrity": "sha512-S0K4WENUXoamEo5v+fGtl3aHzX+o86ErpXiZCSG0ek6Ax6X7EcchvarE0e578M8WCuDUh7CVsChzxrDZSBYeog==",
+  "tarballBytes": 7148,
+  "transfer": "windows-transfer.tar",
+  "transferSha256": "bf2aed16430fb8b1a23644900690a544c18985042527467cae4134f7ca1d4e23",
+  "transferBytes": 209190400,
+  "buildEnvironment": {
+    "node": "v24.22.2",
+    "platform": "win32",
+    "arch": "x64",
+    "argsSha256": "0546ec9c065abd16c03c0a56e6bf65ec14495bec0bffb64a86a8f3f94e2a62af"
+  },
+  "updaterSelfTest": true,
+  "payloadVerified": true,
+  "corruptedPartRejected": true,
+  "nativeSmokeTest": false,
+  "localUpdateRecoveryVerified": false,
+  "updateRoundTripVerified": false,
+  "rollbackRoundTripVerified": false,
+  "published": false,
+  "evidencePath": "docs/ecom/release-evidence/windows-x64-0.1.18.md",
+  "devValidation": {
+    "verified": true,
+    "sourceRevision": "217fe09f969a0ec679e20496e16545fa7f8e412a",
+    "evidencePath": "docs/ecom/release-evidence/dev-desktop-0.1.20.md"
+  }
+}
