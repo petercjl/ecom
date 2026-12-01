@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "version": "0.1.22",
+  "packageName": "@lumyne/ecom-windows-x64",
+  "channel": "latest",
+  "platform": "win32",
+  "arch": "x64",
+  "appName": "Ecom.exe",
+  "updateProtocol": 1,
+  "signing": "unsigned",
+  "sourceRevision": "3f7b59a158fdaf5648b6c68349119c954a2a9ade",
+  "archive": "EcomSetup.exe",
+  "archiveSha256": "43bb29f54f197cdffe52fb377d0c9b1b5584d9dfe7b1f63e339eb1113ec2e27d",
+  "archiveBytes": 209149952,
+  "exeSha256": "e30ca982b44f21bebee46d4fd06fae3836cb9723e67667133a0ab4bdc4981433",
+  "frameworkSha256": "03d03305440140c4f3c710ee112655df16188e72834b88b2bf1199aadd440fe2",
+  "updaterSha256": "911f184e440f25e8f6e497e3732b167a7ad7498551283f088c979755b8dee5fe",
+  "payloadFormat": "npm-parts-v1",
+  "parts": [
+    {
+      "index": 0,
+      "version": "0.1.22-payload.0",
+      "bytes": 50000000,
+      "sha256": "471ff6efc5492d1bc7726396a66d630d3c1a0727531f93e8560353739a6853ed",
+      "tarballBytes": 49988182,
+      "tarballSha256": "53d5c06d8158878c1ac6e54661e8911feab2e1c9373ac4d13b46613942e1712f",
+      "integrity": "sha512-4h3YRCyQp8YJR+kyaY1EeLR7I2LZFHpEf7Iw5lQW+D5WVK9m1qIxW7K2xWngyY8J2R14SyQQV7LiKjomPtQaeA=="
+    },
+    {
+      "index": 1,
+      "version": "0.1.22-payload.1",
+      "bytes": 50000000,
+      "sha256": "c380266a82dbfd9e10164f8d390dbf37af73cd528cd8d5fc148154bf35d98a75",
+      "tarballBytes": 50022283,
+      "tarballSha256": "168fc589ccc177e66f60afdc34ec0371eff5d1cc972f6add6b6115ed9d7b92f7",
+      "integrity": "sha512-yn8pgwyPivNvNPWwQu0MQjBEwmshxa9auec+NcTzxL6xJLT66BhQfAB6v4jF5QdPHF3eWmfDN2P8/9AwF8FBWg=="
+    },
+    {
+      "index": 2,
+      "version": "0.1.22-payload.2",
+      "bytes": 50000000,
+      "sha256": "5fa82d1097597eba6b19ff5c3fe7dc587c2d0f8776394aa9ba970491164183b6",
+      "tarballBytes": 50021407,
+      "tarballSha256": "613facad29bebb2dbf49c676cb310467c33c50e8c005feddea57cbf776d91dfc",
+      "integrity": "sha512-VMFAGAGExCjojvns0qSalezj9xf7tHuWVss715UWZfKLIYZOwGsxgK/JkCo7tgFuV+cAab/8NblWcoVPdh6e6w=="
+    },
+    {
+      "index": 3,
+      "version": "0.1.22-payload.3",
+      "bytes": 50000000,
+      "sha256": "c5ba270004915a1aaabcb5bca1148c737ca73490f81e64e99829696d71a80cd0",
+      "tarballBytes": 50002704,
+      "tarballSha256": "028bed861d98f41087582aa9e8a8e1d6e5557ef660ec7f95ab30ff4910157000",
+      "integrity": "sha512-xV07ph6O8fjBYAuYZt8oucXSM5j3/IwtsWs3ObFHWe6Ao3Aq6fe+g5vH2zUD7tzXz/3OnmGE8WsP9EWQMHy2ng=="
+    },
+    {
+      "index": 4,
+      "version": "0.1.22-payload.4",
+      "bytes": 9149952,
+      "sha256": "0c856c2e822bab52606db3315e52f32c678946c451e5cfd8f4e68840264a84bd",
+      "tarballBytes": 9146331,
+      "tarballSha256": "dae08f508b482eec0f7aa02b011f8194c77aa6c257665a4e297d031a024bfe0e",
+      "integrity": "sha512-mbo8slnSGKsecatq4TB41dpBFeWodio/BN8CDWEpUGmW6gGO7q+QVgGbF48DPm8xiPEun4I9nIDqwKTftnGLsw=="
+    }
+  ],
+  "installer": "Ecom-0.1.22-windows-x64.exe",
+  "tarball": "lumyne-ecom-windows-x64-0.1.22.tgz",
+  "tarballSha256": "64ba0a3c1f7cae92667f78894f03ce532c2932a910adb44b74e1db88091dac5a",
+  "integrity": "sha512-dxJuggOAtqeBdKZr0fm3AxOaEVDuo56qPSW8dHX+KoG/O+NnXqn+AXPFHa0/pvBUhln8g/jCWzNZ4GD7jw+Uwg==",
+  "tarballBytes": 7151,
+  "transfer": "windows-transfer.tar",
+  "transferSha256": "39e39d6d3abce9f391e42415335afafa86bfbed2ef26d50f145aeb2da20f8c4b",
+  "transferBytes": 209193472,
+  "buildEnvironment": {
+    "node": "v24.22.2",
+    "platform": "win32",
+    "arch": "x64",
+    "argsSha256": "06c02c690d49d83c74e1f4197c97456625aeb8c096f8653e76313197edfdcb53"
+  },
+  "updaterSelfTest": true,
+  "payloadVerified": true,
+  "corruptedPartRejected": true,
+  "nativeSmokeTest": false,
+  "localUpdateRecoveryVerified": false,
+  "updateRoundTripVerified": false,
+  "rollbackRoundTripVerified": false,
+  "published": false,
+  "evidencePath": "docs/ecom/release-evidence/windows-x64-0.1.22.md",
+  "devValidation": {
+    "verified": true,
+    "sourceRevision": "539d217141eeec66037ba87347f90439a572c3ea",
+    "evidencePath": "docs/ecom/release-evidence/dev-desktop-0.1.21.md"
+  },
+  "installerVerified": true
+}
