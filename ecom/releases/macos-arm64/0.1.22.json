@@ -37,5 +37,8 @@
     "evidencePath": "docs/ecom/release-evidence/dev-desktop-0.1.21.md"
   },
   "integrity": "sha512-QJiiLxJe+Oh9j6KaMGTVG9mS5w2/ZEBWUMX3psYYi9oCFA8PaXvOWk9zCbn5tX9r2NGmuqvWfHTpjqcajjgR1g==",
-  "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.22.md"
+  "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.22.md",
+  "dmg": "Ecom-0.1.22-macos-arm64.dmg",
+  "dmgSha256": "5f93363a0128534186bc85c78ec8f0c8f936d4009fb18ddb57b938c98e3cd3de",
+  "dmgBytes": 201720538
 }
