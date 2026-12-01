@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "package": "@lumyne/ecom-cli",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "skills": [
     "ecom-cli"
   ],
@@ -1333,11 +1333,24 @@
     },
     "taobao search": {
       "options": {
-        "--container": {"type": "string", "required": true},
-        "--keyword": {"type": "string", "required": true, "maxUtf8Bytes": 720},
-        "--profile": {"type": "string"},
-        "--instance": {"type": "string"},
-        "--json": {"type": "boolean"}
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--keyword": {
+          "type": "string",
+          "required": true,
+          "maxUtf8Bytes": 720
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
       },
       "sideEffects": "local-write",
       "authorization": "Search Taobao in a temporary background tab using the explicitly selected container and its existing session",
