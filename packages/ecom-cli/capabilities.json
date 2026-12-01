@@ -176,6 +176,10 @@
           "intervalMs": 300,
           "maxRetries": 5
         },
+        "qianniuFocusRetry": {
+          "maxAttempts": 3,
+          "backoffMs": [300, 600]
+        },
         "dependency": "agent-desktop@1.3.1"
       },
       "output": {
@@ -192,6 +196,7 @@
           "unknown"
         ],
         "backendEvidence": "Recognized Taobao or Pinduoduo merchant destination and document title in the verified container.",
+        "focusAttempts": "Number of attempts to bring the pinned Qianniu window forward, when needed.",
         "errors": [
           "CONTAINER_NOT_FOUND",
           "CONTAINER_AMBIGUOUS",
@@ -204,6 +209,7 @@
           "LOGIN_MODE_UNCONFIRMED",
           "LOGIN_CREDENTIALS_MISSING",
           "LOGIN_PREFILL_UNVERIFIABLE",
+          "LOGIN_FOCUS_FAILED",
           "LOGIN_CLICK_FAILED",
           "TAB_CRASHED"
         ]

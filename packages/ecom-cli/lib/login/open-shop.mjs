@@ -80,6 +80,38 @@ async function waitFor(check, timeout) {
   return null;
 }
 
+async function recoverQianniuFocus({readPage, readWindow, desktop, pause, onAttempt}) {
+  const focus = desktop.focusForPrefill ?? desktop.focus;
+  let lastError;
+  for (const backoff of [0, 300, 600]) {
+    if (backoff) await pause(backoff);
+    const state = readPage();
+    if (['backend-page', 'verification-required'].includes(state?.status)) return state;
+    if (!state?.requiresPrefill) {
+      throw fail('CONTAINER_OPEN_UNCONFIRMED', 'The pinned Qianniu tab changed before sign-in.', {executed:false});
+    }
+    if (state.window.is_focused) return state;
+    if (!focus) break;
+    onAttempt();
+    try {
+      focus(state.window);
+    } catch (error) {
+      if (error.diagnostics?.desktopKind === 'lease_directory_untrusted' ||
+          !['ACTION_FAILED','WINDOW_NOT_FOREGROUND'].includes(error.desktopCode)) {
+        const message = error.diagnostics?.desktopKind === 'lease_directory_untrusted'
+          ? error.message : 'Could not focus the selected Ecom window to confirm the login form.';
+        throw fail('LOGIN_CLICK_FAILED', message, {executed:false,diagnostics:error.diagnostics});
+      }
+      lastError = error;
+    }
+    if (readWindow()?.is_focused) return state;
+  }
+  throw fail('LOGIN_FOCUS_FAILED', 'The selected Qianniu window did not stay in the foreground.', {
+    executed:false,diagnostics:lastError?.diagnostics,
+    recovery:{retryable:!!focus,action:'Recheck the same Ecom window and login state before any new login attempt.'},
+  });
+}
+
 export async function openDesktopShop(options, dependencies = {}) {
   const operationId = randomUUID();
   const desktop = dependencies.desktop ?? ecomDesktop(createDesktop(operationId), {instance: selectDesktopInstance(options)});
@@ -93,12 +125,13 @@ export async function openDesktopShop(options, dependencies = {}) {
   let window;
   let phase = 'discover';
   let loginClick = 'not-attempted';
+  let focusAttempts = 0;
   let launched = false;
   let navigation = 'desktop';
   const receipt = (status, evidence = {}) => ({
     ok: true, schemaVersion: 1, operationId, transport: 'desktop', channel,
     windowId: window.id, pid: window.pid, navigation, ...(instance ? {instance} : {}),
-    container: {name: container}, launched, status, loginClick, ...evidence,
+    container: {name: container}, launched, status, loginClick, ...(focusAttempts ? {focusAttempts} : {}), ...evidence,
   });
   const readWindow = () => desktop.listWindows().find(candidate => candidate.id === window.id &&
     candidate.pid === window.pid && candidate.process_instance === window.process_instance && !candidate.minimized);
@@ -214,19 +247,15 @@ export async function openDesktopShop(options, dependencies = {}) {
       ready = await ready.prepare(ready, {desktop, readPage, wait, setPhase: next => {phase = next;}});
     }
     if (ready?.requiresPrefill) {
-      phase = 'check-prefill';
       if (!ready.window.is_focused) {
-        try {
-          (desktop.focusForPrefill ?? desktop.focus)?.(ready.window);
-        } catch (error) {
-          const message = error.diagnostics?.desktopKind === 'lease_directory_untrusted'
-            ? error.message : 'Could not focus the selected Ecom window to confirm the login form.';
-          throw fail('LOGIN_CLICK_FAILED', message, {
-            executed:false,diagnostics:error.diagnostics,
-          });
-        }
+        phase = 'focus-login-window';
+        ready = await recoverQianniuFocus({readPage,readWindow,desktop,pause:dependencies.focusDelay ?? delay,
+          onAttempt:()=>{focusAttempts++;}});
       }
-      ready = await awaitQianniuPrefill(readPage,desktop,dependencies.prefillDelay ?? delay);
+      if (ready.requiresPrefill) {
+        phase = 'check-prefill';
+        ready = await awaitQianniuPrefill(readPage,desktop,dependencies.prefillDelay ?? delay);
+      }
     }
     if (!ready?.button) {
       const observed = ready ?? state;
@@ -265,7 +294,9 @@ export async function openDesktopShop(options, dependencies = {}) {
 
     phase = 'submit-login';
     if (ready.requiresPrefill && !readWindow()?.is_focused) {
-      throw fail('LOGIN_CLICK_FAILED', 'The selected Ecom window lost focus before sign-in.', {executed:false});
+      throw fail('LOGIN_FOCUS_FAILED', 'The selected Ecom window lost focus before sign-in.', {
+        executed:false,recovery:{retryable:true,action:'Recheck the same Ecom window and login state before continuing.'},
+      });
     }
     let clickError;
     loginClick = 'unknown';
@@ -292,7 +323,7 @@ export async function openDesktopShop(options, dependencies = {}) {
     return receipt(observed?.status ?? 'unconfirmed', observed?.host ? {host: observed.host} : {});
   } catch (error) {
     error.operationId ??= operationId;
-    error.diagnostics = {...error.diagnostics, phase, loginClick, channel, navigation, pid: window?.pid ?? instance?.pid,
+    error.diagnostics = {...error.diagnostics, phase, loginClick, focusAttempts, channel, navigation, pid: window?.pid ?? instance?.pid,
       instanceId: instance?.id, windowId: window?.id, launched};
     throw error;
   }

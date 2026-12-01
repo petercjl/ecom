@@ -69,9 +69,12 @@ function scenario({initial = manager('Ecom · 账号管理'), landing = login, a
     assert.deepEqual(point, [70, 50]);
     return typeof prefill === 'function' ? prefill() : prefill ?? 'filled';
   };
+  let focusCalls = 0;
   if (duplicateOpenRef || focusError || windowsPointer) {
     desktop.focus = () => {
-      if (focusError) throw focusError;
+      focusCalls++;
+      const error = typeof focusError === 'function' ? focusError(focusCalls) : focusError;
+      if (error) throw error;
       focused = true;
     };
   }
@@ -93,9 +96,11 @@ function scenario({initial = manager('Ecom · 账号管理'), landing = login, a
     page = landing;
   } : undefined;
   const prefillWaits = [];
+  const focusWaits = [];
   const run = () => openDesktopShop({container: name}, {desktop, navigate, wait: async check => check() ?? null,
-    prefillDelay:async ms=>{prefillWaits.push(ms);onPrefillDelay?.(prefillWaits.length);}});
-  return {run, clicks, prefillWaits};
+    prefillDelay:async ms=>{prefillWaits.push(ms);onPrefillDelay?.(prefillWaits.length);},
+    focusDelay:async ms=>{focusWaits.push(ms);}});
+  return {run, clicks, prefillWaits, focusWaits};
 }
 
 test('discovers the desktop command and the pinned platform executable layouts', () => {
@@ -271,6 +276,21 @@ test('Qianniu stops after five 300 ms retries with empty or unverifiable prefill
     assert.deepEqual(flow.prefillWaits,[300,300,300,300,300]);
     assert.deepEqual(flow.clicks,[['@table:open',false]]);
   }
+});
+
+test('Qianniu retries transient focus failures before submitting the login once', async () => {
+  const transient = fail('DESKTOP_OPERATION_FAILED','Fixture focus interrupted',{desktopCode:'ACTION_FAILED'});
+  const flow = scenario({focused:false,focusError:attempt=>attempt<=2 ? transient : undefined});
+  const result = await flow.run();
+  assert.equal(result.status,'backend-page');
+  assert.equal(result.focusAttempts,3);
+  assert.deepEqual(flow.focusWaits,[300,600]);
+  assert.deepEqual(flow.clicks,[['@table:open',false],['@form:login',true]]);
+  const exhausted = scenario({focused:false,focusError:transient});
+  await assert.rejects(exhausted.run(),error=>error.code==='LOGIN_FOCUS_FAILED' &&
+    error.executed===false && error.diagnostics.focusAttempts===3 &&
+    error.diagnostics.loginClick==='not-attempted' && error.recovery.retryable===true);
+  assert.deepEqual(exhausted.clicks,[['@table:open',false]]);
 });
 
 test('an undelivered Windows UIA Open click can use the matching row’s live bounds', async () => {
