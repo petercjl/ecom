@@ -1,0 +1,134 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import ExcelJS from '@excel.js/exceljs';
+import {createItemRoiReport,itemRoiCatalog,parseItemRoiWorkbook,readItemRoiReport,cleanupItemRoiReport} from '../lib/data/taobao/item-roi.mjs';
+import {parse} from '../lib/cli.mjs';
+
+test('product ROI catalog pins the instance and container and returns public report options', async () => {
+  const container = {id:'account-a', name:'Example'};
+  const instance = {id:'stable-example', channel:'stable'};
+  const connection = {};
+  const payloads = {
+    getAllShopListWithNoAuth:[{shopName:'Authorized', haveAuth:true, id:'internal'}, {shopName:'Other', haveAuth:false}],
+    getDateTypeList:['day'],
+    getValidDate:{dateStart:'2026-09-01 23:59:59', dateEnd:'2026-11-30 23:59:59'},
+    getDimFilterList:[{columnName:'is_online',columnEnums:{Y:'当前在线',N:'已下架'}}],
+  };
+  const {options} = parse(['sycm','item-roi','catalog','--container',container.name,'--json']);
+  const calls = [];
+  const result = await itemRoiCatalog(options, {
+    discover:() => connection,
+    list:async () => ({instance, containers:[container]}),
+    request:async (target, request) => {
+      assert.equal(target, connection);
+      assert.equal(request.container, container.id);
+      const url = new URL(request.url);
+      assert.equal(url.origin, 'https://sycm.taobao.com');
+      const route = url.pathname.split('/').at(-1).replace('.json','');
+      calls.push(route);
+      if (route !== 'getAllShopListWithNoAuth') {
+        assert.equal(url.searchParams.get('dataDimension'), '经营投产比');
+        assert.equal(url.searchParams.get('dataType'), '商品');
+      }
+      if (route === 'getValidDate') assert.equal(url.searchParams.get('dateType'),'day');
+      return {data:{code:200, data:payloads[route]}};
+    },
+  });
+  assert.deepEqual(calls, Object.keys(payloads));
+  assert.deepEqual(result.sourceShops, ['Authorized']);
+  assert.equal(result.instance, instance);
+  assert.deepEqual(result.supportedDateRange, {startDate:'2026-09-01', endDate:'2026-11-30'});
+  assert.deepEqual(result.productStatuses.map(status => status.value), ['Y','N']);
+  assert.throws(() => parse(['sycm','item-roi','catalog']), {code:'INVALID_ARGUMENT'});
+});
+
+test('ROI create submits an all-product report, read follows generation, and cleanup uses the same report ID', async () => {
+  const instance = {id:'dev-example',channel:'dev'};
+  const connection = {endpoint:{sycmRoiReportProtocol:1}};
+  const container = {id:'account-a',name:'Example'};
+  const options = {container:container.name};
+  const date = '2026-11-30';
+  const reportId = '99';
+  let reportName;
+  const calls = [];
+  const deps = {
+    discover:() => connection,
+    list:async () => ({instance,containers:[container]}),
+    request:async (found, request) => {
+      assert.equal(found,connection);
+      assert.equal(request.container,container.id);
+      const url = new URL(request.url);
+      const route = url.pathname.split('/').at(-1);
+      calls.push(route);
+      const responses = {
+        'getAllShopListWithNoAuth.json':[{id:'10',shopName:'Example',haveAuth:true}],
+        'getDateTypeList.json':['day'],
+        'getValidDate.json':{dateStart:'2026-11-01',dateEnd:date},
+        'getDimFilterList.json':[{columnName:'is_online',columnEnums:{Y:'当前在线',N:'已下架'}}],
+        'getReportById.json':{id:99,reportName,channelName:'天猫淘宝',dataPlatform:'生意参谋',dataType:'商品',dataDimension:'经营投产比',dateType:'day',startDate:date,endDate:date,itemIds:'[]',shopIds:'["10"]'},
+        'download.json':{},
+        'queryDownloadUrl.json':{status:'1',url:'https://one-fetch-report.oss-cn-zhangjiakou.aliyuncs.com/reports/file.xlsx?Signature=opaque'},
+      };
+      assert.ok(Object.hasOwn(responses,route));
+      return {data:{code:200,data:responses[route]}};
+    },
+    mailbox:async (found, payload) => {
+      assert.equal(found,connection);
+      assert.equal(payload.method,'sycm.roi.report');
+      assert.equal(payload.containerId,container.id);
+      calls.push(payload.action);
+      let data = {};
+      if (payload.action === 'fields') data = {indicators:{item_id:{columnIndex:0}}};
+      if (payload.action === 'create') {
+        assert.deepEqual(payload.params.itemIds,[]);
+        assert.deepEqual(payload.params.shopIds,['10']);
+        assert.deepEqual(payload.params.dims.is_online,['Y','N']);
+        reportName = payload.params.reportName;
+        data = {id:99};
+      }
+      if (payload.action === 'delete') assert.deepEqual(payload.params,{reportId});
+      return {containerId:container.id,businessOperation:'sycm.report.roi-'+payload.action,httpStatus:200,data:{code:200,data}};
+    },
+    fetch:async (url, config) => {
+      assert.equal(url.hostname,'one-fetch-report.oss-cn-zhangjiakou.aliyuncs.com');
+      assert.equal(config.redirect,'error');
+      assert.equal(config.credentials,'omit');
+      return new Response(Buffer.from('xlsx'));
+    },
+    parseWorkbook:async (buffer, scope) => {
+      assert.equal(buffer.toString(),'xlsx');
+      assert.deepEqual(scope,{startDate:date,endDate:date,itemIds:[],shopName:'Example'});
+      return {rows:[['1']],rowCount:1};
+    },
+  };
+  const createOptions = {...options,'start-date':date,'end-date':date};
+  assert.equal((await createItemRoiReport(createOptions,deps)).reportId,reportId);
+  const reportOptions = {...options,'report-id':reportId};
+  assert.deepEqual((await readItemRoiReport(reportOptions,deps)).rows,[['1']]);
+  assert.equal((await cleanupItemRoiReport(reportOptions,deps)).temporaryReportDeleted,true);
+  assert.deepEqual(calls.slice(-8),[
+    'fields','create','getReportById.json','getAllShopListWithNoAuth.json','download.json',
+    'queryDownloadUrl.json','getReportById.json','delete',
+  ]);
+  assert.throws(() => parse(['sycm','item-roi','create','--container','Example','--start-date','2026-02-29','--end-date','2026-03-01']),{code:'INVALID_ARGUMENT'});
+  const saved = reportName;
+  reportName = 'existing-user-report';
+  await assert.rejects(cleanupItemRoiReport(reportOptions,deps),{code:'REPORT_NOT_OWNED'});
+  assert.equal(calls.at(-1),'getReportById.json');
+  reportName = saved;
+});
+
+test('ROI workbook preserves all columns and validates the shop and requested days', async () => {
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('data');
+  sheet.addRow(['统计日期','店铺名称','商品ID','推广ROI']);
+  sheet.addRow(['2026-11-30','Example','999349616151',0]);
+  sheet.addRow(['NULL','NULL','NULL','NULL']);
+  const bytes = await workbook.xlsx.writeBuffer();
+  const scope = {startDate:'2026-11-30',endDate:'2026-11-30',shopName:'Example',itemIds:[]};
+  const result = await parseItemRoiWorkbook(bytes,scope);
+  assert.deepEqual(result.columns,['统计日期','店铺名称','商品ID','推广ROI']);
+  assert.deepEqual(result.rows,[['2026-11-30','Example','999349616151',0]]);
+  assert.equal(result.placeholderRows,1);
+  await assert.rejects(parseItemRoiWorkbook(bytes,{...scope,shopName:'Wrong shop'}),{code:'REPORT_ROW_SCOPE_MISMATCH'});
+});

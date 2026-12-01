@@ -527,6 +527,140 @@
       "sideEffects": "none",
       "authorization": "Registered reads only, or local mutation-plan/confirmation records; no automatic platform writes. Credentials stay native."
     },
+    "sycm item-roi catalog": {
+      "description": "Read the live daily date range, authorized source shops and product statuses for 生意参谋-自助分析-取数报表-商品-经营投产比.",
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Uses the selected Ecom container and the native session GET origin configured for https://sycm.taobao.com.",
+      "output": {
+        "page": "Full business page path",
+        "sourceShops": "Shop names authorized as report sources in this container",
+        "dateType": "day",
+        "supportedDateRange": "First and last selectable calendar days",
+        "productStatuses": "Platform codes and labels for online and delisted products"
+      }
+    },
+    "sycm item-roi create": {
+      "description": "Create a temporary daily Shengyicanmou item ROI report with all currently available fields and both product statuses.",
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--start-date": {
+          "type": "string",
+          "required": true
+        },
+        "--end-date": {
+          "type": "string",
+          "required": true
+        },
+        "--item-ids": {
+          "type": "string",
+          "description": "Comma-separated product IDs. Omit to select all products."
+        }
+      },
+      "sideEffects": "external-write",
+      "authorization": "Creates one non-updating temporary platform report in the selected shop.",
+      "requires": {
+        "sycmRoiReportProtocol": 1
+      },
+      "output": {
+        "reportId": "Temporary report ID to pass to read and cleanup",
+        "reportName": "Unique name for recovery",
+        "requestedPeriod": "Inclusive calendar dates",
+        "itemIds": "Empty array for all products"
+      }
+    },
+    "sycm item-roi read": {
+      "description": "Retrieve the complete platform report by ID, validate shop, dates and product scope, and decode all available data as JSON.",
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--report-id": {
+          "type": "string",
+          "required": true
+        },
+        "--out": {
+          "type": "string",
+          "description": "Optional new local JSON output path; stdout then contains the summary."
+        }
+      },
+      "sideEffects": "external-write",
+      "authorization": "Triggers report-file generation. Writes a new local JSON file only when requested.",
+      "output": {
+        "columns": "Ordered workbook column names",
+        "rows": "Row arrays in column order, omitted from stdout with --out",
+        "returnedItemIds": "Unique product IDs returned for the requested dates",
+        "rowCount": "Verified business rows",
+        "dataStatus": "data, empty, or all-null-placeholder"
+      }
+    },
+    "sycm item-roi cleanup": {
+      "description": "Remove a temporary ROI report created by this running Ecom instance in the same container.",
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--report-id": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "sideEffects": "external-write",
+      "authorization": "Deletes only the temporary report owned by the selected native instance and container.",
+      "requires": {
+        "sycmRoiReportProtocol": 1
+      },
+      "output": {
+        "reportId": "Report identity",
+        "temporaryReportDeleted": "True on successful deletion"
+      }
+    },
     "sycm run": {
       "options": {
         "--json": {
