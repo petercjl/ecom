@@ -163,7 +163,8 @@ void CollectDataFlows(const base::Value &value, std::vector<int64_t> &ids) {
 }
 const base::DictValue *Spec(const std::string &operation) {
   if (operation.starts_with("sycm.report.roi-") ||
-      operation.starts_with("sycm.report.item-overall-")) {
+      operation.starts_with("sycm.report.item-overall-") ||
+      operation.starts_with("sycm.report.item-tables-")) {
     static const base::NoDestructor<base::DictValue> fields(
         base::DictValue()
             .Set("service", "sycm-report")

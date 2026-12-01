@@ -251,6 +251,49 @@ bool ValidRoiList(const base::ListValue* items, size_t maximum,
          });
 }
 
+std::string_view ItemReportDimension(std::string_view dataset) {
+  static constexpr std::pair<std::string_view, std::string_view> kTables[] = {
+      {"sku", "SKU"},
+      {"bundle", "连带"},
+      {"traffic-source-new", "流量来源(新版)"},
+      {"traffic-detail-new", "流量来源详情(新版)"},
+      {"traffic-audience-new", "流量来源分人群(新版)"},
+      {"traffic-source", "流量来源"},
+      {"traffic-detail", "流量来源详情"},
+      {"traffic-audience", "流量来源分人群"},
+      {"refund-overall", "整体退款分布"},
+      {"refund-completed", "已完结退款"},
+      {"refund-time", "退款时间分布"},
+      {"refund-status", "退款后状态分布"},
+      {"refund-reason", "退款原因分布"},
+      {"lost-competing-shops", "流失竞店分布"},
+      {"refund-sku", "退款SKU分布"},
+  };
+  for (const auto& [key, dimension] : kTables) {
+    if (key == dataset)
+      return dimension;
+  }
+  return {};
+}
+
+bool ValidItemTableFilters(const base::DictValue& dims) {
+  if (dims.size() > 8)
+    return false;
+  for (const auto [key, value] : dims) {
+    const auto* values = value.GetIfList();
+    if (key.empty() || key.size() > 64 || !base::ContainsOnlyChars(
+            key, "abcdefghijklmnopqrstuvwxyz0123456789_") ||
+        !values || values->empty() || values->size() > 16)
+      return false;
+    for (const auto& option : *values) {
+      if (!option.is_string() || option.GetString().empty() ||
+          option.GetString().size() > 128)
+        return false;
+    }
+  }
+  return true;
+}
+
 std::string RoiReportId(const base::Value* value) {
   if (!value)
     return {};
@@ -349,6 +392,7 @@ class NativeSessionService final : public ProfileObserver {
       metadata.Set("businessRouteProtocol", 1);
       metadata.Set("sycmRoiReportProtocol", 1);
       metadata.Set("sycmItemOverallReportProtocol", 1);
+      metadata.Set("sycmItemTableReportProtocol", 1);
       metadata.Set("xhsPageSearchProtocol", 1);
       metadata.Set("backgroundPageProtocol", 1);
       metadata.Set("taobaoSearchProtocol", 1);
@@ -650,7 +694,8 @@ class NativeSessionService final : public ProfileObserver {
     if (method && *method == "business.read") {
       const auto* operation = request.FindString("operation");
       if (operation && (operation->starts_with("sycm.report.roi-") ||
-                        operation->starts_with("sycm.report.item-overall-"))) {
+                        operation->starts_with("sycm.report.item-overall-") ||
+                        operation->starts_with("sycm.report.item-tables-"))) {
         Fail(id, "UNSUPPORTED_COMMAND");
         return;
       }
@@ -658,8 +703,16 @@ class NativeSessionService final : public ProfileObserver {
       return;
     }
     if (method && (*method == "sycm.roi.report" ||
-                   *method == "sycm.item-overall.report")) {
-      ItemReport(id, request, *method == "sycm.item-overall.report");
+                   *method == "sycm.item-overall.report" ||
+                   *method == "sycm.item-tables.report")) {
+      const auto* dataset = request.FindString("dataset");
+      const bool table = *method == "sycm.item-tables.report";
+      if (table && (!dataset || ItemReportDimension(*dataset).empty())) {
+        Fail(id, "INVALID_ARGUMENT");
+        return;
+      }
+      ItemReport(id, request, table ? *dataset :
+                 *method == "sycm.item-overall.report" ? "item-overall" : "roi");
       return;
     }
     const auto* url_text = request.FindString("url");
@@ -692,7 +745,11 @@ class NativeSessionService final : public ProfileObserver {
   }
 
   void ItemReport(const std::string& id, const base::DictValue& request,
-                  bool overall) {
+                  const std::string& dataset) {
+    const std::string_view dimension = ItemReportDimension(dataset);
+    const bool table = !dimension.empty();
+    const bool overall = dataset == "item-overall";
+    const bool dated = overall || table;
     const auto* container = request.FindString("containerId");
     const auto* action = request.FindString("action");
     const auto* params = request.FindDict("params");
@@ -715,10 +772,10 @@ class NativeSessionService final : public ProfileObserver {
     }
     std::string report_id;
     bool creating = false;
-    const size_t extra_params = overall ? 1 : 0;
+    const size_t extra_params = dated ? 1 : 0;
     if (*action == "fields" || *action == "create") {
       const auto* date_type = params->FindString("dateType");
-      if (overall && (!date_type || (*date_type != "day" &&
+      if (dated && (!date_type || (*date_type != "day" &&
           *date_type != "week" && *date_type != "month" &&
           *date_type != "customDaySum"))) {
         Fail(id, "INVALID_ARGUMENT");
@@ -726,12 +783,13 @@ class NativeSessionService final : public ProfileObserver {
       }
       const auto* dims = params->FindDict("dims");
       const auto* states = dims ? dims->FindList("is_online") : nullptr;
-      if (!dims || dims->size() != 1 || !states || states->empty() ||
+      if (!dims || (table ? !ValidItemTableFilters(*dims) :
+          dims->size() != 1 || !states || states->empty() ||
           states->size() > 2 ||
           !std::all_of(states->begin(), states->end(), [](const auto& state) {
             return state.is_string() &&
                    (state.GetString() == "Y" || state.GetString() == "N");
-          })) {
+          }))) {
         Fail(id, "INVALID_ARGUMENT");
         return;
       }
@@ -742,6 +800,7 @@ class NativeSessionService final : public ProfileObserver {
         const auto* shops = params->FindList("shopIds");
         const auto* fields = params->FindList("indicators");
         const std::string_view prefix =
+            table ? "ecom-item-table-temp-" :
             overall ? "ecom-overall-temp-" : "ecom-roi-temp-";
         if (params->size() != 7 + extra_params || !name ||
             !name->starts_with(prefix) ||
@@ -760,7 +819,7 @@ class NativeSessionService final : public ProfileObserver {
       }
     } else if (*action == "delete") {
       report_id = RoiReportId(params->Find("reportId"));
-      const auto found = item_reports_.find({*container, overall, report_id});
+      const auto found = item_reports_.find({*container, dataset, report_id});
       if (params->size() != 1 || report_id.empty() ||
           found == item_reports_.end()) {
         Fail(id, "REPORT_NOT_OWNED");
@@ -771,22 +830,23 @@ class NativeSessionService final : public ProfileObserver {
       return;
     }
     const std::string operation =
-        (overall ? "sycm.report.item-overall-" : "sycm.report.roi-") + *action;
+        (table ? "sycm.report.item-tables-" :
+         overall ? "sycm.report.item-overall-" : "sycm.report.roi-") + *action;
     auto effective = params->Clone();
-    if (overall && *action != "delete")
-      effective.Set("dataDimension", "整体");
+    if (dated && *action != "delete")
+      effective.Set("dataDimension", table ? dimension : std::string_view("整体"));
     auto read = CreateBusinessRead(
         profile_, *container, operation, std::move(effective), std::nullopt,
         base::BindOnce(&NativeSessionService::ItemReportFinished, weak_.GetWeakPtr(),
                        id, *container, std::move(report_id),
-                       creating, overall));
+                       creating, dataset));
     auto* task = read.get();
     business_reads_.emplace(id, std::move(read));
     task->Start();
   }
 
   void ItemReportFinished(std::string id, std::string container,
-                          std::string deleting, bool creating, bool overall,
+                          std::string deleting, bool creating, std::string dataset,
                           base::DictValue result) {
     if (const auto* response = result.FindDict("data")) {
       const auto code = response->FindInt("code");
@@ -797,9 +857,9 @@ class NativeSessionService final : public ProfileObserver {
           const auto* data = response->FindDict("data");
           const auto report_id = data ? RoiReportId(data->Find("id")) : "";
           if (!report_id.empty())
-            item_reports_.emplace(std::move(container), overall, report_id);
+            item_reports_.emplace(std::move(container), dataset, report_id);
         } else if (!deleting.empty()) {
-          item_reports_.erase({container, overall, deleting});
+          item_reports_.erase({container, dataset, deleting});
         }
       }
     }
@@ -974,7 +1034,7 @@ class NativeSessionService final : public ProfileObserver {
   std::unique_ptr<base::FilePathWatcher> watcher_;  // Accessed on io_ only.
   std::map<std::string, std::unique_ptr<network::SimpleURLLoader>> requests_;
   std::map<std::string, std::unique_ptr<BusinessRead>> business_reads_;
-  std::set<std::tuple<std::string, bool, std::string>> item_reports_;
+  std::set<std::tuple<std::string, std::string, std::string>> item_reports_;
   base::WeakPtr<NativeSessionService> ui_weak_;
 #if BUILDFLAG(IS_MAC)
   std::unique_ptr<XhsNoteService> xhs_notes_;
