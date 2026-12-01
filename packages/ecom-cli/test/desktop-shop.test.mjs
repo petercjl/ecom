@@ -34,9 +34,9 @@ const pddForm = (account = 'fixture-account') => ['拼多多商家后台', pddLo
   button('登录', '@form:login'),
 ])];
 
-function scenario({initial = manager('Ecom · 账号管理'), landing = login, after = backend, clickError, wrongContainer, initiallyClosed = false, duplicateOpenRef = false, accountForm, prefill, onPrefillDelay, focused = true, focusError, nativeNavigation = false, windowsPointer = false, boundedPage} = {}) {
+function scenario({initial = manager('Ecom · 账号管理'), landing = login, after = backend, clickError, wrongContainer, initiallyClosed = false, activeContainer = false, duplicateOpenRef = false, accountForm, prefill, activatePrefill, onPrefillDelay, focused = true, focusError, nativeNavigation = false, windowsPointer = false, boundedPage} = {}) {
   let page = initial;
-  let stage = initiallyClosed ? 'closed' : 'initial';
+  let stage = initiallyClosed ? 'closed' : activeContainer ? 'opened' : 'initial';
   const clicks = [];
   const desktop = {
     listWindows: () => stage === 'closed' ? [] : [{...window, is_focused: focused, title: page[0], bounds: {x: -200, y: 0, width: 400, height: 300}}],
@@ -65,6 +65,7 @@ function scenario({initial = manager('Ecom · 账号管理'), landing = login, a
       }
     },
   };
+  if (activatePrefill) desktop.activatePrefill = activatePrefill;
   if (prefill || landing[1] === login[1]) desktop.securePrefill = (_window, point) => {
     assert.deepEqual(point, [70, 50]);
     return typeof prefill === 'function' ? prefill() : prefill ?? 'filled';
@@ -291,6 +292,24 @@ test('Qianniu retries transient focus failures before submitting the login once'
     error.executed===false && error.diagnostics.focusAttempts===3 &&
     error.diagnostics.loginClick==='not-attempted' && error.recovery.retryable===true);
   assert.deepEqual(exhausted.clicks,[['@table:open',false]]);
+});
+
+test('Qianniu reuses a verified active tab and commits autofill preview before submitting', async () => {
+  const initial = qianniuForm('',undefined,'group');
+  initial[2].children.unshift(node('heading','欢迎登录',[],{bounds:{x:10,y:10,width:30,height:20}}));
+  let password = 'empty';
+  const gestures = [];
+  const flow = scenario({initial,activeContainer:true,prefill:()=>password,activatePrefill:(...point)=>{
+    gestures.push(point);
+    initial[2].children[1].value = 'fixture-account';
+    password = 'filled';
+  }});
+  const result = await flow.run();
+  assert.equal(result.status,'backend-page');
+  assert.equal(result.navigation,'reused');
+  assert.deepEqual(gestures,[[25,20]]);
+  assert.deepEqual(flow.prefillWaits,[300]);
+  assert.deepEqual(flow.clicks,[['@form:login',true]]);
 });
 
 test('an undelivered Windows UIA Open click can use the matching row’s live bounds', async () => {

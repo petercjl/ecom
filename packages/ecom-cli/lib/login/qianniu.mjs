@@ -26,7 +26,10 @@ export function qianniuDesktopState(documents, pageNodes, address, insecure) {
       const accounts = members.filter(node => textInput(node) && !secureField(node));
       const passwords = members.filter(node => textInput(node) && secureField(node));
       if (accounts.length === 1 && passwords.length === 1) {
-        return {...state,button,password:passwords[0],
+        const greetings = [...new Set(pageNodes.filter(node => ['heading','statictext'].includes(node.role) &&
+          node.name === '欢迎登录' && !node.available_actions?.includes('Click')))];
+        return {...state,button,password:passwords[0],account:accounts[0],
+          ...(greetings.length === 1 ? {prefillMarker:greetings[0]} : {}),
           accountFilled:typeof accounts[0].value === 'string' && accounts[0].value.trim() !== ''};
       }
     }
@@ -41,6 +44,7 @@ export function qianniuDesktopState(documents, pageNodes, address, insecure) {
 
 export async function awaitQianniuPrefill(readPage, desktop, pause) {
   let missing = false;
+  let activated = false;
   for (let retry = 0; retry <= 5; retry++) {
     if (retry > 0) await pause(300);
     const current = readPage({bounds:true});
@@ -53,6 +57,17 @@ export async function awaitQianniuPrefill(readPage, desktop, pause) {
     const password = point ? desktop.securePrefill?.(current.window,point) : 'unknown';
     missing = !current.accountFilled || password === 'empty';
     if (current.accountFilled && password === 'filled') return current;
+    // Chromium paints saved credentials before committing them to the form.
+    // A real gesture on the verified login page releases the normal autofill
+    // preview; only subsequent field observations can authorize submission.
+    if (missing && !activated && retry < 5 && desktop.activatePrefill) {
+      const marker = current.prefillMarker && containedPoint(current.prefillMarker,current.window);
+      const account = current.account && containedPoint(current.account,current.window);
+      if (marker || account) {
+        activated = true;
+        desktop.activatePrefill(...(marker ?? account));
+      }
+    }
   }
   throw fail(missing ? 'LOGIN_CREDENTIALS_MISSING' : 'LOGIN_PREFILL_UNVERIFIABLE',
     missing ? 'Wait for Ecom to fill both the account and password in this container.' :

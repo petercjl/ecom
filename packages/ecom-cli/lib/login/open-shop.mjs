@@ -166,7 +166,11 @@ export async function openDesktopShop(options, dependencies = {}) {
     if (!window) throw fail('DESKTOP_WINDOW_UNAVAILABLE', 'No accessible window in the selected Ecom instance. Check the window and the interactive desktop session.');
 
     let openError;
-    if (navigate && desktop.listWindows().length === 1 && readWindow()) {
+    const existing = readPage({confirmCrash:false});
+    if (existing?.requiresPrefill || existing?.status === 'backend-page' ||
+        existing?.status === 'verification-required') {
+      navigation = 'reused';
+    } else if (navigate && desktop.listWindows().length === 1 && readWindow()) {
       phase = 'open-container';
       navigation = 'native';
       await navigate(container);
