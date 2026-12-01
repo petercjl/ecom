@@ -5,6 +5,10 @@ import CryptoKit
 import Darwin
 
 enum UpdateFailure: Error { case invalid(String) }
+func processHasExited(_ process: NSRunningApplication) -> Bool {
+    // AppKit can keep a stale running state after a normally reaped process.
+    process.isTerminated || (kill(process.processIdentifier, 0) == -1 && errno == ESRCH)
+}
 func updateMenuAction(token: String, action: String, controller: String?) -> String? {
     guard let controller, UUID(uuidString: controller) != nil, token == controller,
           ["show", "restart"].contains(action) else { return nil }
@@ -174,7 +178,7 @@ final class Updater: NSObject {
         progressWindow?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
     }
     func nextMenuAction() async throws -> String? {
-        while !owner.isTerminated {
+        while !processHasExited(owner) {
             if let action = requestedAction { requestedAction = nil; return action }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
@@ -232,6 +236,18 @@ final class Updater: NSObject {
     func checkResponse(_ response: URLResponse, maxBytes: Int = 1_500_000_000) throws {
         try require((response as? HTTPURLResponse)?.statusCode == 200 && RegistrySession.allowed(response.url) && response.expectedContentLength <= maxBytes, "registry response")
     }
+    func installedIdentityMatches() throws -> Bool {
+        // Read directly from disk because Bundle caches values across replacements.
+        let url = app.appendingPathComponent("Contents/Info.plist")
+        let installed = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any]
+        return installed?["EcomReleaseVersion"] as? String == current &&
+            installed?["EcomSourceRevision"] as? String == currentSource
+    }
+    func runningInstalledApplications() -> [NSRunningApplication] {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "app.ecom.browser").filter {
+            $0.bundleURL?.resolvingSymlinksInPath() == app && !processHasExited($0)
+        }
+    }
     func check() async throws -> Bool {
         downloadRequested = false
         manualCheckRequested = requestedAction != nil
@@ -249,7 +265,7 @@ final class Updater: NSObject {
               let tarball = dist["tarball"] as? String, let downloadURL = URL(string: tarball),
               let integrity = dist["integrity"] as? String else { throw UpdateFailure.invalid("registry metadata") }
         try require(RegistrySession.allowed(downloadURL) && integrity.hasPrefix("sha512-"), "registry integrity")
-        if owner.isTerminated { return false }
+        if processHasExited(owner) { return false }
         if !(try newer(version, than: current)) {
             publishPhase("none")
             if manualCheckRequested {
@@ -297,34 +313,40 @@ final class Updater: NSObject {
         try require(bundle.object(forInfoDictionaryKey: "EcomUpdateChannel") as? String == "latest" && bundle.object(forInfoDictionaryKey: "EcomUpdateTestSeed") as? Bool != true, "production candidate channel")
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", candidate.path])
         try verifyArm64(candidate.appendingPathComponent("Contents/MacOS/Ecom"))
-        if owner.isTerminated { return false }
+        if processHasExited(owner) { return false }
         if !(try await requestRestart(version)) { return false }
         try require(owner.bundleURL?.resolvingSymlinksInPath() == app && owner.bundleIdentifier == "app.ecom.browser", "owner changed")
-        try require(owner.terminate(), "normal quit refused")
-        for _ in 0..<120 {
-            if owner.isTerminated { break }
-            try await Task.sleep(nanoseconds: 500_000_000)
-        }
-        try require(owner.isTerminated, "quit timed out; application preserved")
-        // Re-read the on-disk plist: Bundle can cache values across replacements.
-        let installed = try PropertyListSerialization.propertyList(from: Data(contentsOf: app.appendingPathComponent("Contents/Info.plist")), format: nil) as? [String: Any]
-        try require(installed?["EcomReleaseVersion"] as? String == current && installed?["EcomSourceRevision"] as? String == currentSource, "installed application changed")
-        try require(!NSRunningApplication.runningApplications(withBundleIdentifier: "app.ecom.browser").contains { $0.bundleURL?.resolvingSymlinksInPath() == app && !$0.isTerminated }, "application reopened")
         let backup = parent.appendingPathComponent("Ecom.previous-" + current + "-" + UUID().uuidString + ".app")
-        try activateBundle(app: app, candidate: candidate, backup: backup)
+        do {
+            try require(owner.terminate() || processHasExited(owner), "normal quit refused")
+            for _ in 0..<120 {
+                if processHasExited(owner) { break }
+                try await Task.sleep(nanoseconds: 500_000_000)
+            }
+            try require(processHasExited(owner), "quit timed out; application preserved")
+            try require(try installedIdentityMatches(), "installed application changed")
+            try require(runningInstalledApplications().isEmpty, "application reopened")
+            try activateBundle(app: app, candidate: candidate, backup: backup)
+        } catch {
+            if processHasExited(owner), (try? installedIdentityMatches()) == true,
+               runningInstalledApplications().isEmpty {
+                _ = try? run("/usr/bin/open", ["-n", app.path, "--args"] + relaunchArguments(profile: profile, origin: origin))
+            }
+            throw error
+        }
         do {
             try run("/usr/bin/open", ["-n", app.path, "--args"] + relaunchArguments(profile: profile, origin: origin))
             try await Task.sleep(nanoseconds: 8_000_000_000)
-            try require(NSRunningApplication.runningApplications(withBundleIdentifier: "app.ecom.browser").contains { $0.bundleURL?.resolvingSymlinksInPath() == app && !$0.isTerminated }, "updated application failed to start")
+            try require(!runningInstalledApplications().isEmpty, "updated application failed to start")
         } catch {
             // Keep both artifacts. Recovery never writes website profile data.
-            let started = NSRunningApplication.runningApplications(withBundleIdentifier: "app.ecom.browser").filter { $0.bundleURL?.resolvingSymlinksInPath() == app && !$0.isTerminated }
+            let started = runningInstalledApplications()
             for process in started { _ = process.terminate() }
             for _ in 0..<120 {
-                if started.allSatisfy({ $0.isTerminated }) { break }
+                if started.allSatisfy(processHasExited) { break }
                 try await Task.sleep(nanoseconds: 500_000_000)
             }
-            try require(started.allSatisfy { $0.isTerminated }, "recovery awaits normal quit; previous application retained")
+            try require(started.allSatisfy(processHasExited), "recovery awaits normal quit; previous application retained")
             try restoreBundle(app: app, backup: backup, failed: parent.appendingPathComponent("Ecom.failed-" + UUID().uuidString + ".app"))
             _ = try? run("/usr/bin/open", ["-n", app.path, "--args"] + relaunchArguments(profile: profile, origin: origin))
             throw error
@@ -381,7 +403,7 @@ struct Main {
             }
             guard acquired else { close(fd); exit(0) }
             Task { @MainActor in
-                while !updater.owner.isTerminated {
+                while !processHasExited(updater.owner) {
                     do { if try await updater.check() { break } }
                     catch {
                         NSLog("Ecom update check failed: %@", String(describing: error))
@@ -396,7 +418,7 @@ struct Main {
                     }
                     // Wake periodically to stop alongside the owning browser.
                     for _ in 0..<21600 {
-                        if updater.owner.isTerminated || updater.requestedAction != nil { break }
+                        if processHasExited(updater.owner) || updater.requestedAction != nil { break }
                         try? await Task.sleep(nanoseconds: 1_000_000_000)
                     }
                 }
