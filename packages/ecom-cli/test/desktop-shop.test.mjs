@@ -34,10 +34,11 @@ const pddForm = (account = 'fixture-account') => ['拼多多商家后台', pddLo
   button('登录', '@form:login'),
 ])];
 
-function scenario({initial = manager('Ecom · 账号管理'), landing = login, after = backend, clickError, wrongContainer, initiallyClosed = false, activeContainer = false, duplicateOpenRef = false, accountForm, prefill, activatePrefill, onPrefillDelay, focused = true, focusError, nativeNavigation = false, windowsPointer = false, boundedPage} = {}) {
+function scenario({initial = manager('Ecom · 账号管理'), landing = login, after = backend, clickError, wrongContainer, initiallyClosed = false, activeContainer = false, duplicateOpenRef = false, accountForm, prefill, onLoginDelay, focused = true, focusError, nativeNavigation = false, windowsPointer = false, boundedPage} = {}) {
   let page = initial;
   let stage = initiallyClosed ? 'closed' : activeContainer ? 'opened' : 'initial';
   const clicks = [];
+  let loginClicks = 0;
   const desktop = {
     listWindows: () => stage === 'closed' ? [] : [{...window, is_focused: focused, title: page[0], bounds: {x: -200, y: 0, width: 400, height: 300}}],
     launch: () => {stage = 'initial';},
@@ -59,13 +60,14 @@ function scenario({initial = manager('Ecom · 账号管理'), landing = login, a
       }
       if (ref === '@pdd:account') page = accountForm;
       if (ref === '@form:login') {
-        if (clickError) throw clickError;
+        loginClicks++;
+        const error = typeof clickError === 'function' ? clickError(loginClicks) : clickError;
+        if (error) throw error;
         page = after;
         return {disposition: {delivery: 'delivered'}};
       }
     },
   };
-  if (activatePrefill) desktop.activatePrefill = activatePrefill;
   if (prefill || landing[1] === login[1]) desktop.securePrefill = (_window, point) => {
     assert.deepEqual(point, [70, 50]);
     return typeof prefill === 'function' ? prefill() : prefill ?? 'filled';
@@ -83,7 +85,9 @@ function scenario({initial = manager('Ecom · 账号管理'), landing = login, a
     desktop.clickPoint = (x, y) => {
       clicks.push([x, y]);
       if (stage === 'opened') {
-        if (clickError) throw clickError;
+        loginClicks++;
+        const error = typeof clickError === 'function' ? clickError(loginClicks) : clickError;
+        if (error) throw error;
         page = after;
         return {disposition: {delivery: 'delivered_unverified'}};
       }
@@ -96,12 +100,12 @@ function scenario({initial = manager('Ecom · 账号管理'), landing = login, a
     stage = 'opened';
     page = landing;
   } : undefined;
-  const prefillWaits = [];
+  const loginWaits = [];
   const focusWaits = [];
   const run = () => openDesktopShop({container: name}, {desktop, navigate, wait: async check => check() ?? null,
-    prefillDelay:async ms=>{prefillWaits.push(ms);onPrefillDelay?.(prefillWaits.length);},
+    loginDelay:async ms=>{loginWaits.push(ms);onLoginDelay?.(ms);},
     focusDelay:async ms=>{focusWaits.push(ms);}});
-  return {run, clicks, prefillWaits, focusWaits};
+  return {run, clicks, loginWaits, focusWaits};
 }
 
 test('discovers the desktop command and the pinned platform executable layouts', () => {
@@ -252,31 +256,32 @@ test('Pinduoduo reports a verification challenge or an existing merchant session
   }
 });
 
-test('Qianniu waits for both fields and submits once only after a fresh prefill check', async () => {
+test('Qianniu waits 500 ms and uses the login button even when AX field values are hidden', async () => {
   const landing = qianniuForm('',undefined,'group');
-  let password = 'empty';
   let flow;
-  flow = scenario({landing,prefill:()=>password,onPrefillDelay:attempt=>{
-    assert.equal(flow.clicks.filter(([,headed])=>headed).length,0);
-    if (attempt === 2) landing[2].children[0].value = 'fixture-account';
-    if (attempt === 4) password = 'filled';
-  }});
-  const result = await flow.run();
-  assert.equal(result.status,'backend-page');
-  assert.deepEqual(flow.prefillWaits,[300,300,300,300]);
+  flow = scenario({landing,prefill:()=>assert.fail('Qianniu must not inspect credential values'),
+    onLoginDelay:()=>assert.deepEqual(flow.clicks,[['@table:open',false]])});
+  assert.equal((await flow.run()).status,'backend-page');
+  assert.deepEqual(flow.loginWaits,[500]);
   assert.deepEqual(flow.clicks,[['@table:open',false],['@form:login',true]]);
 });
 
-test('Qianniu stops after five 300 ms retries with empty or unverifiable prefill', async () => {
-  for (const [prefill,code] of [['empty','LOGIN_CREDENTIALS_MISSING'],['unknown','LOGIN_PREFILL_UNVERIFIABLE']]) {
-    let checks = 0;
-    const flow = scenario({prefill:()=>{checks++;return prefill;}});
-    await assert.rejects(flow.run(),error=>error.code===code && error.executed===false &&
-      error.diagnostics.loginClick==='not-attempted');
-    assert.equal(checks,6);
-    assert.deepEqual(flow.prefillWaits,[300,300,300,300,300]);
-    assert.deepEqual(flow.clicks,[['@table:open',false]]);
-  }
+test('Qianniu retries confirmed non-delivery using the current login form', async () => {
+  const flow = scenario({clickError:attempt=>attempt<=2 ?
+    fail('FIXTURE','Login click not delivered',{executed:false}) : undefined});
+  assert.equal((await flow.run()).status,'backend-page');
+  assert.deepEqual(flow.loginWaits,[500,300,300]);
+  assert.equal(flow.clicks.filter(([,headed])=>headed).length,3);
+});
+
+test('Qianniu does not retry when the original login button stops being available', async () => {
+  const landing = qianniuForm();
+  const flow = scenario({landing,
+    clickError:fail('FIXTURE','Login click not delivered',{executed:false}),
+    onLoginDelay:ms=>{if (ms === 300) landing[2].children.at(-1).states = ['disabled'];}});
+  await assert.rejects(flow.run(),{code:'LOGIN_CLICK_FAILED',executed:false});
+  assert.deepEqual(flow.loginWaits,[500,300]);
+  assert.deepEqual(flow.clicks,[['@table:open',false],['@form:login',true]]);
 });
 
 test('Qianniu retries transient focus failures before submitting the login once', async () => {
@@ -294,21 +299,12 @@ test('Qianniu retries transient focus failures before submitting the login once'
   assert.deepEqual(exhausted.clicks,[['@table:open',false]]);
 });
 
-test('Qianniu reuses a verified active tab and commits autofill preview before submitting', async () => {
-  const initial = qianniuForm('',undefined,'group');
-  initial[2].children.unshift(node('heading','欢迎登录',[],{bounds:{x:10,y:10,width:30,height:20}}));
-  let password = 'empty';
-  const gestures = [];
-  const flow = scenario({initial,activeContainer:true,prefill:()=>password,activatePrefill:(...point)=>{
-    gestures.push(point);
-    initial[2].children[1].value = 'fixture-account';
-    password = 'filled';
-  }});
+test('Qianniu reuses a verified active tab', async () => {
+  const flow = scenario({initial:login,activeContainer:true});
   const result = await flow.run();
   assert.equal(result.status,'backend-page');
   assert.equal(result.navigation,'reused');
-  assert.deepEqual(gestures,[[25,20]]);
-  assert.deepEqual(flow.prefillWaits,[300]);
+  assert.deepEqual(flow.loginWaits,[500]);
   assert.deepEqual(flow.clicks,[['@form:login',true]]);
 });
 
@@ -412,5 +408,6 @@ test('reports failed delivery and a crashed tab separately without retrying logi
     error.executed === false && error.diagnostics.loginClick === 'not-delivered');
   const crashed = scenario({after: ['Aw, Snap!', 'loginmyseller.taobao.com/']});
   await assert.rejects(crashed.run(), error => error.code === 'TAB_CRASHED' && error.diagnostics.loginClick === 'delivered');
-  for (const flow of [missed, crashed]) assert.equal(flow.clicks.filter(([, headed]) => headed).length, 1);
+  assert.equal(missed.clicks.filter(([, headed]) => headed).length, 3);
+  assert.equal(crashed.clicks.filter(([, headed]) => headed).length, 1);
 });

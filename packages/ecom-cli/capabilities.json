@@ -126,7 +126,7 @@
       "authorization": "Open the saved homepage or explicit Qianniu entry in a foreground tab in the selected container"
     },
     "shops open-login": {
-      "description": "Open an exact account from Account manager in the selected Ecom instance. Submit one eligible Qianniu or Pinduoduo HTTPS login form only after account and password prefill are confirmed.",
+      "description": "Open an exact account in the selected Ecom instance. Qianniu waits for Ecom-managed credential filling before clicking Login and retries confirmed non-delivery. Pinduoduo requires confirmed prefill.",
       "options": {
         "--container": {
           "type": "string",
@@ -169,12 +169,11 @@
         "pinduoduoPrefillPlatforms": [
           "darwin"
         ],
-        "qianniuPrefillPlatforms": [
-          "darwin"
-        ],
-        "qianniuPrefillRetry": {
-          "intervalMs": 300,
-          "maxRetries": 5
+        "qianniuLoginClick": {
+          "initialDelayMs": 500,
+          "retryDelayMs": 300,
+          "maxAttempts": 3,
+          "retryCondition": "Confirmed non-delivery and a current login button in the original container"
         },
         "qianniuFocusRetry": {
           "maxAttempts": 3,

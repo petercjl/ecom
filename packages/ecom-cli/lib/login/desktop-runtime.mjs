@@ -108,9 +108,6 @@ export function ecomDesktop(run, {instance = null, platform = process.platform, 
       focusForPrefill(window) {
         return run('focus-window', '--app', app, '--window-id', window.id, '--headed');
       },
-      activatePrefill(x, y) {
-        return run('mouse-click', `--xy=${x},${y}`, '--headed');
-      },
       securePrefill(window, point) {
         return observeSecurePrefill(window, point, platform);
       },

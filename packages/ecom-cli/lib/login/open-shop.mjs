@@ -4,7 +4,7 @@ import {fail} from '../common.mjs';
 import {createDesktop, ecomDesktop, selectDesktopInstance} from './desktop-runtime.mjs';
 import {isDocument, isVisible, usableButton, canClick, named, descend, uniqueButton, containedPoint} from './accessibility.mjs';
 import {pinduoduoHost, pinduoduoLoginState} from './pinduoduo.mjs';
-import {qianniuDesktopState, awaitQianniuPrefill} from './qianniu.mjs';
+import {qianniuDesktopState} from './qianniu.mjs';
 import {openContainerHome} from '../browser/session.mjs';
 
 const managerLabels = ['账号管理', 'Account manager'];
@@ -87,7 +87,7 @@ async function recoverQianniuFocus({readPage, readWindow, desktop, pause, onAtte
     if (backoff) await pause(backoff);
     const state = readPage();
     if (['backend-page', 'verification-required'].includes(state?.status)) return state;
-    if (!state?.requiresPrefill) {
+    if (!state?.qianniu) {
       throw fail('CONTAINER_OPEN_UNCONFIRMED', 'The pinned Qianniu tab changed before sign-in.', {executed:false});
     }
     if (state.window.is_focused) return state;
@@ -167,7 +167,7 @@ export async function openDesktopShop(options, dependencies = {}) {
 
     let openError;
     const existing = readPage({confirmCrash:false});
-    if (existing?.requiresPrefill || existing?.status === 'backend-page' ||
+    if (existing?.qianniu || existing?.status === 'backend-page' ||
         existing?.status === 'verification-required') {
       navigation = 'reused';
     } else if (navigate && desktop.listWindows().length === 1 && readWindow()) {
@@ -243,22 +243,20 @@ export async function openDesktopShop(options, dependencies = {}) {
     let state;
     let ready = await wait(() => {
       state = readPage();
-      return state?.button || state?.prepare || state?.requiresPrefill ||
+      return state?.button || state?.prepare ||
         ['backend-page', 'verification-required'].includes(state?.status) ? state : null;
     }, desktop.focus ? 25000 : 12000);
 
     if (ready?.prepare) {
       ready = await ready.prepare(ready, {desktop, readPage, wait, setPhase: next => {phase = next;}});
     }
-    if (ready?.requiresPrefill) {
-      if (!ready.window.is_focused) {
-        phase = 'focus-login-window';
-        ready = await recoverQianniuFocus({readPage,readWindow,desktop,pause:dependencies.focusDelay ?? delay,
-          onAttempt:()=>{focusAttempts++;}});
-      }
-      if (ready.requiresPrefill) {
-        phase = 'check-prefill';
-        ready = await awaitQianniuPrefill(readPage,desktop,dependencies.prefillDelay ?? delay);
+    const qianniu = ready?.qianniu === true;
+    if (qianniu) {
+      phase = 'wait-login-page';
+      await (dependencies.loginDelay ?? delay)(500);
+      ready = readPage({bounds:!!desktop.clickPoint});
+      if (ready && !ready.qianniu && !['backend-page','verification-required'].includes(ready.status)) {
+        throw fail('CONTAINER_OPEN_UNCONFIRMED', 'The pinned Qianniu tab changed before sign-in.', {executed:false});
       }
     }
     if (!ready?.button) {
@@ -267,50 +265,71 @@ export async function openDesktopShop(options, dependencies = {}) {
       return receipt(observed.status, observed.host ? {host: observed.host} : {});
     }
 
-    let point;
-    if (desktop.clickPoint) {
-      phase = 'prepare-login-click';
-      if (!ready.window.is_focused) {
-        try {
-          desktop.focus(ready.window);
-        } catch (error) {
-          const message = error.diagnostics?.desktopKind === 'lease_directory_untrusted'
-            ? error.message : 'Could not bring the selected Ecom window to the foreground. Bring that Ecom window to the foreground to continue sign-in.';
-          throw fail('LOGIN_CLICK_FAILED', message, {
-            executed: false, diagnostics: error.diagnostics,
-          });
+    let clickError;
+    const clickLimit = qianniu ? 3 : 1;
+    for (let attempt = 1; attempt <= clickLimit; attempt++) {
+      let point;
+      if (qianniu) {
+        if (!ready.window.is_focused) {
+          phase = 'focus-login-window';
+          ready = await recoverQianniuFocus({readPage,readWindow,desktop,pause:dependencies.focusDelay ?? delay,
+            onAttempt:()=>{focusAttempts++;}});
+        }
+        ready = readPage({bounds:!!desktop.clickPoint});
+        if (['backend-page','verification-required'].includes(ready?.status)) {
+          return receipt(ready.status, ready.host ? {host:ready.host} : {});
+        }
+        if (!ready?.qianniu || !ready.button) break;
+      }
+      if (desktop.clickPoint) {
+        phase = 'prepare-login-click';
+        if (!ready.window.is_focused && !qianniu) {
+          try { desktop.focus(ready.window); }
+          catch (error) {
+            const message = error.diagnostics?.desktopKind === 'lease_directory_untrusted'
+              ? error.message : 'Could not bring the selected Ecom window to the foreground. Bring that Ecom window to the foreground to continue sign-in.';
+            throw fail('LOGIN_CLICK_FAILED', message, {executed:false,diagnostics:error.diagnostics});
+          }
+        }
+        const fresh = qianniu ? ready : readPage({bounds:true});
+        if (['backend-page','verification-required'].includes(fresh?.status)) {
+          return receipt(fresh.status, fresh.host ? {host:fresh.host} : {});
+        }
+        const current = readWindow();
+        const frame = fresh?.window.bounds;
+        if (fresh?.button && fresh.window.is_focused && current?.is_focused && frame &&
+            ['x','y','width','height'].every(key => frame[key] === current.bounds?.[key])) {
+          point = containedPoint(fresh.button,current);
+        }
+        if (!point) {
+          throw fail('LOGIN_CLICK_FAILED', 'The selected login button could not be confirmed in the foreground Ecom window.', {executed:false});
         }
       }
-      const fresh = ready.requiresPrefill ? ready : readPage({bounds: true});
-      if (['backend-page', 'verification-required'].includes(fresh?.status)) {
-        return receipt(fresh.status, fresh.host ? {host: fresh.host} : {});
+      phase = 'submit-login';
+      clickError = undefined;
+      if (qianniu && !readWindow()?.is_focused) {
+        clickError = fail('LOGIN_FOCUS_FAILED','The selected Ecom window lost focus before sign-in.',{executed:false});
+      } else {
+        loginClick = 'unknown';
+        try {
+          const result = point ? desktop.clickPoint(...point) : desktop.click(ready.button.ref_id,true);
+          if (result?.disposition?.delivery === 'not_delivered') {
+            throw fail('LOGIN_CLICK_FAILED','The headed click was not delivered.',{executed:false});
+          }
+          loginClick = result?.disposition?.delivery?.startsWith('delivered') ? 'delivered' : 'unknown';
+        } catch (error) {
+          clickError = error;
+          if (error.executed === false) loginClick = 'not-delivered';
+        }
       }
-      const current = readWindow();
-      const frame = fresh?.window.bounds;
-      if (fresh?.button && fresh.window.is_focused && current?.is_focused && frame &&
-          ['x', 'y', 'width', 'height'].every(key => frame[key] === current.bounds?.[key])) {
-        point = containedPoint(fresh.button, current);
+      if (clickError?.executed !== false || attempt === clickLimit ||
+          clickError.diagnostics?.desktopKind === 'lease_directory_untrusted') break;
+      await (dependencies.loginDelay ?? delay)(300);
+      ready = readPage({bounds:!!desktop.clickPoint,confirmCrash:false});
+      if (['backend-page','verification-required'].includes(ready?.status)) {
+        return receipt(ready.status, ready.host ? {host:ready.host} : {});
       }
-      if (!point) {
-        throw fail('LOGIN_CLICK_FAILED', 'The selected login button could not be confirmed in the foreground Ecom window.', {executed: false});
-      }
-    }
-
-    phase = 'submit-login';
-    if (ready.requiresPrefill && !readWindow()?.is_focused) {
-      throw fail('LOGIN_FOCUS_FAILED', 'The selected Ecom window lost focus before sign-in.', {
-        executed:false,recovery:{retryable:true,action:'Recheck the same Ecom window and login state before continuing.'},
-      });
-    }
-    let clickError;
-    loginClick = 'unknown';
-    try {
-      const result = point ? desktop.clickPoint(...point) : desktop.click(ready.button.ref_id, true);
-      if (result?.disposition?.delivery === 'not_delivered') throw fail('LOGIN_CLICK_FAILED', 'The headed click was not delivered.', {executed: false});
-      loginClick = result?.disposition?.delivery?.startsWith('delivered') ? 'delivered' : 'unknown';
-    } catch (error) {
-      clickError = error;
-      if (error.executed === false) loginClick = 'not-delivered';
+      if (!ready?.qianniu || !ready.button) break;
     }
     phase = 'verify';
     const result = await wait(() => {
@@ -321,7 +340,8 @@ export async function openDesktopShop(options, dependencies = {}) {
     if (clickError && !result) {
       const message = clickError.diagnostics?.desktopKind === 'lease_directory_untrusted'
         ? clickError.message : 'The headed click failed or its delivery could not be confirmed. Inspect the current tab before retrying.';
-      throw fail('LOGIN_CLICK_FAILED', message, {executed: clickError.executed, diagnostics: clickError.diagnostics});
+      throw fail(clickError.code === 'LOGIN_FOCUS_FAILED' ? clickError.code : 'LOGIN_CLICK_FAILED', message,
+        {executed:clickError.executed,diagnostics:clickError.diagnostics});
     }
     const observed = result ?? state;
     return receipt(observed?.status ?? 'unconfirmed', observed?.host ? {host: observed.host} : {});
