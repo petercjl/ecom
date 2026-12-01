@@ -308,11 +308,11 @@ class NativeSessionService final : public ProfileObserver {
     if (origin_.Serialize() == "https://sycm.taobao.com") {
       metadata.Set("businessReadProtocol", 1);
       metadata.Set("businessRouteProtocol", 1);
+      metadata.Set("xhsPageSearchProtocol", 1);
+      metadata.Set("backgroundPageProtocol", 1);
+      metadata.Set("taobaoSearchProtocol", 1);
       if (SupportsSignedBusinessRoutes()) {
         metadata.Set("signedBusinessRouteProtocol", 1);
-        metadata.Set("xhsPageSearchProtocol", 1);
-        metadata.Set("backgroundPageProtocol", 1);
-        metadata.Set("taobaoSearchProtocol", 1);
       }
 #if BUILDFLAG(IS_MAC)
       metadata.Set("xhsNoteProtocol", 1);
@@ -559,8 +559,7 @@ class NativeSessionService final : public ProfileObserver {
     if (background_page) {
       const auto* url_text = request.FindString("url");
       GURL url(url_text ? *url_text : "");
-      if (!SupportsSignedBusinessRoutes() ||
-          origin_.Serialize() != "https://sycm.taobao.com") {
+      if (origin_.Serialize() != "https://sycm.taobao.com") {
         Fail(id, "BACKGROUND_PAGE_UNSUPPORTED");
         return;
       }
@@ -669,10 +668,12 @@ class NativeSessionService final : public ProfileObserver {
       Fail(id, "BUSY");
       return;
     }
-    if ((*operation == "xhs.search-cookie-probe" ||
-         *operation == "xhs.search-v2-cookie-probe" ||
-         *operation == "xhs.search-page" ||
-         *operation == "xhs.self-cookie-probe") && SupportsSignedBusinessRoutes()) {
+    const bool xhs_cookie_probe =
+        *operation == "xhs.search-cookie-probe" ||
+        *operation == "xhs.search-v2-cookie-probe" ||
+        *operation == "xhs.self-cookie-probe";
+    if (*operation == "xhs.search-page" ||
+        (xhs_cookie_probe && SupportsSignedBusinessRoutes())) {
       const auto* shop = profile_->GetPrefs()
                              ->GetDict(containers::prefs::kShopContainers)
                              .FindDict(*container);

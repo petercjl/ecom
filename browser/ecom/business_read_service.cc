@@ -227,7 +227,7 @@ public:
         callback_(std::move(callback)) {}
 
   void Start() override {
-    if (operation_ == "xhs.search-page" && SupportsSignedBusinessRoutes()) {
+    if (operation_ == "xhs.search-page") {
       OpenXhsSearch();
       return;
     }
