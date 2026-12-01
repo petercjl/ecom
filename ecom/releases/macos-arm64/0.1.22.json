@@ -29,7 +29,7 @@
   "codesignVerified": true,
   "nativeSmokeTest": true,
   "updateRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "isolatedUIRoundTripVerified": true,
   "devValidation": {
     "verified": true,
