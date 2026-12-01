@@ -17,10 +17,12 @@
 #include <unistd.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -221,6 +223,42 @@ void Redact(base::Value& value) {
   }
 }
 
+bool RoiDigits(std::string_view text) {
+  return !text.empty() && text.size() <= 20 && text[0] != '0' &&
+         base::ContainsOnlyChars(text, "0123456789");
+}
+
+bool RoiDate(std::string_view text) {
+  return text.size() == 10 && text[4] == '-' && text[7] == '-' &&
+         base::ContainsOnlyChars(text.substr(0, 4), "0123456789") &&
+         base::ContainsOnlyChars(text.substr(5, 2), "0123456789") &&
+         base::ContainsOnlyChars(text.substr(8, 2), "0123456789");
+}
+
+bool ValidRoiList(const base::ListValue* items, size_t maximum,
+                  bool ids) {
+  return items && items->size() <= maximum &&
+         std::all_of(items->begin(), items->end(), [&](const auto& value) {
+           if (!value.is_string())
+             return false;
+           const auto& text = value.GetString();
+           return ids ? RoiDigits(text)
+                      : !text.empty() && text.size() <= 96 &&
+                            base::ContainsOnlyChars(
+                                text, "abcdefghijklmnopqrstuvwxyz"
+                                      "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_");
+         });
+}
+
+std::string RoiReportId(const base::Value* value) {
+  if (!value)
+    return {};
+  const std::string id = value->is_string()
+                             ? value->GetString()
+                             : base::WriteJson(*value).value_or("");
+  return RoiDigits(id) ? id : std::string();
+}
+
 class NativeSessionService final : public ProfileObserver {
  public:
   NativeSessionService(Profile* profile, const GURL& allowed_origin)
@@ -308,6 +346,7 @@ class NativeSessionService final : public ProfileObserver {
     if (origin_.Serialize() == "https://sycm.taobao.com") {
       metadata.Set("businessReadProtocol", 1);
       metadata.Set("businessRouteProtocol", 1);
+      metadata.Set("sycmRoiReportProtocol", 1);
       metadata.Set("xhsPageSearchProtocol", 1);
       metadata.Set("backgroundPageProtocol", 1);
       metadata.Set("taobaoSearchProtocol", 1);
@@ -607,7 +646,16 @@ class NativeSessionService final : public ProfileObserver {
     }
 #endif
     if (method && *method == "business.read") {
+      const auto* operation = request.FindString("operation");
+      if (operation && operation->starts_with("sycm.report.roi-")) {
+        Fail(id, "UNSUPPORTED_COMMAND");
+        return;
+      }
       Business(id, std::move(request));
+      return;
+    }
+    if (method && *method == "sycm.roi.report") {
+      RoiReport(id, request);
       return;
     }
     const auto* url_text = request.FindString("url");
@@ -637,6 +685,106 @@ class NativeSessionService final : public ProfileObserver {
   void PageFinished(std::string id, base::DictValue result) {
     Respond(id, std::move(result));
     pages_.erase(id);
+  }
+
+  void RoiReport(const std::string& id, const base::DictValue& request) {
+    const auto* container = request.FindString("containerId");
+    const auto* action = request.FindString("action");
+    const auto* params = request.FindDict("params");
+    if (origin_.Serialize() != "https://sycm.taobao.com" || !container ||
+        !action || !params) {
+      Fail(id, "INVALID_ARGUMENT");
+      return;
+    }
+    const auto* shop = profile_->GetPrefs()
+                           ->GetDict(containers::prefs::kShopContainers)
+                           .FindDict(*container);
+    const auto* platform = shop ? shop->FindString("platform") : nullptr;
+    if (!platform || *platform != "taobao") {
+      Fail(id, "TAOBAO_CONTAINER_REQUIRED");
+      return;
+    }
+    if (requests_.size() + business_reads_.size() >= 2) {
+      Fail(id, "BUSY");
+      return;
+    }
+    std::string report_id;
+    bool creating = false;
+    if (*action == "fields" || *action == "create") {
+      const auto* dims = params->FindDict("dims");
+      const auto* states = dims ? dims->FindList("is_online") : nullptr;
+      if (!dims || dims->size() != 1 || !states || states->empty() ||
+          states->size() > 2 ||
+          !std::all_of(states->begin(), states->end(), [](const auto& state) {
+            return state.is_string() &&
+                   (state.GetString() == "Y" || state.GetString() == "N");
+          })) {
+        Fail(id, "INVALID_ARGUMENT");
+        return;
+      }
+      if (*action == "create") {
+        const auto* name = params->FindString("reportName");
+        const auto* start = params->FindString("startDate");
+        const auto* end = params->FindString("endDate");
+        const auto* shops = params->FindList("shopIds");
+        const auto* fields = params->FindList("indicators");
+        if (params->size() != 7 || !name ||
+            !name->starts_with("ecom-roi-temp-") ||
+            !base::Uuid::ParseLowercase(name->substr(14)).is_valid() ||
+            !start || !end || !RoiDate(*start) || !RoiDate(*end) ||
+            *start > *end || !ValidRoiList(shops, 1, true) || shops->empty() ||
+            !ValidRoiList(fields, 256, false) || fields->empty() ||
+            !ValidRoiList(params->FindList("itemIds"), 100, true)) {
+          Fail(id, "INVALID_ARGUMENT");
+          return;
+        }
+        creating = true;
+      } else if (params->size() != 1) {
+        Fail(id, "INVALID_ARGUMENT");
+        return;
+      }
+    } else if (*action == "delete") {
+      report_id = RoiReportId(params->Find("reportId"));
+      const auto found = roi_reports_.find({*container, report_id});
+      if (params->size() != 1 || report_id.empty() ||
+          found == roi_reports_.end()) {
+        Fail(id, "REPORT_NOT_OWNED");
+        return;
+      }
+    } else {
+      Fail(id, "UNSUPPORTED_COMMAND");
+      return;
+    }
+    const std::string operation = "sycm.report.roi-" + *action;
+    auto read = CreateBusinessRead(
+        profile_, *container, operation, params->Clone(), std::nullopt,
+        base::BindOnce(&NativeSessionService::RoiFinished, weak_.GetWeakPtr(),
+                       id, *container, std::move(report_id),
+                       creating));
+    auto* task = read.get();
+    business_reads_.emplace(id, std::move(read));
+    task->Start();
+  }
+
+  void RoiFinished(std::string id, std::string container,
+                   std::string deleting, bool creating,
+                   base::DictValue result) {
+    if (const auto* response = result.FindDict("data")) {
+      const auto code = response->FindInt("code");
+      if ((code == 200 || code == 0) &&
+          response->FindBool("success") != false &&
+          response->FindBool("ok") != false) {
+        if (creating) {
+          const auto* data = response->FindDict("data");
+          const auto report_id = data ? RoiReportId(data->Find("id")) : "";
+          if (!report_id.empty())
+            roi_reports_.emplace(std::move(container), report_id);
+        } else if (!deleting.empty()) {
+          roi_reports_.erase({container, deleting});
+        }
+      }
+    }
+    BusinessFinished(std::move(id), std::move(result));
   }
 
   void Business(const std::string& id, base::DictValue request) {
@@ -807,6 +955,7 @@ class NativeSessionService final : public ProfileObserver {
   std::unique_ptr<base::FilePathWatcher> watcher_;  // Accessed on io_ only.
   std::map<std::string, std::unique_ptr<network::SimpleURLLoader>> requests_;
   std::map<std::string, std::unique_ptr<BusinessRead>> business_reads_;
+  std::set<std::pair<std::string, std::string>> roi_reports_;
   base::WeakPtr<NativeSessionService> ui_weak_;
 #if BUILDFLAG(IS_MAC)
   std::unique_ptr<XhsNoteService> xhs_notes_;

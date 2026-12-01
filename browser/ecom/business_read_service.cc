@@ -162,6 +162,46 @@ void CollectDataFlows(const base::Value &value, std::vector<int64_t> &ids) {
   }
 }
 const base::DictValue *Spec(const std::string &operation) {
+  if (operation == "sycm.report.roi-fields" ||
+      operation == "sycm.report.roi-create" ||
+      operation == "sycm.report.roi-delete") {
+    static const base::NoDestructor<base::DictValue> fields(
+        base::DictValue()
+            .Set("service", "sycm-report")
+            .Set("origin", "https://sycm.taobao.com")
+            .Set("entryUrl", "https://sycm.taobao.com/lyone/auto_analysis/datafetch/create")
+            .Set("path", "/lyone/fetchData/getIndicatorListByDimsAndDevice.json")
+            .Set("method", "POST")
+            .Set("requiredParams", base::ListValue().Append("dims"))
+            .Set("defaultParams", base::DictValue()
+                                      .Set("channelName", "天猫淘宝")
+                                      .Set("dataPlatform", "生意参谋")
+                                      .Set("dataType", "商品")
+                                      .Set("dataDimension", "经营投产比")
+                                      .Set("dateType", "day")));
+    static const base::NoDestructor<base::DictValue> create(
+        fields->Clone()
+            .Set("path", "/lyone/fetchData/createReport.json")
+            .Set("requiredParams", base::ListValue()
+                                       .Append("shopIds").Append("indicators")
+                                       .Append("dims").Append("itemIds")
+                                       .Append("startDate").Append("endDate")
+                                       .Append("reportName"))
+            .Set("defaultParams", fields->FindDict("defaultParams")->Clone()
+                                      .Set("datasource", "电商后台")
+                                      .Set("customFilters", base::DictValue())
+                                      .Set("isAutoUpdate", "0")
+                                      .Set("autoUpdateCycle", 1)
+                                      .Set("isDataFormat", "N")));
+    static const base::NoDestructor<base::DictValue> remove(
+        fields->Clone()
+            .Set("path", "/lyone/fetchData/delReportById.json")
+            .Set("requiredParams", base::ListValue().Append("reportId"))
+            .Set("defaultParams", base::DictValue()));
+    if (operation == "sycm.report.roi-fields")
+      return fields.get();
+    return operation == "sycm.report.roi-create" ? create.get() : remove.get();
+  }
   if (operation == "xhs.self-cookie-probe" && SupportsSignedBusinessRoutes()) {
     static const base::NoDestructor<base::DictValue> self(
         base::DictValue()
@@ -256,6 +296,8 @@ public:
     if (service == "sycm" || service == "sycm-trade") {
       Network(GURL("https://sycm.taobao.com/portal/home.htm"), "GET", "",
               Stage::kSycm);
+    } else if (service == "sycm-report") {
+      Submit();
     } else if (service == "alimama") {
       ReadAlimamaContext();
     } else if (service == "xiaohongshu") {
@@ -580,12 +622,12 @@ private:
     constexpr auto annotation =
         net::DefineNetworkTrafficAnnotation("ecom_registered_business_read", R"(
           semantics { sender: "Ecom registered business reads"
-            description: "Reads a compiled registered business endpoint using an explicitly selected container. Authentication context remains browser-private."
-            trigger: "An authenticated local CLI read command."
-            data: "Validated read parameters and container website credentials."
+            description: "Calls a compiled business endpoint using an explicitly selected container. Includes preparing and cleaning up short-lived reports for data retrieval. Authentication context remains browser-private."
+            trigger: "An authenticated local CLI business command."
+            data: "Validated business parameters and container website credentials."
             destination: WEBSITE }
           policy { cookies_allowed: YES cookies_store: "Selected Ecom container"
-            setting: "Ordinary Ecom native CLI with a fixed read-only catalog."
+            setting: "Ordinary Ecom native CLI with a fixed catalog."
             policy_exception_justification: "An explicitly invoked local browser capability." })");
     loader_ = network::SimpleURLLoader::Create(std::move(request), annotation);
     if (method == "POST") {
