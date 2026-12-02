@@ -79,7 +79,7 @@
   "updaterSelfTest": true,
   "payloadVerified": true,
   "corruptedPartRejected": true,
-  "nativeSmokeTest": false,
+  "nativeSmokeTest": true,
   "localUpdateRecoveryVerified": false,
   "updateRoundTripVerified": false,
   "rollbackRoundTripVerified": false,
