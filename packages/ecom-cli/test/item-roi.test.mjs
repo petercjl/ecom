@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from '@excel.js/exceljs';
 import {createItemRoiReport,itemRoiCatalog,parseItemRoiWorkbook,readItemRoiReport,cleanupItemRoiReport} from '../lib/data/taobao/item-roi.mjs';
-import {parse} from '../lib/cli.mjs';
+import {main,parse} from '../lib/cli.mjs';
 
 test('product ROI catalog pins the instance and container and returns public report options', async () => {
   const container = {id:'account-a', name:'Example'};
@@ -36,6 +36,7 @@ test('product ROI catalog pins the instance and container and returns public rep
   });
   assert.deepEqual(calls, Object.keys(payloads));
   assert.deepEqual(result.sourceShops, ['Authorized']);
+  assert.deepEqual(result.sourceShopIdentities, [{shopName:'Authorized',sourceShopId:null}]);
   assert.equal(result.instance, instance);
   assert.deepEqual(result.supportedDateRange, {startDate:'2026-09-01', endDate:'2026-11-30'});
   assert.deepEqual(result.productStatuses.map(status => status.value), ['Y','N']);
@@ -50,6 +51,8 @@ test('ROI create submits an all-product report, read follows generation, and cle
   const date = '2026-11-30';
   const reportId = '99';
   let reportName;
+  let sources = [{id:10,shopName:'Example',haveAuth:true}];
+  let reportShopIds = '["10"]';
   const calls = [];
   const deps = {
     discover:() => connection,
@@ -61,11 +64,11 @@ test('ROI create submits an all-product report, read follows generation, and cle
       const route = url.pathname.split('/').at(-1);
       calls.push(route);
       const responses = {
-        'getAllShopListWithNoAuth.json':[{id:'10',shopName:'Example',haveAuth:true}],
+        'getAllShopListWithNoAuth.json':sources,
         'getDateTypeList.json':['day'],
         'getValidDate.json':{dateStart:'2026-11-01',dateEnd:date},
         'getDimFilterList.json':[{columnName:'is_online',columnEnums:{Y:'当前在线',N:'已下架'}}],
-        'getReportById.json':{id:99,reportName,channelName:'天猫淘宝',dataPlatform:'生意参谋',dataType:'商品',dataDimension:'经营投产比',dateType:'day',startDate:date,endDate:date,itemIds:'[]',shopIds:'["10"]'},
+        'getReportById.json':{id:99,reportName,channelName:'天猫淘宝',dataPlatform:'生意参谋',dataType:'商品',dataDimension:'经营投产比',dateType:'day',startDate:date,endDate:date,itemIds:'[]',shopIds:reportShopIds},
         'download.json':{},
         'queryDownloadUrl.json':{status:'1',url:'https://one-fetch-report.oss-cn-zhangjiakou.aliyuncs.com/reports/file.xlsx?Signature=opaque'},
       };
@@ -102,9 +105,16 @@ test('ROI create submits an all-product report, read follows generation, and cle
     },
   };
   const createOptions = {...options,'start-date':date,'end-date':date};
-  assert.equal((await createItemRoiReport(createOptions,deps)).reportId,reportId);
+  const created = await createItemRoiReport(createOptions,deps);
+  assert.equal(created.reportId,reportId);
+  assert.equal(created.sourceShopId,'10');
+  assert.equal(created.shopName,'Example');
   const reportOptions = {...options,'report-id':reportId};
-  assert.deepEqual((await readItemRoiReport(reportOptions,deps)).rows,[['1']]);
+  const result = await readItemRoiReport(reportOptions,deps);
+  assert.deepEqual(result.rows,[['1']]);
+  assert.equal(result.sourceShopId,'10');
+  assert.equal(result.shopName,'Example');
+  assert.equal(result.container.id,container.id);
   assert.equal((await cleanupItemRoiReport(reportOptions,deps)).temporaryReportDeleted,true);
   assert.deepEqual(calls.slice(-8),[
     'fields','create','getReportById.json','getAllShopListWithNoAuth.json','download.json',
@@ -116,6 +126,18 @@ test('ROI create submits an all-product report, read follows generation, and cle
   await assert.rejects(cleanupItemRoiReport(reportOptions,deps),{code:'REPORT_NOT_OWNED'});
   assert.equal(calls.at(-1),'getReportById.json');
   reportName = saved;
+
+  for (const shopIds of ['["11"]', '["10","11"]']) {
+    reportShopIds = shopIds;
+    await assert.rejects(readItemRoiReport(reportOptions,deps),{code:'REPORT_SHOP_MISMATCH'});
+    assert.deepEqual(calls.slice(-2),['getReportById.json','getAllShopListWithNoAuth.json']);
+  }
+  reportShopIds = '[9007199254740992]';
+  sources = [{id:'9007199254740992',shopName:'Example',haveAuth:true}];
+  await assert.rejects(readItemRoiReport(reportOptions,deps),{code:'REPORT_SHOP_MISMATCH'});
+  sources.push({id:'11',shopName:'Example',haveAuth:true});
+  await assert.rejects(readItemRoiReport(reportOptions,deps),{code:'REPORT_SHOP_AMBIGUOUS'});
+  await assert.rejects(createItemRoiReport(createOptions,deps),{code:'REPORT_SHOP_AMBIGUOUS'});
 });
 
 test('ROI workbook preserves all columns and validates the shop and requested days', async () => {
@@ -149,7 +171,12 @@ test('item overall catalog selects shared and terminal fields, and accepts only 
       if (route!=='getAllShopListWithNoAuth.json') assert.equal(url.searchParams.get('dataDimension'),'整体');
       if (route==='getValidDate.json') assert.equal(url.searchParams.get('dateType'),'week');
       const responses = {
-        'getAllShopListWithNoAuth.json':[{haveAuth:true,shopName:'Example'}],
+        'getAllShopListWithNoAuth.json':[
+          {haveAuth:true,shopName:'Example',id:'9007199254740993'},
+          {haveAuth:false,shopName:'Other',id:'12'},
+          {haveAuth:true,shopName:'Example',id:13},
+          {haveAuth:true,shopName:'Unusable ID',id:9007199254740992},
+        ],
         'getDateTypeList.json':['day','week','month','customDaySum'],
         'getDimFilterList.json':[{columnName:'is_online',columnEnums:{Y:'在线',N:'下架'}}],
         'getValidDate.json':{dateStart:'2026-09-01',dateEnd:'2026-11-29'},
@@ -171,6 +198,12 @@ test('item overall catalog selects shared and terminal fields, and accepts only 
   assert.deepEqual(result.dateTypes,['day','week','month','customDaySum']);
   assert.deepEqual(result.availableDevices,['overall','pc','wireless']);
   assert.deepEqual(result.fields.map(({name})=>name),['商品ID','PC端访客数']);
+  assert.deepEqual(result.sourceShops,['Example','Example','Unusable ID']);
+  assert.deepEqual(result.sourceShopIdentities,[
+    {shopName:'Example',sourceShopId:'9007199254740993'},
+    {shopName:'Example',sourceShopId:'13'},
+    {shopName:'Unusable ID',sourceShopId:null},
+  ]);
 });
 
 test('item overall decoder validates date ranges without changing platform period labels', async () => {
@@ -234,6 +267,7 @@ test('legacy item traffic reads expanded headers and confirms deletion in the or
   };
   const result = await readItemRoiReport(options,deps,true);
   assert.equal(result.dataset,'traffic-source');
+  assert.equal(result.sourceShopId,'11');
   assert.equal(result.dataStatus,'empty');
   await assert.rejects(cleanupItemRoiReport({...options,dataset:'traffic-audience'},deps,true),{code:'REPORT_MISMATCH'});
   assert.equal(deleted,false);
@@ -265,10 +299,29 @@ test('refund report catalogs default to both time bases and disjoint refund scen
     },
   };
   const options = {container:container.name,dataset:'refund-completed'};
-  await itemRoiCatalog(options,deps,true);
+  const result = await itemRoiCatalog(options,deps,true);
+  assert.deepEqual(result.sourceShopIdentities,[{shopName:'Example',sourceShopId:'11'}]);
   await itemRoiCatalog({...options,'filters-json':'{"date_type":["rfd"],"case_scene":["ALL"]}'},deps,true);
   assert.deepEqual(calls,[
     {date_type:['pay','rfd'],case_scene:['THTK','WFHJTK']},
     {date_type:['rfd'],case_scene:['ALL']},
   ]);
+});
+
+test('CLI schema declares source identity outputs consistently for all product report commands', async () => {
+  const {commandContracts} = await main(['schema','--json']);
+  for (const command of ['sycm item-overall','sycm item-roi','sycm item-report']) {
+    const catalog = commandContracts[command+' catalog'].output;
+    assert.ok(catalog.sourceShops);
+    assert.match(catalog.sourceShopIdentities,/shopName, sourceShopId/);
+
+    const created = commandContracts[command+' create'].output;
+    assert.ok(created.shopName);
+    assert.match(created.sourceShopId,/authorized Shengyicanmou source/);
+
+    const read = commandContracts[command+' read'].output;
+    assert.ok(read.shopName);
+    assert.ok(read.reportId);
+    assert.match(read.sourceShopId,/verified against the saved report definition/);
+  }
 });

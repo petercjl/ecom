@@ -52,6 +52,14 @@ Task entry checks stable `latest` at most daily, with a 1.5 second bound. Detect
 
 The browser owns sessions, containers and authorization. This package owns discovery, read-only transport and managed installation. The Skill documents invocation, diagnosis and recovery. URL routing commands include `routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled`. Changes require `--expected-revision` from the latest state. Target-only and rule-switch changes preserve all other fields; the native layer rechecks target validity and concurrent revisions. Additional browser capabilities extend this same command/Skill contract.
 
+### Shengyicanmou product report source identity
+
+`sycm item-overall`, `sycm item-roi`, and `sycm item-report --dataset` share the same source identity contract.
+
+- `catalog` keeps `sourceShops` as the authorized shop-name array. `sourceShopIdentities` lists the corresponding `{shopName, sourceShopId}` entries in the same order. For binding, require a single authorized source whose name matches the intended shop and whose ID is present. An unavailable or invalid ID is returned as `null`.
+- `create` returns `shopName` and the `sourceShopId` used in the report request. `read` returns `shopName` and `sourceShopId` after checking that the saved report definition contains exactly the selected container's single authorized source ID. Both the CLI result and the file written with `--out` include the read identity.
+- Keep `sourceShopId` as a decimal string for exact comparisons. `container.id` identifies the Ecom session container, and `reportId` identifies the platform report. A different system's shop field requires independent confirmation that it uses the same ID namespace.
+
 ### Source layout
 
 | Directory | Responsibility |

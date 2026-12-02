@@ -186,7 +186,9 @@ export async function itemRoiCatalog(options, deps = {}, overall = false) {
 async function listSources(read) {
   const shops = await read('getAllShopListWithNoAuth');
   if (!Array.isArray(shops)) throw fail('BUSINESS_RESPONSE_INVALID', 'Missing report source shops');
-  const sourceShops = shops.filter(shop => shop?.haveAuth === true && typeof shop.shopName === 'string');
+  const sourceShops = shops
+    .filter(shop => shop?.haveAuth === true && typeof shop.shopName === 'string')
+    .map(shop => ({shopName:shop.shopName, sourceShopId:normalizeSourceShopId(shop.id)}));
   if (!sourceShops.length) throw fail('PERMISSION_REQUIRED', 'No authorized report source shops in the selected container');
   return sourceShops;
 }
@@ -218,18 +220,24 @@ async function catalog(current, overall, dateType, options) {
     summary:{
       ok:true, schemaVersion:1, ...publicTarget, page:reportPage, ...(dataset ? {dataset} : {}),
       sourceShops:sourceShops.map(shop => shop.shopName),
+      sourceShopIdentities:sourceShops,
       dateType, supportedDateRange:{startDate,endDate}, ...filterSummary,
       ...(overall ? {dateTypes:overallTypes.filter(type=>dateTypes.includes(type))} : {}),
     },
   };
 }
 
+function normalizeSourceShopId(value) {
+  if (typeof value !== 'string' && !Number.isSafeInteger(value)) return null;
+  const id = String(value);
+  return idPattern.test(id) ? id : null;
+}
+
 function singleSource(shops) {
   if (shops.length !== 1) throw fail('REPORT_SHOP_AMBIGUOUS', 'The selected container has more than one authorized report shop');
   const shop = shops[0];
-  const id = String(shop.id ?? '');
-  if (!idPattern.test(id)) throw fail('BUSINESS_RESPONSE_INVALID', 'Missing authorized report shop ID');
-  return {id,name:shop.shopName};
+  if (shop.sourceShopId === null) throw fail('BUSINESS_RESPONSE_INVALID', 'Missing or invalid authorized report shop ID');
+  return shop;
 }
 
 function selectIndicators(fieldData, overall, device) {
@@ -270,7 +278,7 @@ export async function createItemRoiReport(options, deps = {}, overall = false) {
   let created;
   try {
     created = await current.post('create', {
-      shopIds:[shop.id], dims, indicators, itemIds, startDate, endDate, reportName,...grain,
+      shopIds:[shop.sourceShopId], dims, indicators, itemIds, startDate, endDate, reportName,...grain,
     });
   } catch (error) {
     error.recovery ??= {reportName,action:'Look up this exact generated name before retrying creation if the outcome is unknown.'};
@@ -282,16 +290,16 @@ export async function createItemRoiReport(options, deps = {}, overall = false) {
   }
   return {
     ok:true, schemaVersion:1, ...current.publicTarget, page:current.page, reportId, reportName,
-    shopName:shop.name, requestedPeriod:{startDate,endDate}, itemIds, ...(current.dataset ? {dataset:current.dataset,filters:dims} : {productStatuses:allStatuses}),
+    ...shop, requestedPeriod:{startDate,endDate}, itemIds, ...(current.dataset ? {dataset:current.dataset,filters:dims} : {productStatuses:allStatuses}),
     indicatorCount:indicators.length, ...(overall ? {dateType,device} : {}),
   };
 }
 
-function arrayField(value) {
-  if (Array.isArray(value)) return value.map(String);
+function arrayField(value, transform = String) {
+  if (Array.isArray(value)) return value.map(transform);
   try {
     const parsed = JSON.parse(value);
-    if (Array.isArray(parsed)) return parsed.map(String);
+    if (Array.isArray(parsed)) return parsed.map(transform);
   } catch {}
   throw fail('BUSINESS_RESPONSE_INVALID', 'Unexpected item report definition');
 }
@@ -320,7 +328,7 @@ async function reportDefinition(current, reportId, overall, ownershipOnly = fals
       !validDate(startDate) || !validDate(endDate) || startDate > endDate) {
     throw fail('REPORT_MISMATCH', 'The saved report does not match the requested item report dimension');
   }
-  return {reportName:meta.reportName,startDate,endDate,itemIds:arrayField(meta.itemIds),shopIds:arrayField(meta.shopIds),
+  return {reportName:meta.reportName,startDate,endDate,itemIds:arrayField(meta.itemIds),shopIds:arrayField(meta.shopIds,normalizeSourceShopId),
     ...(overall ? {dateType:meta.dateType,indicators:arrayField(meta.indicators)} : {}),
     ...(dataset ? {dims:definitionFilters(meta.dims,meta)} : {})};
 }
@@ -471,19 +479,20 @@ export async function readItemRoiReport(options, deps = {}, overall = false) {
   const reportId = options['report-id'];
   const definition = await reportDefinition(current, reportId, overall);
   const shop = singleSource(await listSources(current.read));
-  if (definition.shopIds.length !== 1 || definition.shopIds[0] !== shop.id) {
+  if (definition.shopIds.length !== 1 || definition.shopIds[0] !== shop.sourceShopId) {
     throw fail('REPORT_SHOP_MISMATCH', 'The report does not belong to the selected shop');
   }
   const {startDate,endDate,itemIds} = definition;
   const fieldScope = overall ? await overallReportFields(current,definition) : null;
   const data = await (deps.parseWorkbook ?? parseItemRoiWorkbook)(await downloadReport(current, reportId, deps), {
-    startDate,endDate,itemIds,shopName:shop.name,
+    startDate,endDate,itemIds,shopName:shop.shopName,
     ...(fieldScope ? {fieldNames:fieldScope.fieldNames,dateType:definition.dateType} : {}),
   });
   const {rows, ...summary} = data;
   const result = {
-    ok:true, schemaVersion:1, ...current.publicTarget, page:current.page, reportId, shopName:shop.name,
+    ok:true, schemaVersion:1, ...current.publicTarget, page:current.page, reportId,
     requestedPeriod:{startDate,endDate}, requestedItemIds:itemIds, ...summary,
+    ...shop,
     ...(current.dataset ? {dataset:current.dataset,filters:definition.dims} : {}),
     ...(fieldScope ? {device:fieldScope.device,dateType:definition.dateType} : {}),
   };

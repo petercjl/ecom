@@ -564,6 +564,7 @@
       "output": {
         "page": "Full business page path",
         "sourceShops": "Shop names authorized as report sources in this container",
+        "sourceShopIdentities": "Authorized Shengyicanmou report sources as {shopName, sourceShopId} entries, in sourceShops order. IDs are decimal strings or null when unavailable.",
         "dateType": "day",
         "supportedDateRange": "First and last selectable calendar days",
         "productStatuses": "Platform codes and labels for online and delisted products"
@@ -606,6 +607,8 @@
       "output": {
         "reportId": "Temporary report ID to pass to read and cleanup",
         "reportName": "Unique name for recovery",
+        "shopName": "Authorized Shengyicanmou source shop name",
+        "sourceShopId": "Decimal string from the authorized Shengyicanmou source used to create the report. Browser container identity is container.id.",
         "requestedPeriod": "Inclusive calendar dates",
         "itemIds": "Empty array for all products"
       }
@@ -638,6 +641,9 @@
       "sideEffects": "external-write",
       "authorization": "Triggers report-file generation. Writes a new local JSON file only when requested.",
       "output": {
+        "reportId": "Platform report identity",
+        "shopName": "Verified Shengyicanmou source shop name",
+        "sourceShopId": "Decimal string verified against the saved report definition and the selected container’s single authorized Shengyicanmou source. Browser container identity is container.id.",
         "columns": "Ordered workbook column names",
         "rows": "Row arrays in column order, omitted from stdout with --out",
         "returnedItemIds": "Unique product IDs returned for the requested dates",
@@ -750,6 +756,7 @@
       "output": {
         "page": "Full business page path",
         "sourceShops": "Shop names authorized as report sources in this container",
+        "sourceShopIdentities": "Authorized Shengyicanmou report sources as {shopName, sourceShopId} entries, in sourceShops order. IDs are decimal strings or null when unavailable.",
         "dateType": "Selected platform time grain",
         "supportedDateRange": "First and last selectable calendar days",
         "fields": "Live fields for the selected terminal and grain",
@@ -841,6 +848,8 @@
       "output": {
         "reportId": "Temporary report ID to pass to read and cleanup",
         "reportName": "Unique name for recovery",
+        "shopName": "Authorized Shengyicanmou source shop name",
+        "sourceShopId": "Decimal string from the authorized Shengyicanmou source used to create the report. Browser container identity is container.id.",
         "requestedPeriod": "Inclusive calendar dates",
         "itemIds": "Empty array for all products",
         "dateType": "Selected platform time grain",
@@ -896,6 +905,9 @@
       "sideEffects": "external-write",
       "authorization": "Triggers report-file generation. Writes a new local JSON file only when requested.",
       "output": {
+        "reportId": "Platform report identity",
+        "shopName": "Verified Shengyicanmou source shop name",
+        "sourceShopId": "Decimal string verified against the saved report definition and the selected container’s single authorized Shengyicanmou source. Browser container identity is container.id.",
         "columns": "Ordered workbook column names",
         "rows": "Row arrays in column order, omitted from stdout with --out",
         "returnedItemIds": "Unique product IDs returned for the requested dates",
@@ -1000,6 +1012,7 @@
       "output": {
         "page": "Full business page path",
         "sourceShops": "Shop names authorized as report sources in this container",
+        "sourceShopIdentities": "Authorized Shengyicanmou report sources as {shopName, sourceShopId} entries, in sourceShops order. IDs are decimal strings or null when unavailable.",
         "dateType": "Selected platform time grain",
         "supportedDateRange": "First and last selectable calendar days",
         "productStatuses": "Platform codes and labels for online and delisted products",
@@ -1067,6 +1080,8 @@
       "output": {
         "reportId": "Temporary report ID to pass to read and cleanup",
         "reportName": "Unique name for recovery",
+        "shopName": "Authorized Shengyicanmou source shop name",
+        "sourceShopId": "Decimal string from the authorized Shengyicanmou source used to create the report. Browser container identity is container.id.",
         "requestedPeriod": "Inclusive calendar dates",
         "itemIds": "Empty array for all products",
         "dateType": "Selected platform time grain",
@@ -1101,6 +1116,9 @@
       "sideEffects": "external-write",
       "authorization": "Triggers report-file generation. Writes a new local JSON file only when requested.",
       "output": {
+        "reportId": "Platform report identity",
+        "shopName": "Verified Shengyicanmou source shop name",
+        "sourceShopId": "Decimal string verified against the saved report definition and the selected container’s single authorized Shengyicanmou source. Browser container identity is container.id.",
         "columns": "Ordered workbook column names",
         "rows": "Row arrays in column order, omitted from stdout with --out",
         "returnedItemIds": "Unique product IDs returned for the requested dates",
