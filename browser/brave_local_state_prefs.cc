@@ -5,6 +5,8 @@
 
 #include "brave/browser/brave_local_state_prefs.h"
 
+#include "brave/browser/ecom/cdp_settings.h"
+
 #include <string>
 
 #include "base/values.h"
@@ -163,6 +165,9 @@ void RegisterLocalStatePrefsForMigration(PrefRegistrySimple* registry) {
 }
 
 void RegisterLocalStatePrefs(PrefRegistrySimple* registry) {
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  registry->RegisterIntegerPref(ecom::kCdpPortPref, ecom::kDefaultCdpPort);
+#endif
   brave_shields::RegisterPrefsForAdBlockService(registry);
   // `kStatsReportingEnabled` is the user/policy-facing opt-in for anonymous
   // usage pings. It is read by other systems (privacy settings UI, policy

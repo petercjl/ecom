@@ -11,9 +11,13 @@
 #include "base/path_service.h"
 #include "base/task/thread_pool.h"
 #include "base/values.h"
+#include "brave/browser/ecom/cdp_settings.h"
 #include "brave/browser/ecom/update_notification.h"
 #include "build/build_config.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/common/pref_names.h"
+#include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/web_ui.h"
 #include "content/public/browser/web_ui_message_handler.h"
 #if BUILDFLAG(IS_MAC)
@@ -64,6 +68,12 @@ class AboutHandler final : public content::WebUIMessageHandler {
  public:
   void RegisterMessages() override {
     web_ui()->RegisterMessageCallback(
+        "ecomCdpSettingsGet",
+        base::BindRepeating(&AboutHandler::HandleCdpGet, base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "ecomCdpSettingsSet",
+        base::BindRepeating(&AboutHandler::HandleCdpSet, base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
         "ecomAboutInfo", base::BindRepeating(&AboutHandler::HandleInfo,
                                              base::Unretained(this)));
     web_ui()->RegisterMessageCallback(
@@ -73,6 +83,42 @@ class AboutHandler final : public content::WebUIMessageHandler {
   void OnJavascriptDisallowed() override { weak_.InvalidateWeakPtrs(); }
 
  private:
+  void ReplyCdpSettings(const base::Value& callback, PrefService& local_state) {
+    AllowJavascript();
+    base::DictValue state;
+    state.Set("port", ConfiguredCdpPort(local_state));
+    state.Set("address",
+              content::DevToolsAgentHost::GetRemoteDebuggingServerAddress());
+    state.Set("allowed",
+              local_state.GetBoolean(prefs::kDevToolsRemoteDebuggingAllowed) &&
+                  !Profile::FromWebUI(web_ui())->IsOffTheRecord());
+    ResolveJavascriptCallback(callback, state);
+  }
+
+  void HandleCdpGet(const base::ListValue& args) {
+    if (args.size() == 1 && args[0].is_string())
+      ReplyCdpSettings(args[0], *g_browser_process->local_state());
+  }
+
+  void HandleCdpSet(const base::ListValue& args) {
+    if (args.size() != 2 || !args[0].is_string())
+      return;
+
+    auto& local_state = *g_browser_process->local_state();
+    const auto port = args[1].GetIfInt();
+    if (!port || !IsValidCdpPort(*port) ||
+        !local_state.GetBoolean(prefs::kDevToolsRemoteDebuggingAllowed) ||
+        Profile::FromWebUI(web_ui())->IsOffTheRecord()) {
+      AllowJavascript();
+      RejectJavascriptCallback(args[0], base::Value());
+      return;
+    }
+
+    local_state.SetInteger(kCdpPortPref, *port);
+    local_state.CommitPendingWrite();
+    ReplyCdpSettings(args[0], local_state);
+  }
+
   void Reply(base::Value callback, base::DictValue info) {
     metadata_ = info.Clone();
     const char* phase = "managed";

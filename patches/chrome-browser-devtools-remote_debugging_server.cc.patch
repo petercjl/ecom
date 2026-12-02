@@ -1,0 +1,79 @@
+diff --git a/chrome/browser/devtools/remote_debugging_server.cc b/chrome/browser/devtools/remote_debugging_server.cc
+index d348e8695ef2a024d9076eab6a820923121c0525..09f71edadc2e780ad32645aaa90d7fe6a1e85349 100644
+--- a/chrome/browser/devtools/remote_debugging_server.cc
++++ b/chrome/browser/devtools/remote_debugging_server.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/devtools/remote_debugging_server.h"
++#include "brave/browser/ecom/cdp_settings.h"
+ 
+ #include <memory>
+ #include <optional>
+@@ -69,8 +70,10 @@ std::optional<uint16_t> ParsePort(std::string_view port_str) {
+ class TCPServerSocketFactory
+     : public content::DevToolsSocketFactory {
+  public:
+-  explicit TCPServerSocketFactory(uint16_t port)
+-      : port_(port), last_tethering_port_(kMinTetheringPort) {}
++  explicit TCPServerSocketFactory(uint16_t port, bool ipv4_only = false)
++      : port_(port),
++        ipv4_only_(ipv4_only),
++        last_tethering_port_(kMinTetheringPort) {}
+ 
+   TCPServerSocketFactory(const TCPServerSocketFactory&) = delete;
+   TCPServerSocketFactory& operator=(const TCPServerSocketFactory&) = delete;
+@@ -81,6 +84,7 @@ class TCPServerSocketFactory
+     return CreateLocalHostServerSocket(port_);
+   }
+   uint16_t port_;
++  const bool ipv4_only_;
+ 
+  private:
+   std::unique_ptr<net::ServerSocket> CreateLocalHostServerSocket(int port) {
+@@ -89,6 +93,8 @@ class TCPServerSocketFactory
+     if (socket->ListenWithAddressAndPort(
+             "127.0.0.1", port, kBackLog) == net::OK)
+       return socket;
++    if (ipv4_only_)
++      return nullptr;
+     if (socket->ListenWithAddressAndPort("::1", port, kBackLog) == net::OK)
+       return socket;
+     return nullptr;
+@@ -362,12 +368,23 @@ RemoteDebuggingServer::GetInstance(PrefService* local_state) {
+ 
+   std::string port_str =
+       command_line.GetSwitchValueASCII(::switches::kRemoteDebuggingPort);
++  bool use_ecom_port = false;
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++  use_ecom_port =
++      !command_line.HasSwitch(::switches::kRemoteDebuggingPort) &&
++      !command_line.HasSwitch(switches::kRemoteDebuggingPipe) &&
++      !command_line.HasSwitch("headless") &&
++      !command_line.HasSwitch("enable-automation") &&
++      !command_line.HasSwitch("test-type") &&
++      local_state->FindPreference(ecom::kCdpPortPref);
++  if (use_ecom_port) {
++    port_str = base::NumberToString(ecom::ConfiguredCdpPort(*local_state));
++  }
++#endif
+   if (auto port = ParsePort(port_str)) {
+     base::FilePath output_dir;
+-    if (*port == 0) {
+-      // The client requested an ephemeral port. Must write the selected
+-      // port to a well-known location in the profile directory to
+-      // bootstrap the connection process.
++    if (*port == 0 || use_ecom_port) {
++      // Publish the live address for local clients using this profile.
+       bool result = base::PathService::Get(chrome::DIR_USER_DATA, &output_dir);
+       DCHECK(result);
+     }
+@@ -389,7 +406,7 @@ RemoteDebuggingServer::GetInstance(PrefService* local_state) {
+ 
+     debugging_server_started = true;
+     server->StartHttpServer(
+-        std::make_unique<TCPServerSocketFactory>(*port), output_dir,
++        std::make_unique<TCPServerSocketFactory>(*port, use_ecom_port), output_dir,
+         debug_frontend_dir,
+         content::DevToolsAgentHost::RemoteDebuggingServerMode::kDefault);
+   }

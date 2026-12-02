@@ -1,0 +1,64 @@
+# Copyright 2026 The Ecom Authors. MPL-2.0.
+
+substitutions:
+  - description: Read Ecom's persistent local CDP port at startup.
+    regex:
+      re_pattern: '(#include "chrome/browser/devtools/remote_debugging_server.h")'
+      replace: |-
+        \1
+        #include "brave/browser/ecom/cdp_settings.h"
+
+  - description: Start desktop Ecom on its configured loopback port.
+    regex:
+      re_pattern: '(command_line.GetSwitchValueASCII\(::switches::kRemoteDebuggingPort\);)'
+      replace: |-
+        \1
+          bool use_ecom_port = false;
+        #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+          use_ecom_port =
+              !command_line.HasSwitch(::switches::kRemoteDebuggingPort) &&
+              !command_line.HasSwitch(switches::kRemoteDebuggingPipe) &&
+              !command_line.HasSwitch("headless") &&
+              !command_line.HasSwitch("enable-automation") &&
+              !command_line.HasSwitch("test-type") &&
+              local_state->FindPreference(ecom::kCdpPortPref);
+          if (use_ecom_port) {
+            port_str = base::NumberToString(ecom::ConfiguredCdpPort(*local_state));
+          }
+        #endif
+
+  - description: Record the live endpoint for Ecom clients on fixed-port launches.
+    regex:
+      re_pattern: '    if \(\*port == 0\) \{[^\n]*\n(?:      //[^\n]*\n){3}'
+      replace: |2
+            if (*port == 0 || use_ecom_port) {
+              // Publish the live address for local clients using this profile.
+
+  - description: Keep Ecom's saved endpoint on IPv4 loopback.
+    regex:
+      re_pattern: 'explicit TCPServerSocketFactory\(uint16_t port\)\s*: port_\(port\), last_tethering_port_\(kMinTetheringPort\) \{\}'
+      replace: |-
+        explicit TCPServerSocketFactory(uint16_t port, bool ipv4_only = false)
+              : port_(port),
+                ipv4_only_(ipv4_only),
+                last_tethering_port_(kMinTetheringPort) {}
+
+  - description: Store the socket factory's family choice.
+    regex:
+      re_pattern: '(  uint16_t port_;)'
+      replace: |-
+        \1
+          const bool ipv4_only_;
+
+  - description: Treat an occupied IPv4 port as unavailable in Ecom mode.
+    regex:
+      re_pattern: '(    if \(socket->ListenWithAddressAndPort\("::1", port, kBackLog\) == net::OK\))'
+      replace: |2-
+            if (ipv4_only_)
+              return nullptr;
+        \1
+
+  - description: Apply the IPv4 restriction only to the saved Ecom port.
+    regex:
+      re_pattern: 'std::make_unique<TCPServerSocketFactory>\(\*port\), output_dir,'
+      replace: 'std::make_unique<TCPServerSocketFactory>(*port, use_ecom_port), output_dir,'

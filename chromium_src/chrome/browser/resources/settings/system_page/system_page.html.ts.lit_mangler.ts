@@ -65,5 +65,21 @@ mangle((root) => {
      <div class="hr"></div>
      <settings-toggle-button pref-key="brave.show_fullscreen_reminder"
          label="$i18n{braveShowFullscreenReminder}">
-     </settings-toggle-button>`)
+     </settings-toggle-button>
+     \${this.cdpSettings_ ? html\`
+       <form class="settings-box" @submit="\${this.onCdpPortSubmit_}">
+         <div class="flex">
+           <label for="ecomCdpPort">$i18n{ecomCdpPortLabel}</label>
+           <div class="secondary" id="ecomCdpPortHint">$i18n{ecomCdpPortHint}</div>
+           <div class="secondary" role="status">\${this.cdpStatus_}</div>
+         </div>
+         <input id="ecomCdpPort" type="number" min="1024" max="65535" step="1"
+                required aria-describedby="ecomCdpPortHint"
+                .value="\${String(this.cdpSettings_.port)}"
+                ?disabled="\${!this.cdpSettings_.allowed || this.cdpSaving_}">
+         <cr-button @click="\${this.onCdpPortSaveClick_}" ?disabled="\${!this.cdpSettings_.allowed || this.cdpSaving_}">
+           $i18n{ecomCdpPortSave}
+         </cr-button>
+       </form>
+     \` : ''}`)
 })

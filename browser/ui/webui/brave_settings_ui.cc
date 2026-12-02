@@ -6,6 +6,7 @@
 #include "brave/browser/ui/webui/brave_settings_ui.h"
 
 #include "brave/browser/ecom/about_handler.h"
+#include "chrome/browser/browser_process.h"
 
 #include <memory>
 #include <string>
@@ -201,6 +202,33 @@ BraveSettingsUI::~BraveSettingsUI() = default;
 void BraveSettingsUI::AddResources(content::WebUIDataSource* html_source,
                                    Profile* profile) {
   html_source->AddResourcePaths(kBraveSettingsResources);
+
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  html_source->AddBoolean("ecomCdpSettingsSupported", true);
+#else
+  html_source->AddBoolean("ecomCdpSettingsSupported", false);
+#endif
+  const bool chinese =
+      g_browser_process->GetApplicationLocale().starts_with("zh");
+  const struct {
+    const char* key;
+    const char* en;
+    const char* zh;
+  } cdp_strings[] = {
+      {"ecomCdpPortLabel", "Local CDP port", "本机 CDP 端口"},
+      {"ecomCdpPortHint",
+       "Local applications can use CDP to control browser tabs.",
+       "本机应用可以通过 CDP 操作浏览器标签页。"},
+      {"ecomCdpPortSave", "Save", "保存"},
+      {"ecomCdpPortRestart", "Restart Ecom to apply the saved port.",
+       "请重启 Ecom，使已保存的端口生效。"},
+      {"ecomCdpPortUnavailable", "CDP is currently unavailable on the saved port.",
+       "CDP 当前未在已保存的端口上监听。"},
+      {"ecomCdpPortSaveError", "Unable to save the CDP port.",
+       "无法保存 CDP 端口。"},
+  };
+  for (const auto& item : cdp_strings)
+    html_source->AddString(item.key, chinese ? item.zh : item.en);
 
   html_source->AddBoolean("isSyncDisabled", !syncer::IsSyncAllowedByFlag());
   html_source->AddString(

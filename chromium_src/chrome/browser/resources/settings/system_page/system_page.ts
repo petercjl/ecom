@@ -3,6 +3,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import { sendWithPromise } from '//resources/js/cr.js'
 import { isMac } from '//resources/js/platform.js'
 
 import { loadTimeData } from '../i18n_setup.js'
@@ -13,6 +14,20 @@ import {
   SettingsSystemPageElement as SettingsSystemPageElementChromium
 } from './system_page-chromium.js'
 
+function getCdpStatus(settings: CdpSettings, previousPort = settings.port) {
+  if (settings.address.endsWith(':' + settings.port)) {
+    return settings.address
+  }
+  return loadTimeData.getString(settings.address || previousPort !== settings.port
+    ? 'ecomCdpPortRestart' : 'ecomCdpPortUnavailable')
+}
+
+interface CdpSettings {
+  port: number
+  address: string
+  allowed: boolean
+}
+
 // Declaration-merge the Brave-only members onto the upstream class type so
 // the lit_mangler-injected template (typed with `this: SettingsSystemPageElement`
 // via the upstream system_page.html.ts import) type-checks.
@@ -22,6 +37,11 @@ declare module './system_page-chromium.js' {
     isMac_: boolean
     warnBeforeQuittingLabel_: string
     onShortcutsClick_(): void
+    cdpSettings_: CdpSettings | undefined
+    cdpSaving_: boolean
+    cdpStatus_: string
+    onCdpPortSaveClick_(event: Event): void
+    onCdpPortSubmit_(event: SubmitEvent): Promise<void>
   }
 }
 
@@ -32,6 +52,9 @@ class SettingsSystemPageElement extends SettingsSystemPageElementChromium {
       shortcutsSupported_: { type: Boolean },
       isMac_: { type: Boolean },
       warnBeforeQuittingLabel_: { type: String },
+      cdpSettings_: { state: true },
+      cdpSaving_: { state: true },
+      cdpStatus_: { state: true },
     }
   }
 
@@ -46,6 +69,47 @@ class SettingsSystemPageElement extends SettingsSystemPageElementChromium {
   // read) keeps it from ever calling into loadTimeData outside of mac.
   override accessor warnBeforeQuittingLabel_: string =
       isMac ? loadTimeData.getString('warnBeforeQuitting') : ''
+
+  override accessor cdpSettings_: CdpSettings | undefined = undefined
+  override accessor cdpSaving_: boolean = false
+  override accessor cdpStatus_: string = ''
+
+  override connectedCallback() {
+    super.connectedCallback()
+    if (loadTimeData.getBoolean('ecomCdpSettingsSupported')) {
+      void sendWithPromise<CdpSettings>('ecomCdpSettingsGet').then(settings => {
+        this.cdpSettings_ = settings
+        this.cdpStatus_ = getCdpStatus(settings)
+      }).catch(() => {
+        this.cdpStatus_ = loadTimeData.getString('ecomCdpPortSaveError')
+      })
+    }
+  }
+
+  override onCdpPortSaveClick_(event: Event) {
+    (event.currentTarget as HTMLElement).closest('form')?.requestSubmit()
+  }
+
+  override async onCdpPortSubmit_(event: SubmitEvent) {
+    event.preventDefault()
+    const input = (event.currentTarget as HTMLFormElement)
+        .querySelector<HTMLInputElement>('input')
+    if (!input?.checkValidity() || !this.cdpSettings_?.allowed ||
+        this.cdpSaving_) {
+      return
+    }
+    const previousPort = this.cdpSettings_.port
+    this.cdpSaving_ = true
+    try {
+      this.cdpSettings_ = await sendWithPromise<CdpSettings>(
+          'ecomCdpSettingsSet', input.valueAsNumber)
+      this.cdpStatus_ = getCdpStatus(this.cdpSettings_, previousPort)
+    } catch {
+      this.cdpStatus_ = loadTimeData.getString('ecomCdpPortSaveError')
+    } finally {
+      this.cdpSaving_ = false
+    }
+  }
 
   override onShortcutsClick_() {
     Router.getInstance().navigateTo(routes.SHORTCUTS)

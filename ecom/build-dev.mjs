@@ -62,11 +62,36 @@ async function quitDev(instance) {
   if (alive(instance.pid)) throw new Error('Ecom Dev 尚未正常退出；请关闭该 Dev 窗口后重试');
 }
 
-function verifyInteractiveDev(instance) {
-  if (/--(?:remote-debugging|headless|enable-automation|auto-open-devtools-for-tabs)/.test(instance.command)) throw new Error('Dev 启动参数包含调试或自动化入口');
-  const listeners = spawnSync('lsof', ['-nP', '-a', '-p', String(instance.pid), '-iTCP', '-sTCP:LISTEN'], { encoding: 'utf8' });
-  if (listeners.status !== 1 || listeners.stdout.trim()) throw new Error('Dev 仍有 TCP 监听或监听检查失败，未通过普通启动验证');
-  if (fs.existsSync(path.join(profile, 'DevToolsActivePort'))) throw new Error('Dev 重新生成了调试端点文件，未通过普通启动验证');
+async function verifyInteractiveDev(instance, endpointFile) {
+  if (/--(?:remote-debugging|headless|enable-automation|auto-open-devtools-for-tabs)/.test(instance.command)) {
+    throw new Error('Dev 普通启动参数包含调试或自动化开关');
+  }
+
+  // The browser process appears before Chromium asynchronously starts CDP.
+  for (let attempt = 0; attempt < 80 && !fs.existsSync(endpointFile); attempt++) {
+    if (!alive(instance.pid)) throw new Error('Dev 在调试端点就绪前退出');
+    await pause(250);
+  }
+
+  const listeners = spawnSync('lsof', ['-nP', '-a', '-p', String(instance.pid), '-iTCP', '-sTCP:LISTEN', '-Fn'], { encoding: 'utf8' });
+  if (!fs.existsSync(endpointFile)) {
+    if (listeners.status === 1 && !listeners.stdout.trim()) return null;
+    throw new Error('Dev 有 TCP 监听但未发布可验证的调试端点记录');
+  }
+  if (!fs.lstatSync(endpointFile).isFile()) throw new Error('Dev 调试端点记录不是普通文件');
+  const [port, browserPath] = fs.readFileSync(endpointFile, 'utf8').trim().split(/\r?\n/);
+  const addresses = listeners.stdout.split('\n').filter(line => line.startsWith('n')).map(line => line.slice(1));
+  const address = '127.0.0.1:' + port;
+  if (!/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535 ||
+      !/^\/devtools\/browser\/[\da-f-]+$/i.test(browserPath ?? '') ||
+      listeners.status !== 0 || addresses.length !== 1 || addresses[0] !== address) {
+    throw new Error('Dev 未在端点记录指定的本机地址监听');
+  }
+  const response = await fetch('http://' + address + '/json/version', { redirect: 'error', signal: AbortSignal.timeout(3000) });
+  if (!response.ok || (await response.json()).webSocketDebuggerUrl !== 'ws://' + address + browserPath) {
+    throw new Error('Dev 的实际 CDP 端点与当前 Profile 记录不符');
+  }
+  return Number(port);
 }
 
 function stageReleaseDev(runDir) {
@@ -240,10 +265,10 @@ async function main() {
           console.log(JSON.stringify({ ok: true, sourceRevision: base, pid: ready.pid, profile, log, launchMode: 'cdp', debugging: true, port: Number(port) }));
           return;
         }
-        verifyInteractiveDev(ready);
+        const configuredPort = await verifyInteractiveDev(ready, oldEndpoint);
         fs.rmSync(previousApp, { recursive: true, force: true });
         fs.rmSync(path.join(runDir, 'excluded-locales'), { recursive: true, force: true });
-        console.log(JSON.stringify({ ok: true, sourceRevision: base, pid: ready.pid, profile, log, launchMode: 'interactive', debugging: false })); return;
+        console.log(JSON.stringify({ ok: true, sourceRevision: base, pid: ready.pid, profile, log, launchMode: 'interactive', debugging: configuredPort !== null, port: configuredPort })); return;
       }
       if (child.exitCode !== null) throw new Error('Dev 启动未成功，请查看启动日志：' + log);
       await pause(250);
