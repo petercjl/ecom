@@ -80,7 +80,15 @@
         "rows",
         "rowCount",
         "returnedItemIds",
-        "temporaryReportDeleted"
+        "temporaryReportDeleted",
+        "version",
+        "path",
+        "platform",
+        "arch",
+        "packageName",
+        "changed",
+        "connectionVerified",
+        "recovery"
       ],
       "side_effects": {
         "external_mutation": true,
@@ -98,7 +106,10 @@
         "BROWSER_UPGRADE_REQUIRED",
         "REPORT_ROW_SCOPE_MISMATCH",
         "REPORT_MAY_BE_TRUNCATED",
-        "REPORT_NOT_OWNED"
+        "REPORT_NOT_OWNED",
+        "BROWSER_INSTALL_OUTCOME_UNKNOWN",
+        "BROWSER_PAYLOAD_INVALID",
+        "BROWSER_REGISTRY_UNAVAILABLE"
       ]
     }
   ],

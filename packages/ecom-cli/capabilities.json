@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "package": "@lumyne/ecom-cli",
-  "version": "0.6.11",
+  "version": "0.7.0",
   "skills": [
     "ecom-cli"
   ],
@@ -271,6 +271,27 @@
         }
       },
       "sideEffects": "none"
+    },
+    "browser install": {
+      "description": "First-install stable Ecom from public npm on Apple Silicon macOS or Windows x64, then check the local browser connection.",
+      "options": {
+        "--yes": {
+          "type": "boolean",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Requires user intent to install and launch the browser. Preserves existing installations and operating-system security prompts.",
+      "output": {
+        "status": "already-installed, installed-ready, or installed-launch-pending",
+        "path": "Application installation path",
+        "version": "Installed platform payload version for a new installation",
+        "connectionVerified": "True only after the installed executable answers the native mailbox read",
+        "recovery": "When launch is pending, opening and verification instructions"
+      }
     },
     "doctor": {
       "options": {

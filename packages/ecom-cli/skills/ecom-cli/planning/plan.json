@@ -1,55 +1,44 @@
 {
   "language": "zh-CN",
-  "title": "Ecom CLI 配套 Skill · 商品取数报表",
-  "summary": "覆盖商品下新增的 15 张报表，通过 Ecom 返回各表完整数据。",
-  "revision": 5,
+  "title": "Ecom CLI 配套 Skill · 首次安装 Ecom 浏览器",
+  "summary": "用户在 Agent 中交代安装，CLI 从 npm 获取适配平台的稳定版浏览器。",
+  "revision": 6,
   "status": "DELIVERED",
-  "input": "指定店铺、报表名称、日期范围；可指定商品 ID、日期粒度、终端和筛选。",
-  "output": "各报表的完整 JSON，以及覆盖范围、数据状态与清理回执。",
+  "input": "用户明确要求首次安装 Ecom 浏览器。",
+  "output": "应用安装路径、平台版本、浏览器连接状态及需要用户处理的系统提示。",
   "steps": [
     {
-      "name": "确认取哪张表",
-      "input": "上一步确认的条件或回执",
-      "work": "按页面名称定位表和店铺，读当前目录。",
-      "handoff": "将确认结果传给下一步",
-      "method": "核对日期粒度、允许日期和筛选，默认取全部商品；涉及归属口径时保留适用默认并说明。",
-      "evidence": "生意参谋实时目录和已验收的临时报表流程",
-      "decision": "核对日期粒度、允许日期和筛选，默认取全部商品；涉及归属口径时保留适用默认并说明。",
-      "exception": "多个合理解释时确认名称；区分新版与旧版。",
-      "acceptance": "平台目录确认支持。"
+      "name": "确认平台和现有安装",
+      "input": "用户的安装请求",
+      "work": "检查当前系统架构和标准应用路径。",
+      "handoff": "将适用的平台、安装路径和已有安装状态交给 CLI。",
+      "method": "通过当前 Agent 托管的 CLI 调用 browser install。",
+      "evidence": "CLI 的 browser install 能力及对应平台 npm 发布包。",
+      "decision": "Apple Silicon macOS 和 Windows x64 使用各自的稳定渠道。",
+      "exception": "存在安装时回报路径。路径被其他文件占用时停止安装。",
+      "acceptance": "准确选择目标平台，并在已有安装时保留程序和资料。"
     },
     {
-      "name": "创建临时报表",
-      "input": "上一步确认的条件或回执",
-      "work": "用 CLI 为每张表创建一次临时报表。",
-      "handoff": "将确认结果传给下一步",
-      "method": "选择当前口径全部字段，记录报表 ID、店铺和条件；遇到登录先用 Ecom 恢复原容器。",
-      "evidence": "生意参谋实时目录和已验收的临时报表流程",
-      "decision": "选择当前口径全部字段，记录报表 ID、店铺和条件；遇到登录先用 Ecom 恢复原容器。",
-      "exception": "创建结果未知时按原名称核对，避免重复创建。",
-      "acceptance": "平台返回报表 ID。"
+      "name": "下载、校验并安装",
+      "input": "目标平台及本机安装路径",
+      "work": "下载稳定版浏览器载荷并校验，再执行平台安装。",
+      "handoff": "返回实际安装的浏览器版本和路径。",
+      "method": "macOS 校验签名和应用身份，Windows 依据清单校验分片和完整原生安装器。",
+      "evidence": "平台 npm 载荷和原生发行清单。",
+      "decision": "逐项校验通过后才放置应用或启动安装器。",
+      "exception": "操作系统要求确认时由用户处理。安装结果不明时先核对状态。",
+      "acceptance": "已核实发布物身份和可执行安装结果。"
     },
     {
-      "name": "读取与交付",
-      "input": "上一步确认的条件或回执",
-      "work": "逐张获取完整报表，输出 JSON。",
-      "handoff": "将确认结果传给下一步",
-      "method": "核对店铺、时间、商品及完整字段，保留明细；区分有数据、空表和平台拒绝。",
-      "evidence": "生意参谋实时目录和已验收的临时报表流程",
-      "decision": "核对店铺、时间、商品及完整字段，保留明细；区分有数据、空表和平台拒绝。",
-      "exception": "达到平台上限时分段，保留各段范围。",
-      "acceptance": "回执包含字段、行数和数据状态。"
-    },
-    {
-      "name": "清理临时报表",
-      "input": "上一步确认的条件或回执",
-      "work": "使用本次回执清理创建的临时报表。",
-      "handoff": "将确认结果传给下一步",
-      "method": "按同一实例、容器、报表类别和 ID 核验归属。",
-      "evidence": "生意参谋实时目录和已验收的临时报表流程",
-      "decision": "按同一实例、容器、报表类别和 ID 核验归属。",
-      "exception": "读取失败时也清理；删除失败记录剩余 ID。",
-      "acceptance": "清理后确认平台已找不到报表。"
+      "name": "启动并核对连接",
+      "input": "实际安装路径和浏览器版本",
+      "work": "启动后通过本机接口确认 CLI 可连接。",
+      "handoff": "交付连接结果或需要用户处理的启动状态。",
+      "method": "区分已安装且已连接、已安装待打开和已有安装。",
+      "evidence": "首次安装结构化回执及本机浏览器接口。",
+      "decision": "收到对应可执行文件的本机响应后报告连接成功。",
+      "exception": "系统待确认时保留已安装的应用，待正常打开后复核。",
+      "acceptance": "明确报告部署、启动及本机连接各阶段真值。"
     }
   ],
   "knowledgeDesign": {
@@ -58,14 +47,12 @@
     "wikiAccess": "not-requested",
     "entry": "references/index.md",
     "strategyFiles": [
-      "references/topics/sycm-item-roi.md",
-      "references/topics/sycm-item-overall.md",
-      "references/topics/sycm-item-tables.md"
+      "references/topics/browser-install.md"
     ]
   },
   "openDecisions": [],
-  "scope": "扩展商品取数报表路由、操作手册和统一规划台账；兼容经营投产比与整体。",
-  "verification": "逐张验证真实目录、完整下载、范围校验和临时报表清理。",
+  "scope": "添加已获授权的 browser install 命令及本 Skill 的对应入口。浏览器资料和使用中的安装由现有浏览器管理。",
+  "verification": "用 CLI 真实入口核查参数和既有安装保护，核对两平台公共 npm 载荷，并在隔离环境检查实际安装或启动阶段。",
   "template": {
     "name": "skill-flow-explainer",
     "version": "0.1.2",
@@ -116,6 +103,15 @@
       "reason": "保留各表的完整字段和统计口径，让 Agent 可按页面名称直接找到对应能力。",
       "validation": "macOS Ecom Dev 通过七天全商品实测。15 张表均返回真实明细，临时报表均回读确认已删除。验证覆盖旧版流量三级来源和退款时间口径。",
       "skillVersion": "0.6.9"
+    },
+    {
+      "revision": 6,
+      "kind": "updated",
+      "date": "2026-12-02",
+      "change": "增加从公共 npm 首次安装 Ecom 浏览器的命令和 Agent 入口。",
+      "reason": "用户可在自己的 Agent 里完成浏览器首次安装，无需访问下载站。",
+      "validation": "Apple Silicon macOS 从公开 npm 下载、校验及隔离落盘，系统待放行时回报待打开。Windows x64 主机通过公开 npm 取回 5 个分片并重组原生安装器，既有安装保持原样。Windows 空机首次安装仍待实机核验。",
+      "skillVersion": "0.7.0"
     }
   ]
 }

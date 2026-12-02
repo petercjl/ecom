@@ -10,6 +10,14 @@ Send to your current Agent:
 
 The Agent needs local Node.js 22+ and terminal/file access. Installation includes the CLI and an isolated copy of the Skill in that Agent's own resolved Skill directory. See [INSTALL.md](INSTALL.md) for the bootstrap contract, including installation with npm scripts disabled.
 
+### 首次安装 Ecom 浏览器
+
+在已经安装 Ecom CLI 的 Agent 中发送：
+
+> 用 Ecom CLI 帮我安装 Ecom 浏览器。
+
+支持 Apple Silicon Mac 和 Windows x64。CLI 从公共 npm 获取对应平台的稳定版，校验后安装并尝试启动。系统出现安装或首次打开提示时，由用户在系统界面完成。Agent 会说明浏览器已可连接、已安装待打开，还是发现已有安装。
+
 ## Use
 
 > 用 Ecom CLI 列出我当前的浏览器容器。
