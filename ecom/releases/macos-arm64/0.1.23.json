@@ -29,12 +29,13 @@
   "codesignVerified": true,
   "nativeSmokeTest": true,
   "updateRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "devValidation": {
     "verified": true,
     "sourceRevision": "429101a44a9dceb98d2dbdbff2773ff958ef897e",
     "evidencePath": "docs/ecom/release-evidence/mac-dev-cdp-port-2026-12-02.md"
   },
   "integrity": "sha512-ncnnqDQ7bKvgqFxC5Aa59RXusxo1/RbwXETecewOmS76fmGCNVdMrV1zokTbwNLvFz2PdVMDEO96ZdCYEpXNMw==",
-  "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.23.md"
+  "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.23.md",
+  "tarballBytes": 132828375
 }
