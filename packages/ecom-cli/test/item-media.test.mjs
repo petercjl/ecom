@@ -1,27 +1,42 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {parse} from '../lib/cli.mjs';
-import {improvesCoverage, isProductUrl, normalizeItemMedia, readDescription, selectSearchProductLink, shouldSearch} from '../lib/data/taobao/item-media.mjs';
+import {improvesCoverage, isProductUrl, normalizeItemMedia, readDescription, selectSearchProductLink, selectStoreLink, shouldSearch} from '../lib/data/taobao/item-media.mjs';
 
 const itemId = '100000000001';
 const image = n => 'https://img.alicdn.com/' + n + '.jpg';
 
-test('title search accepts exact Taobao redirect cards and prefers a direct product link', () => {
+test('store product lookup accepts exact Taobao redirect cards and prefers a direct product link', () => {
   const redirect = 'https://mclick.simba.taobao.com/cc_im?id=' + itemId + '&spm=sample';
   const direct = 'https://item.taobao.com/item.htm?id=' + itemId;
   assert.equal(selectSearchProductLink([redirect.replace(itemId, '2'), redirect], itemId), redirect);
   assert.equal(selectSearchProductLink([redirect, direct], itemId), direct);
+  const cardUrl = direct + '&skuId=10&spm=sample';
+  assert.equal(selectSearchProductLink([direct, cardUrl], itemId), cardUrl);
   assert.equal(selectSearchProductLink([redirect.replace('mclick.simba.taobao.com', 'other.example'),
     redirect.replace('/cc_im', '/other'), redirect + '&id=2'], itemId), undefined);
   assert.equal(isProductUrl(redirect, itemId), false);
 });
 
+test('store lookup requires the exact merchant label and a supported storefront link', () => {
+  const href = 'https://store.taobao.com/category.htm?user_number_id=123';
+  const shopName = '示例店铺';
+  assert.equal(selectStoreLink([
+    {name:'示例店铺分店', href},
+    {name:shopName, href:'https://other.example/category.htm'},
+    {name:shopName, href:'https://item.taobao.com/item.htm?id=1'},
+    {name:'回头客2万 示例店铺', href},
+  ], shopName), href);
+  assert.equal(selectStoreLink([{name:'示例店铺分店', href}], shopName), undefined);
+});
+
 test('item media searches incomplete short-link results and only accepts exact product URLs', () => {
-  const first = {detail:{title:'Sample product'}, coverage:{mainImages:{status:'captured', count:3}}};
+  const first = {detail:{title:'Sample product', shop:{shopName:'Sample store'}}, coverage:{mainImages:{status:'captured', count:3}}};
   const full = {...first, coverage:{mainImages:{status:'captured', count:5}}};
   assert.equal(shouldSearch(first), true);
   assert.equal(shouldSearch(full), false);
   assert.equal(shouldSearch(first, 'explicit'), false);
+  assert.equal(shouldSearch({...first, detail:{title:'Sample product'}}), false);
   assert.equal(shouldSearch({...first, error:{code:'TAOBAO_ACCESS_RESTRICTED'}}), false);
   assert.equal(improvesCoverage(first, full), true);
   assert.equal(improvesCoverage(full, first), false);

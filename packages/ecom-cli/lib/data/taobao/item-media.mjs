@@ -40,8 +40,29 @@ function matchesItemUrl(value, itemId, hosts, pathname) {
 }
 
 export function selectSearchProductLink(links, itemId) {
-  return links.find(link => isProductUrl(link, itemId)) ??
+  const direct = links.filter(link => isProductUrl(link, itemId));
+  direct.sort((a, b) => new URL(b).searchParams.size - new URL(a).searchParams.size);
+  return direct[0] ??
     links.find(link => matchesItemUrl(link, itemId, searchRedirectHosts, '/cc_im'));
+}
+
+function storePageUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return false;
+    if (url.hostname === 'store.taobao.com') return url.pathname === '/category.htm';
+    return /^shop\d+\.taobao\.com$/.test(url.hostname) ||
+      (url.hostname.endsWith('.tmall.com') && /^\/(?:category|shop|search|index)\.htm$/.test(url.pathname));
+  } catch {
+    return false;
+  }
+}
+
+export function selectStoreLink(links, shopName) {
+  const normalizedName = name => name.trim().replace(/\s+/g, ' ');
+  return links.find(({name, href}) =>
+    normalizedName(name).replace(/^回头客\s*[\d.,]+[万亿]?\+?\s+/, '') === normalizedName(shopName) &&
+    storePageUrl(href))?.href;
 }
 
 function assetUrl(value, video = false) {
@@ -268,38 +289,51 @@ async function capture(endpoint, binding, report, url) {
   });
 }
 
-async function findProductLink(endpoint, binding, {itemId, detail}) {
+async function readNavigationPage(request, url, read, accept, errors) {
+  const nav = await request('Page.navigate', {url});
+  if (nav.errorText) throw fail(...errors.navigation);
+  const deadline = Date.now() + 15000;
+  do {
+    const response = await request('Runtime.evaluate', {expression:`(() => {
+      const text = document.body?.innerText ?? '';
+      if (/^(login|passport)([.-]|$)/.test(location.hostname)) return {login:true};
+      if (/安全验证|拖动滑块/.test(text)) return {blocked:true};
+      return {url:location.href, links:(${read.toString()})()};
+    })()`, returnByValue:true});
+    const state = response.result?.value;
+    if (state?.login) throw fail('TAOBAO_LOGIN_REQUIRED', 'Sign in manually in the selected container');
+    if (state?.blocked) throw fail('TAOBAO_ACCESS_RESTRICTED', 'Taobao requires verification in the selected container');
+    const match = state?.url && accept(state);
+    if (match) return match;
+    await pause(300);
+  } while (Date.now() < deadline);
+  throw fail(...errors.missing);
+}
+
+async function findStoreProductLink(endpoint, binding, {itemId, detail}) {
+  const shopName = detail.shop.shopName.trim();
   const url = new URL('https://s.taobao.com/search');
-  url.searchParams.set('page', '1');
-  url.searchParams.set('q', detail.title.trim());
-  url.searchParams.set('tab', 'all');
+  url.search = new URLSearchParams({page:'1', q:[shopName, detail.title?.trim()].filter(Boolean).join(' '), tab:'all'});
   return withTarget(endpoint.httpUrl.replace('http:', 'ws:') + '/devtools/page/' + binding.targetId, () => {}, async request => {
-    const nav = await request('Page.navigate', {url:url.href});
-    if (nav.errorText) throw fail('ITEM_SEARCH_NAVIGATION_FAILED', 'The Taobao search page could not be opened');
-    const deadline = Date.now() + 15000;
-    do {
-      const response = await request('Runtime.evaluate', {expression:`(() => {
-        const text = document.body?.innerText ?? '';
-        if (/^(login|passport)([.-]|$)/.test(location.hostname)) return {login:true};
-        if (/安全验证|拖动滑块/.test(text)) return {blocked:true};
-        if (location.origin !== 'https://s.taobao.com' || location.pathname !== '/search') return {};
-        return {links:Array.from(document.querySelectorAll('a[class*="doubleCardWrapper"][href]'), link => link.href)};
-      })()`, returnByValue:true});
-      const state = response.result?.value;
-      if (state?.login) throw fail('TAOBAO_LOGIN_REQUIRED', 'Sign in manually in the selected container');
-      if (state?.blocked) throw fail('TAOBAO_ACCESS_RESTRICTED', 'Taobao search requires verification in the selected container');
-      const match = selectSearchProductLink(state?.links ?? [], itemId);
-      if (match) return match;
-      await pause(300);
-    } while (Date.now() < deadline);
-    throw fail('ITEM_SEARCH_MATCH_NOT_FOUND', 'The Taobao search results did not contain the exact item ID');
+    const store = await readNavigationPage(request, url.href,
+      () => Array.from(document.querySelectorAll('a[href]'), a => ({name:a.innerText, href:a.href})),
+      state => state.url.startsWith('https://s.taobao.com/search?') && selectStoreLink(state.links, shopName), {
+        navigation:['ITEM_STORE_SEARCH_NAVIGATION_FAILED', 'The Taobao store lookup could not be opened'],
+        missing:['ITEM_STORE_NOT_FOUND', 'The store lookup did not return an exact store name'],
+      });
+    return readNavigationPage(request, store,
+      () => Array.from(document.querySelectorAll('a[href]'), a => a.href),
+      state => storePageUrl(state.url) && selectSearchProductLink(state.links, itemId), {
+        navigation:['ITEM_STORE_NAVIGATION_FAILED', 'The store product listing could not be opened'],
+        missing:['ITEM_STORE_PRODUCT_NOT_FOUND', 'The store product listing did not expose the exact item ID'],
+      });
   });
 }
 
 const known = status => status === 'captured' || status === 'absent';
 
 export function shouldSearch(report, explicitUrl) {
-  if (explicitUrl || !report.detail?.title?.trim()) return false;
+  if (explicitUrl || !report.detail?.shop?.shopName?.trim()) return false;
   if (report.error && !['TAOBAO_LIMITED_PRODUCT_PAGE', 'DESCRIPTION_API_FAILED',
       'DESCRIPTION_SCHEMA_CHANGED', 'DESCRIPTION_RESPONSE_INVALID'].includes(report.error.code)) return false;
   return report.error?.code === 'TAOBAO_LIMITED_PRODUCT_PAGE' || report.coverage.mainImages.count < 5 ||
@@ -357,10 +391,10 @@ async function collectAttempts(endpoint, binding, itemId, url, explicitUrl) {
   let source = explicitUrl ? 'explicit-url' : 'short-url';
   const attempts = [{source, coverage:selected.coverage, error:selected.error}];
   if (shouldSearch(selected, explicitUrl)) {
-    const fallback = {source:'title-search'};
+    const fallback = {source:'shop-search'};
     attempts.push(fallback);
     try {
-      const link = await findProductLink(endpoint, binding, selected);
+      const link = await findStoreProductLink(endpoint, binding, selected);
       const candidate = await captureAttempt(endpoint, binding, itemId, link);
       Object.assign(fallback, {coverage:candidate.coverage, error:candidate.error});
       if (!candidate.error && improvesCoverage(selected, candidate)) {

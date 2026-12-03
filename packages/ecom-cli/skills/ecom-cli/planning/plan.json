@@ -1,44 +1,44 @@
 {
   "language": "zh-CN",
-  "title": "Ecom CLI 配套 Skill · 首次安装 Ecom 浏览器",
-  "summary": "用户在 Agent 中交代安装，CLI 从 npm 获取适配平台的稳定版浏览器。",
-  "revision": 6,
+  "title": "Ecom CLI 配套 Skill · 淘宝商品素材",
+  "summary": "指定容器和商品 ID，读取主图、详情图、视频及 SKU 图片；素材不全时从原店商品列表定位同一商品。",
+  "revision": 7,
   "status": "DELIVERED",
-  "input": "用户明确要求首次安装 Ecom 浏览器。",
-  "output": "应用安装路径、平台版本、浏览器连接状态及需要用户处理的系统提示。",
+  "input": "指定淘宝容器及商品 ID，可附该商品的站内原始链接。",
+  "output": "私有素材 JSON、覆盖范围、尝试记录和临时标签清理结果。",
   "steps": [
     {
-      "name": "确认平台和现有安装",
-      "input": "用户的安装请求",
-      "work": "检查当前系统架构和标准应用路径。",
-      "handoff": "将适用的平台、安装路径和已有安装状态交给 CLI。",
-      "method": "通过当前 Agent 托管的 CLI 调用 browser install。",
-      "evidence": "CLI 的 browser install 能力及对应平台 npm 发布包。",
-      "decision": "Apple Silicon macOS 和 Windows x64 使用各自的稳定渠道。",
-      "exception": "存在安装时回报路径。路径被其他文件占用时停止安装。",
-      "acceptance": "准确选择目标平台，并在已有安装时保留程序和资料。"
+      "name": "读取商品素材",
+      "input": "容器、商品 ID 和可选原始链接",
+      "work": "在绑定的临时标签打开商品并读取素材。",
+      "handoff": "已核验商品的素材覆盖及店铺名。",
+      "method": "CLI 验证商品 ID，并监听该商品的详情响应。",
+      "evidence": "item media 素材及覆盖报告。",
+      "decision": "显式商品链接用于一次抓取；仅传 ID 时先读短链接。",
+      "exception": "登录或平台验证由用户在原容器完成。",
+      "acceptance": "目标容器和商品 ID 一致。"
     },
     {
-      "name": "下载、校验并安装",
-      "input": "目标平台及本机安装路径",
-      "work": "下载稳定版浏览器载荷并校验，再执行平台安装。",
-      "handoff": "返回实际安装的浏览器版本和路径。",
-      "method": "macOS 校验签名和应用身份，Windows 依据清单校验分片和完整原生安装器。",
-      "evidence": "平台 npm 载荷和原生发行清单。",
-      "decision": "逐项校验通过后才放置应用或启动安装器。",
-      "exception": "操作系统要求确认时由用户处理。安装结果不明时先核对状态。",
-      "acceptance": "已核实发布物身份和可执行安装结果。"
+      "name": "从原店补齐素材",
+      "input": "素材覆盖不完整且页面提供店铺名的商品",
+      "work": "定位同名店铺，在店铺商品列表找到同 ID 的链接。",
+      "handoff": "复核后的素材覆盖和店铺查找结果。",
+      "method": "使用列表提供的原始链接，在同一容器重新核对商品 ID。",
+      "evidence": "shop-search 尝试及商品 ID 校验。",
+      "decision": "覆盖增加且原有类别保留时采用第二次结果。",
+      "exception": "店铺未匹配或列表未出现同商品时，交付已有素材和对应原因。",
+      "acceptance": "商品 ID 一致且覆盖范围可核对。"
     },
     {
-      "name": "启动并核对连接",
-      "input": "实际安装路径和浏览器版本",
-      "work": "启动后通过本机接口确认 CLI 可连接。",
-      "handoff": "交付连接结果或需要用户处理的启动状态。",
-      "method": "区分已安装且已连接、已安装待打开和已有安装。",
-      "evidence": "首次安装结构化回执及本机浏览器接口。",
-      "decision": "收到对应可执行文件的本机响应后报告连接成功。",
-      "exception": "系统待确认时保留已安装的应用，待正常打开后复核。",
-      "acceptance": "明确报告部署、启动及本机连接各阶段真值。"
+      "name": "核对结果",
+      "input": "采集报告",
+      "work": "检查每类素材状态及临时标签清理结果。",
+      "handoff": "私有 JSON 素材清单和可解释的完成状态。",
+      "method": "依据 attempts、coverage 和 cleanup 回执确认。",
+      "evidence": "真实 CLI 输出和报告。",
+      "decision": "区分已取得、明确缺席和未取得。",
+      "exception": "清理未确认时报告其状态。",
+      "acceptance": "结果文件可读，素材数量和状态与回执一致。"
     }
   ],
   "knowledgeDesign": {
@@ -51,8 +51,8 @@
     ]
   },
   "openDecisions": [],
-  "scope": "添加已获授权的 browser install 命令及本 Skill 的对应入口。浏览器资料和使用中的安装由现有浏览器管理。",
-  "verification": "用 CLI 真实入口核查参数和既有安装保护，核对两平台公共 npm 载荷，并在隔离环境检查实际安装或启动阶段。",
+  "scope": "将 item media 的回退入口调整为原店商品列表。",
+  "verification": "在 macOS 正式版 Ecom 以商品 ID 实测店铺回退，核对素材覆盖和临时标签关闭；用 CLI 测试验证原始链接选择及同 ID 约束。",
   "template": {
     "name": "skill-flow-explainer",
     "version": "0.1.2",
@@ -111,6 +111,15 @@
       "change": "增加从公共 npm 首次安装 Ecom 浏览器的命令和 Agent 入口。",
       "reason": "用户可在自己的 Agent 里完成浏览器首次安装，无需访问下载站。",
       "validation": "Apple Silicon macOS 从公开 npm 下载、校验及隔离落盘，系统待放行时回报待打开。Windows x64 主机通过公开 npm 取回 5 个分片并重组原生安装器，既有安装保持原样。Windows 空机首次安装仍待实机核验。",
+      "skillVersion": "0.7.0"
+    },
+    {
+      "revision": 7,
+      "kind": "updated",
+      "date": "2026-12-03",
+      "change": "商品素材优先沿用原店商品列表提供的原始链接。",
+      "reason": "使用店铺名称和商品 ID 准确定位，覆盖全站标题搜索未命中的商品。",
+      "validation": "macOS 正式版完成实际商品验证，详情图、主图、视频及 SKU 图片均已获取，采集标签关闭。",
       "skillVersion": "0.7.0"
     }
   ]
