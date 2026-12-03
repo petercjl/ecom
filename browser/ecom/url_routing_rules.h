@@ -23,8 +23,10 @@ bool IsMerchantDenialTemplateUrl(const GURL& url);
 bool IsMerchantProductOwnershipPage(const GURL& url, const std::string& item_id);
 bool IsOtherShopProductVerdict(const GURL& url, const std::string& item_id,
                               const base::DictValue& page);
-GURL FindTaobaoSearchProductLink(const base::ListValue& links,
-                                const std::string& item_id);
+// The first trusted card is opened as-is; its landing URL supplies the main id.
+GURL FindFirstTaobaoSearchProductLink(const base::ListValue& links);
+GURL TaobaoProductUrlFromSearchLanding(const GURL& url);
+bool IsTaobaoProductPage(const GURL& url);
 bool IsMerchantOnlyUrlRoutingRule(const base::DictValue& rule);
 const base::DictValue* FindUrlRoutingRule(const base::DictValue& config,
                                         const GURL& url,

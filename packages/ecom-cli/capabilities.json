@@ -7,7 +7,7 @@
   ],
   "commandContracts": {
     "item media": {
-      "description": "Collect ordered product media. With an item ID alone, try the short URL first. If coverage is incomplete, locate the exact store observed on the product page and find the same item ID in its product listing. Open the original product link and verify the destination product.",
+      "description": "Collect ordered product media. With an item ID alone, try the short URL first. If coverage is incomplete, search Taobao with the product title, open the first product card, read the main item ID (mi_id) from the landing URL, and recapture from the spliced item link.",
       "options": {
         "--container": {
           "type": "string",

@@ -1,33 +1,40 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {parse} from '../lib/cli.mjs';
-import {improvesCoverage, isProductUrl, normalizeItemMedia, readDescription, selectSearchProductLink, selectStoreLink, shouldSearch, waitForStoreTransition} from '../lib/data/taobao/item-media.mjs';
+import {firstSearchProductLink, improvesCoverage, isProductUrl, normalizeItemMedia, productUrlFromSearchLanding, readDescription, shouldSearch, storeSearchUrl, waitForStoreTransition} from '../lib/data/taobao/item-media.mjs';
 
 const itemId = '100000000001';
 const image = n => 'https://img.alicdn.com/' + n + '.jpg';
 
-test('store product lookup accepts exact Taobao redirect cards and prefers a direct product link', () => {
-  const redirect = 'https://mclick.simba.taobao.com/cc_im?id=' + itemId + '&spm=sample';
+test('search fallback takes the first product card without matching the item ID', () => {
   const direct = 'https://item.taobao.com/item.htm?id=' + itemId;
-  assert.equal(selectSearchProductLink([redirect.replace(itemId, '2'), redirect], itemId), redirect);
-  assert.equal(selectSearchProductLink([redirect, direct], itemId), direct);
-  const cardUrl = direct + '&skuId=10&spm=sample';
-  assert.equal(selectSearchProductLink([direct, cardUrl], itemId), cardUrl);
-  assert.equal(selectSearchProductLink([redirect.replace('mclick.simba.taobao.com', 'other.example'),
-    redirect.replace('/cc_im', '/other'), redirect + '&id=2'], itemId), undefined);
+  const tmall = 'https://detail.tmall.com/item.htm?id=2&mi_id=3';
+  const redirect = 'https://mclick.simba.taobao.com/cc_im?id=3&spm=sample';
+  assert.equal(firstSearchProductLink(['https://s.taobao.com/search?q=x', direct, tmall]), direct);
+  assert.equal(firstSearchProductLink([redirect, direct]), redirect);
+  assert.equal(firstSearchProductLink(['https://s.taobao.com/search?q=x']), undefined);
+  assert.equal(firstSearchProductLink([{}, 'not a url', 'https://other.example/item.htm?id=1']), undefined);
   assert.equal(isProductUrl(redirect, itemId), false);
 });
 
-test('store lookup requires the exact merchant label and a supported storefront link', () => {
-  const href = 'https://store.taobao.com/category.htm?user_number_id=123';
-  const shopName = '示例店铺';
-  assert.equal(selectStoreLink([
-    {name:'示例店铺分店', href},
-    {name:shopName, href:'https://other.example/category.htm'},
-    {name:shopName, href:'https://item.taobao.com/item.htm?id=1'},
-    {name:'回头客2万 示例店铺', href},
-  ], shopName), href);
-  assert.equal(selectStoreLink([{name:'示例店铺分店', href}], shopName), undefined);
+test('search landing splices mi_id into a valid product link', () => {
+  assert.equal(productUrlFromSearchLanding('https://detail.tmall.com/item.htm?id=2&mi_id=' + itemId),
+    'https://detail.tmall.com/item.htm?id=' + itemId);
+  assert.equal(productUrlFromSearchLanding('https://item.taobao.com/item.htm?id=' + itemId + '&spm=sample'),
+    'https://item.taobao.com/item.htm?id=' + itemId);
+  assert.equal(productUrlFromSearchLanding('https://detail.tmall.com/item.htm?mi_id=abc&id=' + itemId),
+    'https://detail.tmall.com/item.htm?id=' + itemId);
+  assert.equal(productUrlFromSearchLanding('https://mclick.simba.taobao.com/cc_im?mi_id=' + itemId),
+    'https://item.taobao.com/item.htm?id=' + itemId);
+  assert.equal(productUrlFromSearchLanding('https://other.example/item.htm?id=' + itemId), null);
+  assert.equal(productUrlFromSearchLanding('https://detail.tmall.com/item.htm?mi_id=abc'), null);
+  assert.equal(productUrlFromSearchLanding('nope'), null);
+});
+
+test('store search encodes spaces, literal plus and ampersand separately', () => {
+  const url = storeSearchUrl('WILLIAM FOX&SONS', 'Jacket + hood');
+  assert.match(url, /[?&]q=WILLIAM%20FOX%26SONS%20Jacket%20%2B%20hood&/);
+  assert.equal(new URL(url).searchParams.get('q'), 'WILLIAM FOX&SONS Jacket + hood');
 });
 
 test('store transition waits and stops when the current page asks for verification', async () => {

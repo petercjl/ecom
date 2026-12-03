@@ -40,30 +40,34 @@ function matchesItemUrl(value, itemId, hosts, pathname) {
   }
 }
 
-export function selectSearchProductLink(links, itemId) {
-  const direct = links.filter(link => isProductUrl(link, itemId));
-  direct.sort((a, b) => new URL(b).searchParams.size - new URL(a).searchParams.size);
-  return direct[0] ??
-    links.find(link => matchesItemUrl(link, itemId, searchRedirectHosts, '/cc_im'));
-}
-
-function storePageUrl(value) {
+function isSearchProductLink(value) {
   try {
     const url = new URL(value);
     if (url.protocol !== 'https:' || url.username || url.password || url.port) return false;
-    if (url.hostname === 'store.taobao.com') return url.pathname === '/category.htm';
-    return /^shop\d+\.taobao\.com$/.test(url.hostname) ||
-      (url.hostname.endsWith('.tmall.com') && /^\/(?:category|shop|search|index)\.htm$/.test(url.pathname));
+    return productHosts.has(url.hostname) ? url.pathname === '/item.htm' :
+      searchRedirectHosts.has(url.hostname) && url.pathname === '/cc_im';
   } catch {
     return false;
   }
 }
 
-export function selectStoreLink(links, shopName) {
-  const normalizedName = name => name.trim().replace(/\s+/g, ' ');
-  return links.find(({name, href}) =>
-    normalizedName(name).replace(/^回头客\s*[\d.,]+[万亿]?\+?\s+/, '') === normalizedName(shopName) &&
-    storePageUrl(href))?.href;
+export function firstSearchProductLink(links) {
+  return links.find(link => typeof link === 'string' && link.length <= 8192 && isSearchProductLink(link));
+}
+
+// Taobao ad and Tmall combination links carry the main item ID as mi_id.
+export function productUrlFromSearchLanding(value) {
+  try {
+    if (!isSearchProductLink(value)) return null;
+    const url = new URL(value);
+    const miId = url.searchParams.get('mi_id') ?? '';
+    const id = /^\d{1,30}$/.test(miId) ? miId : url.searchParams.get('id') ?? '';
+    if (!/^\d{1,30}$/.test(id)) return null;
+    const host = productHosts.has(url.hostname) ? url.hostname : 'item.taobao.com';
+    return 'https://' + host + '/item.htm?id=' + id;
+  } catch {
+    return null;
+  }
 }
 
 function assetUrl(value, video = false) {
@@ -151,8 +155,9 @@ export function readDescription(text, itemId) {
 function pageState(itemId) {
   const text = document.body?.innerText ?? '';
   const hosts = ['item.taobao.com', 'detail.tmall.com'];
-  if (hosts.includes(location.hostname) &&
-      new URL(location.href).searchParams.get('id') !== itemId) return {mismatch:true};
+  const params = new URL(location.href).searchParams;
+  if (hosts.includes(location.hostname) && params.get('id') !== itemId &&
+      params.get('mi_id') !== itemId) return {mismatch:true};
   if (/安全验证|拖动滑块/.test(text)) return {blocked:true};
   if (/^(login|passport)([.-]|$)/.test(location.hostname)) return {login:true};
   if (!hosts.includes(location.hostname)) return null;
@@ -309,39 +314,45 @@ export async function waitForStoreTransition(request) {
   if (!state?.url) throw fail('ITEM_STORE_PAGE_UNAVAILABLE', 'The current page could not be checked before navigation');
 }
 
-async function readNavigationPage(request, url, read, accept, errors) {
-  await waitForStoreTransition(request);
-  const nav = await request('Page.navigate', {url});
-  if (nav.errorText) throw fail(...errors.navigation);
-  const deadline = Date.now() + 15000;
-  do {
-    const state = await readStorePageState(request, read);
-    const match = state?.url && accept(state);
-    if (match) return match;
-    await pause(300);
-  } while (Date.now() < deadline);
-  throw fail(...errors.missing);
+export function storeSearchUrl(shopName, title) {
+  const keyword = [shopName.trim(), title?.trim()].filter(Boolean).join(' ');
+  // Match native Ecom search: Taobao treats a literal plus as part of the keyword.
+  return 'https://s.taobao.com/search?page=1&q=' + encodeURIComponent(keyword) + '&tab=all';
 }
 
-async function findStoreProductLink(endpoint, binding, {itemId, detail}) {
-  const shopName = detail.shop.shopName.trim();
-  const url = new URL('https://s.taobao.com/search');
-  url.search = new URLSearchParams({page:'1', q:[shopName, detail.title?.trim()].filter(Boolean).join(' '), tab:'all'});
+const readSearchLinks = () => Array.from(document.querySelectorAll('a[href]'), link => link.href);
+
+async function findSearchProductLink(endpoint, binding, {detail}) {
+  const url = storeSearchUrl(detail.shop.shopName, detail.title);
   return withTarget(endpoint.httpUrl.replace('http:', 'ws:') + '/devtools/page/' + binding.targetId, () => {}, async request => {
-    const store = await readNavigationPage(request, url.href,
-      () => Array.from(document.querySelectorAll('a[href]'), a => ({name:a.innerText, href:a.href})),
-      state => state.url.startsWith('https://s.taobao.com/search?') && selectStoreLink(state.links, shopName), {
-        navigation:['ITEM_STORE_SEARCH_NAVIGATION_FAILED', 'The Taobao store lookup could not be opened'],
-        missing:['ITEM_STORE_NOT_FOUND', 'The store lookup did not return an exact store name'],
-      });
-    const product = await readNavigationPage(request, store,
-      () => Array.from(document.querySelectorAll('a[href]'), a => a.href),
-      state => storePageUrl(state.url) && selectSearchProductLink(state.links, itemId), {
-        navigation:['ITEM_STORE_NAVIGATION_FAILED', 'The store product listing could not be opened'],
-        missing:['ITEM_STORE_PRODUCT_NOT_FOUND', 'The store product listing did not expose the exact item ID'],
-      });
     await waitForStoreTransition(request);
-    return product;
+    const nav = await request('Page.navigate', {url});
+    if (nav.errorText) throw fail('ITEM_STORE_SEARCH_NAVIGATION_FAILED', 'The Taobao search could not be opened');
+    const searchDeadline = Date.now() + 15000;
+    let link;
+    do {
+      const state = await readStorePageState(request, readSearchLinks);
+      if (state?.url?.startsWith('https://s.taobao.com/search?')) link = firstSearchProductLink(state.links ?? []);
+      if (link) break;
+      await pause(300);
+    } while (Date.now() < searchDeadline);
+    if (!link) throw fail('ITEM_STORE_PRODUCT_NOT_FOUND', 'The search results did not expose a product link');
+    // The card link may expose a sub-item id; the landing URL carries the main id as mi_id.
+    const direct = productUrlFromSearchLanding(link);
+    const opened = await request('Page.navigate', {url: link});
+    if (opened.errorText) {
+      if (direct) return direct;
+      throw fail('ITEM_STORE_NAVIGATION_FAILED', 'The first search result could not be opened');
+    }
+    const landingDeadline = Date.now() + 15000;
+    do {
+      const state = await readStorePageState(request);
+      const product = state?.url && productUrlFromSearchLanding(state.url);
+      if (product) return product;
+      await pause(300);
+    } while (Date.now() < landingDeadline);
+    if (direct) return direct;
+    throw fail('ITEM_STORE_PRODUCT_NOT_FOUND', 'The first search result did not expose a product identifier');
   });
 }
 
@@ -406,12 +417,13 @@ async function collectAttempts(endpoint, binding, itemId, url, explicitUrl) {
   let source = explicitUrl ? 'explicit-url' : 'short-url';
   const attempts = [{source, coverage:selected.coverage, error:selected.error}];
   if (shouldSearch(selected, explicitUrl)) {
-    const fallback = {source:'shop-search'};
+    const fallback = {source:'search-first-result'};
     attempts.push(fallback);
     try {
-      const link = await findStoreProductLink(endpoint, binding, selected);
-      const candidate = await captureAttempt(endpoint, binding, itemId, link);
-      Object.assign(fallback, {coverage:candidate.coverage, error:candidate.error});
+      const link = await findSearchProductLink(endpoint, binding, selected);
+      const candidateId = new URL(link).searchParams.get('id');
+      const candidate = await captureAttempt(endpoint, binding, candidateId, link);
+      Object.assign(fallback, {itemId:candidateId, coverage:candidate.coverage, error:candidate.error});
       if (!candidate.error && improvesCoverage(selected, candidate)) {
         selected = candidate;
         source = fallback.source;

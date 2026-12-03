@@ -47,6 +47,37 @@ std::string ProductIdQuery(const GURL& url) {
   }
   return id;
 }
+
+std::string MiIdQuery(const GURL& url) {
+  std::string id;
+  for (net::QueryIterator it(url); !it.IsAtEnd(); it.Advance()) {
+    if (QueryKey(it) != "mi_id") {
+      continue;
+    }
+    if (!id.empty()) {
+      return {};
+    }
+    id = it.GetUnescapedValue();
+    if (id.empty() || id.size() > 32 ||
+        id.find_first_not_of("0123456789") != std::string::npos) {
+      return {};
+    }
+  }
+  return id;
+}
+
+// Taobao ad and Tmall combination links carry the main item ID as mi_id.
+std::string ProductIdentityQuery(const GURL& url) {
+  const std::string mi_id = MiIdQuery(url);
+  return mi_id.empty() ? ProductIdQuery(url) : mi_id;
+}
+
+bool IsTaobaoSearchRedirect(const GURL& url) {
+  return SafeUrl(url) && url.SchemeIs("https") && !url.has_port() &&
+      url.path() == "/cc_im" &&
+      (url.host() == "click.simba.taobao.com" ||
+       url.host() == "mclick.simba.taobao.com");
+}
 }  // namespace
 
 base::DictValue DefaultUrlRoutingConfig() {
@@ -141,7 +172,7 @@ GURL TransformUrlRoutingDestination(const base::DictValue& rule,
   if (!SafeUrl(url) || url.has_port()) {
     return {};
   }
-  const std::string id = ProductIdQuery(url);
+  const std::string id = ProductIdentityQuery(url);
   return id.empty() ? GURL() : GURL("https://" + host + "/item.htm?id=" + id);
 }
 
@@ -171,40 +202,46 @@ bool IsTaobaoSearchPageForQuery(const GURL& url, const GURL& expected_url) {
          net::GetValueForKeyInQuery(url, "q", &actual) && expected == actual;
 }
 
-GURL FindTaobaoSearchProductLink(const base::ListValue& links,
-                                const std::string& item_id) {
-  if (item_id.empty()) {
-    return {};
-  }
-  GURL redirect;
+GURL FindFirstTaobaoSearchProductLink(const base::ListValue& links) {
   for (const auto& link : links) {
     const auto* spec = link.GetIfString();
     if (!spec || spec->size() > 8192) {
       continue;
     }
     const GURL url(*spec);
-    if (GetTaobaoProductId(url) == item_id) {
+    if (IsTaobaoProductPage(url) || IsTaobaoSearchRedirect(url)) {
       return url;
     }
-    if (!redirect.is_valid() && GetTaobaoSearchLinkProductId(url) == item_id) {
-      redirect = url;
-    }
   }
-  return redirect;
+  return {};
+}
+
+GURL TaobaoProductUrlFromSearchLanding(const GURL& url) {
+  const bool product = IsTaobaoProductPage(url);
+  if (!product && !IsTaobaoSearchRedirect(url)) {
+    return {};
+  }
+  const std::string id = ProductIdentityQuery(url);
+  if (id.empty()) {
+    return {};
+  }
+  const std::string host = product ? std::string(url.host()) : "item.taobao.com";
+  return GURL("https://" + host + "/item.htm?id=" + id);
+}
+
+bool IsTaobaoProductPage(const GURL& url) {
+  return SafeUrl(url) && url.SchemeIs("https") && !url.has_port() &&
+      (url.host() == "item.taobao.com" ||
+       url.host() == "detail.tmall.com") &&
+      url.path() == "/item.htm";
 }
 
 std::string GetTaobaoSearchLinkProductId(const GURL& url) {
-  auto id = GetTaobaoProductId(url);
+  const std::string id = ProductIdentityQuery(url);
   if (!id.empty()) {
     return id;
   }
-  if (SafeUrl(url) && url.SchemeIs("https") && !url.has_port() &&
-      url.path() == "/cc_im" &&
-      (url.host() == "click.simba.taobao.com" ||
-       url.host() == "mclick.simba.taobao.com")) {
-    return ProductIdQuery(url);
-  }
-  return {};
+  return IsTaobaoSearchRedirect(url) ? ProductIdQuery(url) : std::string();
 }
 
 bool IsMerchantDenialTemplateUrl(const GURL& url) {

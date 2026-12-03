@@ -411,7 +411,7 @@ class ProductNavigation final : public base::SupportsUserData::Data,
   void Start() { Navigate(short_url_, GURL(), base::Seconds(14)); }
 
  private:
-  enum class Stage { kProduct, kSearch, kResult };
+  enum class Stage { kProduct, kSearch, kFirst, kResult };
 
   void DidStartNavigation(content::NavigationHandle* navigation) override {
     if (done_ || !navigation->IsInPrimaryMainFrame() ||
@@ -462,9 +462,23 @@ class ProductNavigation final : public base::SupportsUserData::Data,
       Finish("PRODUCT_LOGIN_REQUIRED");
       return;
     }
+    if (stage_ == Stage::kFirst) {
+      const GURL product = TaobaoProductUrlFromSearchLanding(url);
+      if (!product.is_valid()) {
+        SchedulePoll();
+      } else if (product == url) {
+        stage_ = Stage::kResult;
+        SchedulePoll();
+      } else {
+        stage_ = Stage::kResult;
+        Navigate(product, url, base::Seconds(22));
+      }
+      return;
+    }
     const bool expected = stage_ == Stage::kSearch
                               ? IsSearchPage(url)
-                              : GetTaobaoProductId(url) == item_id_;
+                              : search_jump_ ? IsTaobaoProductPage(url)
+                                             : GetTaobaoProductId(url) == item_id_;
     if (!expected || !frame->IsRenderFrameLive()) {
       SchedulePoll();
       return;
@@ -500,9 +514,11 @@ class ProductNavigation final : public base::SupportsUserData::Data,
     }
     if (stage_ == Stage::kSearch) {
       if (const auto* links = state->FindList("links")) {
-        GURL product = FindTaobaoSearchProductLink(*links, item_id_);
+        // Open the first card; its landing URL carries the main item id.
+        GURL product = FindFirstTaobaoSearchProductLink(*links);
         if (product.is_valid()) {
-          stage_ = Stage::kResult;
+          search_jump_ = true;
+          stage_ = Stage::kFirst;
           Navigate(product, url, base::Seconds(22));
           return;
         }
@@ -642,6 +658,7 @@ class ProductNavigation final : public base::SupportsUserData::Data,
   const std::string item_id_;
   const bool require_search_;
   Stage stage_ = Stage::kProduct;
+  bool search_jump_ = false;
   bool done_ = false;
   GURL pending_url_;
   GURL search_url_;

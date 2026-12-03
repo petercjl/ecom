@@ -116,6 +116,10 @@ TEST(UrlRoutingRules, ProductDestinationKeepsExactlyOneNumericId) {
   EXPECT_EQ(TransformUrlRoutingDestination(
                 rule, GURL("http://item.taobao.com/item.htm?%69d=%31&other=2")),
             GURL("https://item.taobao.com/item.htm?id=1"));
+  EXPECT_EQ(TransformUrlRoutingDestination(
+                rule, GURL("https://detail.tmall.com/item.htm?id=2"
+                           "&mi_id=615357766740&spm=x")),
+            GURL("https://detail.tmall.com/item.htm?id=615357766740"));
   for (const char* url : {
            "https://detail.tmall.com/item.htm?id=1&%69d=2",
            "https://detail.tmall.com/item.htm?id=1&id=1",
@@ -150,24 +154,45 @@ TEST(UrlRoutingRules, TaobaoSearchPreservesSpacesAndLiteralPlus) {
       search));
 }
 
-TEST(UrlRoutingRules, ExactProductMatchUsesOnlyTrustedSearchLinks) {
+TEST(UrlRoutingRules, FirstSearchProductLinkSkipsUntrustedCards) {
   base::ListValue links;
   links.Append("https://item.taobao.com.example.org/item.htm?id=913102520132");
-  links.Append("https://item.taobao.com/item.htm?id=913102520132&id=2");
-  links.Append("https://detail.tmall.com/item.htm?id=2");
-  links.Append("https://mclick.simba.taobao.com/cc_im?id=2");
-  EXPECT_FALSE(FindTaobaoSearchProductLink(links, "913102520132").is_valid());
+  links.Append("https://detail.tmall.com/item.htm?skuId=3");
+  EXPECT_FALSE(FindFirstTaobaoSearchProductLink(links).is_valid());
 
-  const GURL redirect(
-      "https://mclick.simba.taobao.com/cc_im?id=913102520132&spm=sample");
+  const GURL redirect("https://mclick.simba.taobao.com/cc_im?id=2&spm=sample");
   links.Append(redirect.spec());
-  EXPECT_EQ(FindTaobaoSearchProductLink(links, "913102520132"), redirect);
+  EXPECT_EQ(FindFirstTaobaoSearchProductLink(links), redirect);
 
-  const GURL direct(
-      "https://detail.tmall.com/item.htm?skuId=3&id=913102520132");
-  links.Append(direct.spec());
-  EXPECT_EQ(FindTaobaoSearchProductLink(links, "913102520132"), direct);
-  EXPECT_EQ(GetTaobaoProductId(direct), "913102520132");
+  const GURL direct("https://detail.tmall.com/item.htm?skuId=3&id=2");
+  base::ListValue ordered;
+  ordered.Append(direct.spec());
+  ordered.Append(redirect.spec());
+  EXPECT_EQ(FindFirstTaobaoSearchProductLink(ordered), direct);
   EXPECT_TRUE(GetTaobaoProductId(redirect).empty());
+}
+
+TEST(UrlRoutingRules, SearchLandingSplicesMainItemIdIntoProductLink) {
+  EXPECT_EQ(TaobaoProductUrlFromSearchLanding(GURL(
+                "https://detail.tmall.com/item.htm?id=2&mi_id=913102520132"
+                "&spm=sample")),
+            GURL("https://detail.tmall.com/item.htm?id=913102520132"));
+  EXPECT_EQ(TaobaoProductUrlFromSearchLanding(GURL(
+                "https://item.taobao.com/item.htm?id=913102520132&spm=x")),
+            GURL("https://item.taobao.com/item.htm?id=913102520132"));
+  EXPECT_EQ(TaobaoProductUrlFromSearchLanding(
+                GURL("https://mclick.simba.taobao.com/cc_im"
+                     "?mi_id=913102520132")),
+            GURL("https://item.taobao.com/item.htm?id=913102520132"));
+  EXPECT_FALSE(TaobaoProductUrlFromSearchLanding(
+                   GURL("https://other.example/item.htm?id=913102520132"))
+                   .is_valid());
+  EXPECT_FALSE(TaobaoProductUrlFromSearchLanding(
+                   GURL("https://detail.tmall.com/item.htm?mi_id=abc"))
+                   .is_valid());
+  EXPECT_TRUE(IsTaobaoProductPage(
+      GURL("https://item.taobao.com/item.htm?id=913102520132&mi_id=2")));
+  EXPECT_FALSE(IsTaobaoProductPage(
+      GURL("https://mclick.simba.taobao.com/cc_im?id=913102520132")));
 }
 }  // namespace ecom
