@@ -55,8 +55,8 @@ export function firstSearchProductLink(links) {
   return links.find(link => typeof link === 'string' && link.length <= 8192 && isSearchProductLink(link));
 }
 
-// Keep the fields a full detail link carries and drop tracking parameters.
-const landingParams = ['abbucket', 'id', 'mi_id', 'ns'];
+// Keep the product id and its detail token; drop every other parameter.
+const landingParams = ['id', 'mi_id'];
 
 export function productUrlFromSearchLanding(value) {
   try {

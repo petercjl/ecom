@@ -173,15 +173,14 @@ TEST(UrlRoutingRules, FirstSearchProductLinkSkipsUntrustedCards) {
   EXPECT_TRUE(GetTaobaoProductId(redirect).empty());
 }
 
-TEST(UrlRoutingRules, SearchLandingKeepsDetailFieldsWithoutTracking) {
+TEST(UrlRoutingRules, SearchLandingKeepsOnlyIdAndMiId) {
   EXPECT_EQ(TaobaoProductUrlFromSearchLanding(
                 GURL("https://item.taobao.com/item.htm?spm=a21n57.1"
                      "&abbucket=2&id=669027105081"
                      "&mi_id=00000kB1WGyEpvVke5SJUts0dExuRx_tWzxlngvQifBLzZE"
                      "&ns=1")),
-            GURL("https://item.taobao.com/item.htm?abbucket=2&id=669027105081"
-                 "&mi_id=00000kB1WGyEpvVke5SJUts0dExuRx_tWzxlngvQifBLzZE"
-                 "&ns=1"));
+            GURL("https://item.taobao.com/item.htm?id=669027105081"
+                 "&mi_id=00000kB1WGyEpvVke5SJUts0dExuRx_tWzxlngvQifBLzZE"));
   EXPECT_EQ(TaobaoProductUrlFromSearchLanding(
                 GURL("https://detail.tmall.com/item.htm?mi_id=abc&id=2")),
             GURL("https://detail.tmall.com/item.htm?id=2&mi_id=abc"));

@@ -7,7 +7,7 @@
   ],
   "commandContracts": {
     "item media": {
-      "description": "Collect ordered product media. With an item ID alone, try the short URL first. If coverage is incomplete, search Taobao with the product title, open the first product card, keep its abbucket, id, mi_id and ns fields from the landing URL, and recapture from that link.",
+      "description": "Collect ordered product media. With an item ID alone, try the short URL first. If coverage is incomplete, search Taobao with the product title, open the first product card, keep only its id and mi_id fields from the landing URL, and recapture from that link.",
       "options": {
         "--container": {
           "type": "string",

@@ -206,8 +206,8 @@ GURL TaobaoProductUrlFromSearchLanding(const GURL& url) {
   if (!product) {
     return net::AppendQueryParameter(result, "id", id);
   }
-  // Keep the fields a full detail link carries and drop tracking parameters.
-  for (const char* key : {"abbucket", "id", "mi_id", "ns"}) {
+  // Keep the product id and its detail token; drop every other parameter.
+  for (const char* key : {"id", "mi_id"}) {
     std::string value;
     if (net::GetValueForKeyInQuery(url, key, &value) && !value.empty()) {
       result = net::AppendQueryParameter(result, key, value);

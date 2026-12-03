@@ -17,12 +17,12 @@ test('search fallback takes the first product card without matching the item ID'
   assert.equal(isProductUrl(redirect, itemId), false);
 });
 
-test('search landing keeps abbucket, id, mi_id and ns without tracking', () => {
+test('search landing keeps only the product id and mi_id', () => {
   const landing = 'https://item.taobao.com/item.htm?spm=a21n57.1&abbucket=2&id=' + itemId +
     '&mi_id=00000kB1WGyEpvVke5SJUts0dExuRx_tWzxlngvQifBLzZE&ns=1';
   assert.equal(productUrlFromSearchLanding(landing),
-    'https://item.taobao.com/item.htm?abbucket=2&id=' + itemId +
-    '&mi_id=00000kB1WGyEpvVke5SJUts0dExuRx_tWzxlngvQifBLzZE&ns=1');
+    'https://item.taobao.com/item.htm?id=' + itemId +
+    '&mi_id=00000kB1WGyEpvVke5SJUts0dExuRx_tWzxlngvQifBLzZE');
   assert.equal(productUrlFromSearchLanding('https://detail.tmall.com/item.htm?mi_id=abc&id=2'),
     'https://detail.tmall.com/item.htm?id=2&mi_id=abc');
   assert.equal(productUrlFromSearchLanding('https://item.taobao.com/item.htm?id=' + itemId + '&spm=sample'),
