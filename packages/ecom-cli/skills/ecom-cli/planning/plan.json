@@ -1,8 +1,8 @@
 {
   "language": "zh-CN",
   "title": "Ecom CLI 配套 Skill · 淘宝商品素材",
-  "summary": "指定容器和商品 ID，读取主图、详情图、视频及 SKU 图片；素材不全时从原店商品列表定位同一商品。",
-  "revision": 7,
+  "summary": "指定容器和商品 ID 读取素材。素材不全时，按商品标题搜索，使用首条商品落地页的 mi_id 重新读取指定商品。",
+  "revision": 8,
   "status": "DELIVERED",
   "input": "指定淘宝容器及商品 ID，可附该商品的站内原始链接。",
   "output": "私有素材 JSON、覆盖范围、尝试记录和临时标签清理结果。",
@@ -11,7 +11,7 @@
       "name": "读取商品素材",
       "input": "容器、商品 ID 和可选原始链接",
       "work": "在绑定的临时标签打开商品并读取素材。",
-      "handoff": "已核验商品的素材覆盖及店铺名。",
+      "handoff": "已核验商品的素材覆盖和商品标题。",
       "method": "CLI 验证商品 ID，并监听该商品的详情响应。",
       "evidence": "item media 素材及覆盖报告。",
       "decision": "显式商品链接用于一次抓取；仅传 ID 时先读短链接。",
@@ -19,14 +19,14 @@
       "acceptance": "目标容器和商品 ID 一致。"
     },
     {
-      "name": "从原店补齐素材",
-      "input": "素材覆盖不完整且页面提供店铺名的商品",
-      "work": "定位同名店铺，在店铺商品列表找到同 ID 的链接。",
-      "handoff": "复核后的素材覆盖和店铺查找结果。",
-      "method": "使用列表提供的原始链接，在同一容器重新核对商品 ID。",
-      "evidence": "shop-search 尝试及商品 ID 校验。",
+      "name": "通过标题搜索补齐素材",
+      "input": "素材覆盖不完整且页面提供标题的商品",
+      "work": "用商品标题搜索，打开首条商品卡片，从落地商品页读取 mi_id。",
+      "handoff": "指定商品的复采结果和素材覆盖。",
+      "method": "将原商品 ID 与首条落地页的 mi_id 拼接，在同一容器重新采集。",
+      "evidence": "search-first-result 尝试、请求商品 ID 和覆盖回执。",
       "decision": "覆盖增加且原有类别保留时采用第二次结果。",
-      "exception": "店铺未匹配或列表未出现同商品时，交付已有素材和对应原因。",
+      "exception": "首条商品页缺少 mi_id 时，交付已获取的原商品素材和对应原因。",
       "acceptance": "商品 ID 一致且覆盖范围可核对。"
     },
     {
@@ -51,8 +51,8 @@
     ]
   },
   "openDecisions": [],
-  "scope": "将 item media 的回退入口调整为原店商品列表。",
-  "verification": "在 macOS 正式版 Ecom 以商品 ID 实测店铺回退，核对素材覆盖和临时标签关闭；用 CLI 测试验证原始链接选择及同 ID 约束。",
+  "scope": "按标题搜索获取 mi_id，复采用户指定的商品。",
+  "verification": "macOS Ecom Dev 实测目标商品，搜索复采保留请求 ID，取得 5 张主图、1 个主图视频、23 张详情图和 290 条 SKU 图片映射，采集标签已关闭。",
   "template": {
     "name": "skill-flow-explainer",
     "version": "0.1.2",
@@ -120,6 +120,15 @@
       "change": "商品素材优先沿用原店商品列表提供的原始链接。",
       "reason": "使用店铺名称和商品 ID 准确定位，覆盖全站标题搜索未命中的商品。",
       "validation": "macOS 正式版完成实际商品验证，详情图、主图、视频及 SKU 图片均已获取，采集标签关闭。",
+      "skillVersion": "0.7.0"
+    },
+    {
+      "revision": 8,
+      "kind": "updated",
+      "date": "2026-12-03",
+      "change": "用首条商品落地页的 mi_id 拼接指定商品链接。",
+      "reason": "通过搜索获取链接参数，并维持用户指定的商品 ID。",
+      "validation": "macOS Ecom Dev 实测目标商品，搜索复采保留请求 ID，取得 5 张主图、1 个主图视频、23 张详情图和 290 条 SKU 图片映射，采集标签已关闭。",
       "skillVersion": "0.7.0"
     }
   ]

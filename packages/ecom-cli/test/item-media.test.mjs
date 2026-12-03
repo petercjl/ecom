@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {parse} from '../lib/cli.mjs';
-import {firstSearchProductLink, improvesCoverage, isProductUrl, normalizeItemMedia, productUrlFromSearchLanding, readDescription, shouldSearch, storeSearchUrl, waitForStoreTransition} from '../lib/data/taobao/item-media.mjs';
+import {firstSearchProductLink, improvesCoverage, isProductUrl, normalizeItemMedia, productUrlFromSearchLanding, readDescription, shouldSearch, titleSearchUrl, waitForStoreTransition} from '../lib/data/taobao/item-media.mjs';
 
 const itemId = '100000000001';
 const image = n => 'https://img.alicdn.com/' + n + '.jpg';
@@ -17,28 +17,29 @@ test('search fallback takes the first product card without matching the item ID'
   assert.equal(isProductUrl(redirect, itemId), false);
 });
 
-test('search landing keeps only the product id and mi_id', () => {
-  const landing = 'https://item.taobao.com/item.htm?spm=a21n57.1&abbucket=2&id=' + itemId +
-    '&mi_id=00000kB1WGyEpvVke5SJUts0dExuRx_tWzxlngvQifBLzZE&ns=1';
-  assert.equal(productUrlFromSearchLanding(landing),
-    'https://item.taobao.com/item.htm?id=' + itemId +
-    '&mi_id=00000kB1WGyEpvVke5SJUts0dExuRx_tWzxlngvQifBLzZE');
-  assert.equal(productUrlFromSearchLanding('https://detail.tmall.com/item.htm?mi_id=abc&id=2'),
-    'https://detail.tmall.com/item.htm?id=2&mi_id=abc');
-  assert.equal(productUrlFromSearchLanding('https://item.taobao.com/item.htm?id=' + itemId + '&spm=sample'),
-    'https://item.taobao.com/item.htm?id=' + itemId);
-  assert.equal(productUrlFromSearchLanding('https://mclick.simba.taobao.com/cc_im?id=3'),
-    'https://item.taobao.com/item.htm?id=3');
-  assert.equal(productUrlFromSearchLanding('https://mclick.simba.taobao.com/cc_im?mi_id=3'), null);
-  assert.equal(productUrlFromSearchLanding('https://other.example/item.htm?id=' + itemId), null);
-  assert.equal(productUrlFromSearchLanding('https://detail.tmall.com/item.htm?mi_id=abc'), null);
-  assert.equal(productUrlFromSearchLanding('nope'), null);
+test('search landing contributes mi_id while the requested product keeps its ID and host', () => {
+  const target = 'https://item.taobao.com/item.htm?id=' + itemId;
+  const landing = 'https://detail.tmall.com/item.htm?spm=sample&id=2&mi_id=a%2Bb%26c&ns=1';
+  assert.equal(productUrlFromSearchLanding(landing, target), target + '&mi_id=a%2Bb%26c');
+  assert.equal(productUrlFromSearchLanding(landing, target + '&spm=old#details'), target + '&mi_id=a%2Bb%26c');
+  assert.equal(productUrlFromSearchLanding('https://detail.tmall.com/item.htm?mi_id=abc', target),
+    target + '&mi_id=abc');
+  for (const invalid of [
+    'https://item.taobao.com/item.htm?id=2',
+    'https://detail.tmall.com/item.htm?id=2&mi_id=',
+    'https://detail.tmall.com/item.htm?id=2&mi_id=abc&mi_id=def',
+    'https://mclick.simba.taobao.com/cc_im?id=2&mi_id=abc',
+    'https://other.example/item.htm?id=2&mi_id=abc',
+  ]) {
+    assert.equal(productUrlFromSearchLanding(invalid, target), null);
+  }
+  assert.equal(productUrlFromSearchLanding(landing, target + '&id=2'), null);
 });
 
-test('store search encodes spaces, literal plus and ampersand separately', () => {
-  const url = storeSearchUrl('WILLIAM FOX&SONS', 'Jacket + hood');
-  assert.match(url, /[?&]q=WILLIAM%20FOX%26SONS%20Jacket%20%2B%20hood&/);
-  assert.equal(new URL(url).searchParams.get('q'), 'WILLIAM FOX&SONS Jacket + hood');
+test('title search encodes spaces, literal plus and ampersand separately', () => {
+  const url = titleSearchUrl('  Jacket & vest + hood  ');
+  assert.match(url, /[?&]q=Jacket%20%26%20vest%20%2B%20hood$/);
+  assert.equal(new URL(url).searchParams.get('q'), 'Jacket & vest + hood');
 });
 
 test('store transition waits and stops when the current page asks for verification', async () => {
@@ -58,7 +59,8 @@ test('item media searches incomplete short-link results and only accepts exact p
   assert.equal(shouldSearch(first), true);
   assert.equal(shouldSearch(full), false);
   assert.equal(shouldSearch(first, 'explicit'), false);
-  assert.equal(shouldSearch({...first, detail:{title:'Sample product'}}), false);
+  assert.equal(shouldSearch({...first, detail:{title:'Sample product'}}), true);
+  assert.equal(shouldSearch({...first, detail:{shop:{shopName:'Sample store'}}}), false);
   assert.equal(shouldSearch({...first, error:{code:'TAOBAO_ACCESS_RESTRICTED'}}), false);
   assert.equal(improvesCoverage(first, full), true);
   assert.equal(improvesCoverage(full, first), false);

@@ -55,18 +55,19 @@ export function firstSearchProductLink(links) {
   return links.find(link => typeof link === 'string' && link.length <= 8192 && isSearchProductLink(link));
 }
 
-// Keep the product id and its detail token; drop every other parameter.
-const landingParams = ['id', 'mi_id'];
-
-export function productUrlFromSearchLanding(value) {
+export function productUrlFromSearchLanding(value, targetUrl) {
   try {
     if (!isSearchProductLink(value)) return null;
-    const url = new URL(value);
-    if (!/^\d{1,30}$/.test(url.searchParams.get('id') ?? '')) return null;
-    const query = landingParams.filter(name => url.searchParams.has(name))
-      .map(name => name + '=' + encodeURIComponent(url.searchParams.get(name)));
-    const host = productHosts.has(url.hostname) ? url.hostname : 'item.taobao.com';
-    return 'https://' + host + '/item.htm?' + query.join('&');
+    const landing = new URL(value);
+    if (!productHosts.has(landing.hostname)) return null;
+    const tokens = landing.searchParams.getAll('mi_id');
+    if (tokens.length !== 1 || !tokens[0].trim()) return null;
+    const target = new URL(targetUrl);
+    const itemId = target.searchParams.get('id');
+    if (!/^\d{1,30}$/.test(itemId ?? '') || !isProductUrl(target.href, itemId)) return null;
+    target.search = '?id=' + itemId + '&mi_id=' + encodeURIComponent(tokens[0]);
+    target.hash = '';
+    return target.href;
   } catch {
     return null;
   }
@@ -315,16 +316,16 @@ export async function waitForStoreTransition(request) {
   if (!state?.url) throw fail('ITEM_STORE_PAGE_UNAVAILABLE', 'The current page could not be checked before navigation');
 }
 
-export function storeSearchUrl(shopName, title) {
-  const keyword = [shopName.trim(), title?.trim()].filter(Boolean).join(' ');
+export function titleSearchUrl(title) {
   // Match native Ecom search: Taobao treats a literal plus as part of the keyword.
-  return 'https://s.taobao.com/search?page=1&q=' + encodeURIComponent(keyword) + '&tab=all';
+  return 'https://s.taobao.com/search?q=' + encodeURIComponent(title.trim());
 }
 
-const readSearchLinks = () => Array.from(document.querySelectorAll('a[href]'), link => link.href);
+const readSearchLinks = () => Array.from(document.querySelectorAll('a[class*="CardWrapper"][href]'))
+  .slice(0, 100).map(card => card.href);
 
-async function findSearchProductLink(endpoint, binding, {detail}) {
-  const url = storeSearchUrl(detail.shop.shopName, detail.title);
+async function findSearchProductLink(endpoint, binding, title, targetUrl) {
+  const url = titleSearchUrl(title);
   return withTarget(endpoint.httpUrl.replace('http:', 'ws:') + '/devtools/page/' + binding.targetId, () => {}, async request => {
     await waitForStoreTransition(request);
     const nav = await request('Page.navigate', {url});
@@ -338,29 +339,24 @@ async function findSearchProductLink(endpoint, binding, {detail}) {
       await pause(300);
     } while (Date.now() < searchDeadline);
     if (!link) throw fail('ITEM_STORE_PRODUCT_NOT_FOUND', 'The search results did not expose a product link');
-    // The card link may expose a sub-item id; the landing URL carries the main id as mi_id.
-    const direct = productUrlFromSearchLanding(link);
     const opened = await request('Page.navigate', {url: link});
-    if (opened.errorText) {
-      if (direct) return direct;
+    if (opened.errorText)
       throw fail('ITEM_STORE_NAVIGATION_FAILED', 'The first search result could not be opened');
-    }
     const landingDeadline = Date.now() + 15000;
     do {
       const state = await readStorePageState(request);
-      const product = state?.url && productUrlFromSearchLanding(state.url);
+      const product = state?.url && productUrlFromSearchLanding(state.url, targetUrl);
       if (product) return product;
       await pause(300);
     } while (Date.now() < landingDeadline);
-    if (direct) return direct;
-    throw fail('ITEM_STORE_PRODUCT_NOT_FOUND', 'The first search result did not expose a product identifier');
+    throw fail('ITEM_SEARCH_MI_ID_NOT_FOUND', 'The first search result did not expose mi_id on its product page');
   });
 }
 
 const known = status => status === 'captured' || status === 'absent';
 
 export function shouldSearch(report, explicitUrl) {
-  if (explicitUrl || !report.detail?.shop?.shopName?.trim()) return false;
+  if (explicitUrl || !report.detail?.title?.trim()) return false;
   if (report.error && !['TAOBAO_LIMITED_PRODUCT_PAGE', 'DESCRIPTION_API_FAILED',
       'DESCRIPTION_SCHEMA_CHANGED', 'DESCRIPTION_RESPONSE_INVALID'].includes(report.error.code)) return false;
   return report.error?.code === 'TAOBAO_LIMITED_PRODUCT_PAGE' || report.coverage.mainImages.count < 5 ||
@@ -421,10 +417,9 @@ async function collectAttempts(endpoint, binding, itemId, url, explicitUrl) {
     const fallback = {source:'search-first-result'};
     attempts.push(fallback);
     try {
-      const link = await findSearchProductLink(endpoint, binding, selected);
-      const candidateId = new URL(link).searchParams.get('id');
-      const candidate = await captureAttempt(endpoint, binding, candidateId, link);
-      Object.assign(fallback, {itemId:candidateId, coverage:candidate.coverage, error:candidate.error});
+      const link = await findSearchProductLink(endpoint, binding, selected.detail.title, url);
+      const candidate = await captureAttempt(endpoint, binding, itemId, link);
+      Object.assign(fallback, {itemId, coverage:candidate.coverage, error:candidate.error});
       if (!candidate.error && improvesCoverage(selected, candidate)) {
         selected = candidate;
         source = fallback.source;
