@@ -78,3 +78,12 @@ test('deletion requires a reviewed target and no open container tabs',()=>{
   assert.throws(()=>deletionRequest({containerId:'shop-a',confirmationId:'nonce',openTabs:1}),/CONTAINER_IN_USE/);
   assert.deepEqual(deletionRequest({containerId:'shop-a',confirmationId:'nonce',openTabs:0}),{method:'shops.delete',containerId:'shop-a',confirmationId:'nonce'});
 });
+test('deletion is blocked by enabled routing rules even with no open tabs', () => {
+  const plan = {containerId: 'general', confirmationId: 'nonce', openTabs: 0};
+  const rule = {id: 'buyer-rule', name: '商品详情', enabled: false};
+  assert.deepEqual(deletionRequest({...plan, routingRules: [rule]}), deletionRequest(plan));
+  assert.throws(
+    () => deletionRequest({...plan, routingRules: [rule, {id: 'other-rule', enabled: true}]}),
+    /CONTAINER_ROUTING_RULE_IN_USE/,
+  );
+});

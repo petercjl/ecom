@@ -167,10 +167,16 @@ export function appearanceRequest(id, name, icon, color) {
     color,
   }
 }
+export function hasEnabledDeletionRules(plan) {
+  return plan?.routingRules?.some((rule) => rule.enabled === true) ?? false
+}
+
 export function deletionRequest(plan) {
   if (!plan?.containerId || !plan.confirmationId)
     throw new Error('DELETE_CONFIRMATION_REQUIRED')
   if (plan.openTabs > 0) throw new Error('CONTAINER_IN_USE')
+  if (hasEnabledDeletionRules(plan))
+    throw new Error('CONTAINER_ROUTING_RULE_IN_USE')
   return {
     method: 'shops.delete',
     containerId: plan.containerId,

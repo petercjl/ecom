@@ -8,6 +8,7 @@ import {
   shopRequest,
   iconNames,
   appearanceRequest,
+  hasEnabledDeletionRules,
   deletionRequest,
   displayPlatform,
   homePresets,
@@ -297,6 +298,10 @@ Object.assign(zh, {
   deleteHint:
     '删除后，此容器及其登录会话将无法继续使用；网站数据由原生容器清理机制处理。其他容器保持不变。此操作不可撤销。',
   deleteConfirm: '确认删除容器',
+  deleteRoutingRules: '引用此容器的网址打开规则',
+  deleteRoutingOpen: '前往网址打开规则',
+  deleteRuleEnabled: '已开启',
+  deleteRuleDisabled: '已关闭',
   openTabs: '尚未关闭的标签页',
   validity: '登录有效期',
   platformExpiry: '平台未提供准确期限',
@@ -310,6 +315,7 @@ Object.assign(zh, {
   'verification-required': '登录状态待确认',
   'login-required': '生意参谋需登录',
   CONTAINER_IN_USE: '请先关闭该容器的所有标签页，再重新发起删除。',
+  CONTAINER_ROUTING_RULE_IN_USE: '请先关闭引用此容器的规则，或为这些规则更换目标容器，再重新发起删除。',
   DELETE_CONFIRMATION_REQUIRED: '删除预览已失效，请重新确认。',
   INVALID_CONTAINER_APPEARANCE: '请填写有效名称，选择图标及主题色。',
   LOGIN_REDIRECT: '该服务需要重新登录，请在原容器内完成。',
@@ -383,6 +389,10 @@ Object.assign(en, {
   deleteHint:
     'The container and its login session will no longer be usable. Native container cleanup handles its site data. Other containers are unaffected. This cannot be undone.',
   deleteConfirm: 'Confirm deletion',
+  deleteRoutingRules: 'URL opening rules that use this container',
+  deleteRoutingOpen: 'Go to URL opening rules',
+  deleteRuleEnabled: 'Enabled',
+  deleteRuleDisabled: 'Disabled',
   openTabs: 'Open tabs',
   validity: 'Session validity',
   platformExpiry: 'Platform expiry not provided',
@@ -396,6 +406,8 @@ Object.assign(en, {
   'verification-required': 'Sign-in status unknown',
   'login-required': 'SYCM sign-in required',
   CONTAINER_IN_USE: 'Close this container’s tabs, then start deletion again.',
+  CONTAINER_ROUTING_RULE_IN_USE:
+    'Disable the rules that use this container or choose another target for them, then start deletion again.',
   DELETE_CONFIRMATION_REQUIRED:
     'The deletion preview expired. Review it again.',
   INVALID_CONTAINER_APPEARANCE: 'Enter a valid name, icon and theme color.',
@@ -811,9 +823,36 @@ function setBusy(value) {
   $('message').classList.toggle('busy', value)
   $('message').textContent = value ? text('busy') : ''
   $('delete-confirm').disabled =
-    value || !deletionPlan || deletionPlan.openTabs > 0
+    value || !deletionPlan || deletionPlan.openTabs > 0 ||
+    hasEnabledDeletionRules(deletionPlan)
   syncPlatformFields()
   syncPlatformFields(true)
+}
+function renderDeletionPreview(plan) {
+  deletionPlan = plan
+  const details = $('delete-details')
+  details.replaceChildren()
+  for (const [key, value] of [
+    ['displayName', plan.name],
+    ['openTabs', String(plan.openTabs)],
+  ])
+    details.append(node('div', text(key), 'description-label'), node('div', value))
+
+  const rules = plan.routingRules ?? []
+  if (rules.length) {
+    const ruleList = node('div')
+    for (const rule of rules) {
+      const status = text(rule.enabled ? 'deleteRuleEnabled' : 'deleteRuleDisabled')
+      ruleList.append(node('div', `${rule.name} · ${status}`))
+    }
+    details.append(node('div', text('deleteRoutingRules'), 'description-label'), ruleList)
+  }
+  $('delete-routing-open').hidden = !rules.length
+  const blockers = []
+  if (plan.openTabs > 0) blockers.push(text('CONTAINER_IN_USE'))
+  if (hasEnabledDeletionRules(plan))
+    blockers.push(text('CONTAINER_ROUTING_RULE_IN_USE'))
+  $('delete-error').textContent = blockers.join(' ')
 }
 function button(label, action, row, className) {
   const result = node('button', text(label), className)
@@ -1009,15 +1048,7 @@ async function runAction(action, row) {
     setBusy(true)
     try {
       const result = await command(shopRequest('delete-preview', row))
-      deletionPlan = result.deletion
-      $('delete-details').replaceChildren()
-      for (const [key, value] of [
-        ['displayName', deletionPlan.name],
-        ['openTabs', String(deletionPlan.openTabs)],
-      ])
-        $('delete-details').append(node('div', text(key), 'description-label'), node('div', value))
-      $('delete-error').textContent =
-        deletionPlan.openTabs > 0 ? text('CONTAINER_IN_USE') : ''
+      renderDeletionPreview(result.deletion)
       setBusy(false)
       $('delete-dialog').showModal()
     } catch (error) {
@@ -1291,6 +1322,11 @@ $('edit-form').addEventListener('submit', async (event) => {
     showError(error, 'edit-error')
   }
 })
+$('delete-routing-open').addEventListener('click', () => {
+  if (busy) return
+  $('delete-dialog').close()
+  location.hash = '#routing'
+})
 $('delete-confirm').addEventListener('click', async () => {
   if (busy) return
   try {
@@ -1302,6 +1338,20 @@ $('delete-confirm').addEventListener('click', async () => {
     $('delete-dialog').close()
     render()
   } catch (error) {
+    if (error.message === 'CONTAINER_ROUTING_RULE_IN_USE') {
+      const id = deletionPlan.containerId
+      try {
+        const result = await command(shopRequest('delete-preview', { id }))
+        renderDeletionPreview(result.deletion)
+      } catch {
+        deletionPlan = undefined
+        $('delete-routing-open').hidden = false
+        showError(error, 'delete-error')
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
     setBusy(false)
     showError(error, 'delete-error')
   }
