@@ -55,16 +55,18 @@ export function firstSearchProductLink(links) {
   return links.find(link => typeof link === 'string' && link.length <= 8192 && isSearchProductLink(link));
 }
 
-// Taobao ad and Tmall combination links carry the main item ID as mi_id.
+// Keep the fields a full detail link carries and drop tracking parameters.
+const landingParams = ['abbucket', 'id', 'mi_id', 'ns'];
+
 export function productUrlFromSearchLanding(value) {
   try {
     if (!isSearchProductLink(value)) return null;
     const url = new URL(value);
-    const miId = url.searchParams.get('mi_id') ?? '';
-    const id = /^\d{1,30}$/.test(miId) ? miId : url.searchParams.get('id') ?? '';
-    if (!/^\d{1,30}$/.test(id)) return null;
+    if (!/^\d{1,30}$/.test(url.searchParams.get('id') ?? '')) return null;
+    const query = landingParams.filter(name => url.searchParams.has(name))
+      .map(name => name + '=' + encodeURIComponent(url.searchParams.get(name)));
     const host = productHosts.has(url.hostname) ? url.hostname : 'item.taobao.com';
-    return 'https://' + host + '/item.htm?id=' + id;
+    return 'https://' + host + '/item.htm?' + query.join('&');
   } catch {
     return null;
   }
@@ -155,9 +157,8 @@ export function readDescription(text, itemId) {
 function pageState(itemId) {
   const text = document.body?.innerText ?? '';
   const hosts = ['item.taobao.com', 'detail.tmall.com'];
-  const params = new URL(location.href).searchParams;
-  if (hosts.includes(location.hostname) && params.get('id') !== itemId &&
-      params.get('mi_id') !== itemId) return {mismatch:true};
+  if (hosts.includes(location.hostname) &&
+      new URL(location.href).searchParams.get('id') !== itemId) return {mismatch:true};
   if (/安全验证|拖动滑块/.test(text)) return {blocked:true};
   if (/^(login|passport)([.-]|$)/.test(location.hostname)) return {login:true};
   if (!hosts.includes(location.hostname)) return null;

@@ -116,10 +116,11 @@ TEST(UrlRoutingRules, ProductDestinationKeepsExactlyOneNumericId) {
   EXPECT_EQ(TransformUrlRoutingDestination(
                 rule, GURL("http://item.taobao.com/item.htm?%69d=%31&other=2")),
             GURL("https://item.taobao.com/item.htm?id=1"));
+  // mi_id is a detail-link token, not the product identity.
   EXPECT_EQ(TransformUrlRoutingDestination(
                 rule, GURL("https://detail.tmall.com/item.htm?id=2"
                            "&mi_id=615357766740&spm=x")),
-            GURL("https://detail.tmall.com/item.htm?id=615357766740"));
+            GURL("https://detail.tmall.com/item.htm?id=2"));
   for (const char* url : {
            "https://detail.tmall.com/item.htm?id=1&%69d=2",
            "https://detail.tmall.com/item.htm?id=1&id=1",
@@ -172,18 +173,24 @@ TEST(UrlRoutingRules, FirstSearchProductLinkSkipsUntrustedCards) {
   EXPECT_TRUE(GetTaobaoProductId(redirect).empty());
 }
 
-TEST(UrlRoutingRules, SearchLandingSplicesMainItemIdIntoProductLink) {
-  EXPECT_EQ(TaobaoProductUrlFromSearchLanding(GURL(
-                "https://detail.tmall.com/item.htm?id=2&mi_id=913102520132"
-                "&spm=sample")),
-            GURL("https://detail.tmall.com/item.htm?id=913102520132"));
-  EXPECT_EQ(TaobaoProductUrlFromSearchLanding(GURL(
-                "https://item.taobao.com/item.htm?id=913102520132&spm=x")),
+TEST(UrlRoutingRules, SearchLandingKeepsDetailFieldsWithoutTracking) {
+  EXPECT_EQ(TaobaoProductUrlFromSearchLanding(
+                GURL("https://item.taobao.com/item.htm?spm=a21n57.1"
+                     "&abbucket=2&id=669027105081"
+                     "&mi_id=00000kB1WGyEpvVke5SJUts0dExuRx_tWzxlngvQifBLzZE"
+                     "&ns=1")),
+            GURL("https://item.taobao.com/item.htm?abbucket=2&id=669027105081"
+                 "&mi_id=00000kB1WGyEpvVke5SJUts0dExuRx_tWzxlngvQifBLzZE"
+                 "&ns=1"));
+  EXPECT_EQ(TaobaoProductUrlFromSearchLanding(
+                GURL("https://detail.tmall.com/item.htm?mi_id=abc&id=2")),
+            GURL("https://detail.tmall.com/item.htm?id=2&mi_id=abc"));
+  EXPECT_EQ(TaobaoProductUrlFromSearchLanding(
+                GURL("https://item.taobao.com/item.htm?id=913102520132&spm=x")),
             GURL("https://item.taobao.com/item.htm?id=913102520132"));
   EXPECT_EQ(TaobaoProductUrlFromSearchLanding(
-                GURL("https://mclick.simba.taobao.com/cc_im"
-                     "?mi_id=913102520132")),
-            GURL("https://item.taobao.com/item.htm?id=913102520132"));
+                GURL("https://mclick.simba.taobao.com/cc_im?id=3")),
+            GURL("https://item.taobao.com/item.htm?id=3"));
   EXPECT_FALSE(TaobaoProductUrlFromSearchLanding(
                    GURL("https://other.example/item.htm?id=913102520132"))
                    .is_valid());

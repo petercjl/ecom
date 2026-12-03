@@ -17,15 +17,19 @@ test('search fallback takes the first product card without matching the item ID'
   assert.equal(isProductUrl(redirect, itemId), false);
 });
 
-test('search landing splices mi_id into a valid product link', () => {
-  assert.equal(productUrlFromSearchLanding('https://detail.tmall.com/item.htm?id=2&mi_id=' + itemId),
-    'https://detail.tmall.com/item.htm?id=' + itemId);
+test('search landing keeps abbucket, id, mi_id and ns without tracking', () => {
+  const landing = 'https://item.taobao.com/item.htm?spm=a21n57.1&abbucket=2&id=' + itemId +
+    '&mi_id=00000kB1WGyEpvVke5SJUts0dExuRx_tWzxlngvQifBLzZE&ns=1';
+  assert.equal(productUrlFromSearchLanding(landing),
+    'https://item.taobao.com/item.htm?abbucket=2&id=' + itemId +
+    '&mi_id=00000kB1WGyEpvVke5SJUts0dExuRx_tWzxlngvQifBLzZE&ns=1');
+  assert.equal(productUrlFromSearchLanding('https://detail.tmall.com/item.htm?mi_id=abc&id=2'),
+    'https://detail.tmall.com/item.htm?id=2&mi_id=abc');
   assert.equal(productUrlFromSearchLanding('https://item.taobao.com/item.htm?id=' + itemId + '&spm=sample'),
     'https://item.taobao.com/item.htm?id=' + itemId);
-  assert.equal(productUrlFromSearchLanding('https://detail.tmall.com/item.htm?mi_id=abc&id=' + itemId),
-    'https://detail.tmall.com/item.htm?id=' + itemId);
-  assert.equal(productUrlFromSearchLanding('https://mclick.simba.taobao.com/cc_im?mi_id=' + itemId),
-    'https://item.taobao.com/item.htm?id=' + itemId);
+  assert.equal(productUrlFromSearchLanding('https://mclick.simba.taobao.com/cc_im?id=3'),
+    'https://item.taobao.com/item.htm?id=3');
+  assert.equal(productUrlFromSearchLanding('https://mclick.simba.taobao.com/cc_im?mi_id=3'), null);
   assert.equal(productUrlFromSearchLanding('https://other.example/item.htm?id=' + itemId), null);
   assert.equal(productUrlFromSearchLanding('https://detail.tmall.com/item.htm?mi_id=abc'), null);
   assert.equal(productUrlFromSearchLanding('nope'), null);

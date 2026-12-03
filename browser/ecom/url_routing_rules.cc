@@ -48,30 +48,6 @@ std::string ProductIdQuery(const GURL& url) {
   return id;
 }
 
-std::string MiIdQuery(const GURL& url) {
-  std::string id;
-  for (net::QueryIterator it(url); !it.IsAtEnd(); it.Advance()) {
-    if (QueryKey(it) != "mi_id") {
-      continue;
-    }
-    if (!id.empty()) {
-      return {};
-    }
-    id = it.GetUnescapedValue();
-    if (id.empty() || id.size() > 32 ||
-        id.find_first_not_of("0123456789") != std::string::npos) {
-      return {};
-    }
-  }
-  return id;
-}
-
-// Taobao ad and Tmall combination links carry the main item ID as mi_id.
-std::string ProductIdentityQuery(const GURL& url) {
-  const std::string mi_id = MiIdQuery(url);
-  return mi_id.empty() ? ProductIdQuery(url) : mi_id;
-}
-
 bool IsTaobaoSearchRedirect(const GURL& url) {
   return SafeUrl(url) && url.SchemeIs("https") && !url.has_port() &&
       url.path() == "/cc_im" &&
@@ -172,7 +148,7 @@ GURL TransformUrlRoutingDestination(const base::DictValue& rule,
   if (!SafeUrl(url) || url.has_port()) {
     return {};
   }
-  const std::string id = ProductIdentityQuery(url);
+  const std::string id = ProductIdQuery(url);
   return id.empty() ? GURL() : GURL("https://" + host + "/item.htm?id=" + id);
 }
 
@@ -221,12 +197,23 @@ GURL TaobaoProductUrlFromSearchLanding(const GURL& url) {
   if (!product && !IsTaobaoSearchRedirect(url)) {
     return {};
   }
-  const std::string id = ProductIdentityQuery(url);
+  const std::string id = ProductIdQuery(url);
   if (id.empty()) {
     return {};
   }
   const std::string host = product ? std::string(url.host()) : "item.taobao.com";
-  return GURL("https://" + host + "/item.htm?id=" + id);
+  GURL result("https://" + host + "/item.htm");
+  if (!product) {
+    return net::AppendQueryParameter(result, "id", id);
+  }
+  // Keep the fields a full detail link carries and drop tracking parameters.
+  for (const char* key : {"abbucket", "id", "mi_id", "ns"}) {
+    std::string value;
+    if (net::GetValueForKeyInQuery(url, key, &value) && !value.empty()) {
+      result = net::AppendQueryParameter(result, key, value);
+    }
+  }
+  return result;
 }
 
 bool IsTaobaoProductPage(const GURL& url) {
@@ -237,11 +224,8 @@ bool IsTaobaoProductPage(const GURL& url) {
 }
 
 std::string GetTaobaoSearchLinkProductId(const GURL& url) {
-  const std::string id = ProductIdentityQuery(url);
-  if (!id.empty()) {
-    return id;
-  }
-  return IsTaobaoSearchRedirect(url) ? ProductIdQuery(url) : std::string();
+  const std::string id = GetTaobaoProductId(url);
+  return id.empty() && IsTaobaoSearchRedirect(url) ? ProductIdQuery(url) : id;
 }
 
 bool IsMerchantDenialTemplateUrl(const GURL& url) {
