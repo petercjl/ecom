@@ -8,6 +8,7 @@ const detailPath = '/h5/mtop.taobao.detail.getdesc/7.0/';
 const blocked = /FAIL_SYS_USER_VALIDATE|RGV587|SESSION_EXPIRED|ILLEGAL_ACCESS|TOKEN_EXPIRED|TOKEN_EMPTY/;
 const productHosts = new Set(['item.taobao.com', 'detail.tmall.com']);
 const searchRedirectHosts = new Set(['click.simba.taobao.com', 'mclick.simba.taobao.com']);
+const storeTransitionDelayMs = 300;
 const domain = (host, suffix) => host === suffix || host.endsWith('.' + suffix);
 
 export function validateItemMediaOptions(options) {
@@ -289,20 +290,32 @@ async function capture(endpoint, binding, report, url) {
   });
 }
 
+async function readStorePageState(request, read = () => []) {
+  const response = await request('Runtime.evaluate', {expression:`(() => {
+    const text = document.body?.innerText ?? '';
+    if (/^(login|passport)([.-]|$)/.test(location.hostname)) return {login:true};
+    if (/安全验证|拖动滑块/.test(text) || document.querySelector('#baxia-punish #nocaptcha')) return {blocked:true};
+    return {url:location.href, links:(${read.toString()})()};
+  })()`, returnByValue:true});
+  const state = response.result?.value;
+  if (state?.login) throw fail('TAOBAO_LOGIN_REQUIRED', 'Sign in manually in the selected container');
+  if (state?.blocked) throw fail('TAOBAO_ACCESS_RESTRICTED', 'Taobao requires verification in the selected container');
+  return state;
+}
+
+export async function waitForStoreTransition(request) {
+  await pause(storeTransitionDelayMs);
+  const state = await readStorePageState(request);
+  if (!state?.url) throw fail('ITEM_STORE_PAGE_UNAVAILABLE', 'The current page could not be checked before navigation');
+}
+
 async function readNavigationPage(request, url, read, accept, errors) {
+  await waitForStoreTransition(request);
   const nav = await request('Page.navigate', {url});
   if (nav.errorText) throw fail(...errors.navigation);
   const deadline = Date.now() + 15000;
   do {
-    const response = await request('Runtime.evaluate', {expression:`(() => {
-      const text = document.body?.innerText ?? '';
-      if (/^(login|passport)([.-]|$)/.test(location.hostname)) return {login:true};
-      if (/安全验证|拖动滑块/.test(text)) return {blocked:true};
-      return {url:location.href, links:(${read.toString()})()};
-    })()`, returnByValue:true});
-    const state = response.result?.value;
-    if (state?.login) throw fail('TAOBAO_LOGIN_REQUIRED', 'Sign in manually in the selected container');
-    if (state?.blocked) throw fail('TAOBAO_ACCESS_RESTRICTED', 'Taobao requires verification in the selected container');
+    const state = await readStorePageState(request, read);
     const match = state?.url && accept(state);
     if (match) return match;
     await pause(300);
@@ -321,12 +334,14 @@ async function findStoreProductLink(endpoint, binding, {itemId, detail}) {
         navigation:['ITEM_STORE_SEARCH_NAVIGATION_FAILED', 'The Taobao store lookup could not be opened'],
         missing:['ITEM_STORE_NOT_FOUND', 'The store lookup did not return an exact store name'],
       });
-    return readNavigationPage(request, store,
+    const product = await readNavigationPage(request, store,
       () => Array.from(document.querySelectorAll('a[href]'), a => a.href),
       state => storePageUrl(state.url) && selectSearchProductLink(state.links, itemId), {
         navigation:['ITEM_STORE_NAVIGATION_FAILED', 'The store product listing could not be opened'],
         missing:['ITEM_STORE_PRODUCT_NOT_FOUND', 'The store product listing did not expose the exact item ID'],
       });
+    await waitForStoreTransition(request);
+    return product;
   });
 }
 

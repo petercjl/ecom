@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {parse} from '../lib/cli.mjs';
-import {improvesCoverage, isProductUrl, normalizeItemMedia, readDescription, selectSearchProductLink, selectStoreLink, shouldSearch} from '../lib/data/taobao/item-media.mjs';
+import {improvesCoverage, isProductUrl, normalizeItemMedia, readDescription, selectSearchProductLink, selectStoreLink, shouldSearch, waitForStoreTransition} from '../lib/data/taobao/item-media.mjs';
 
 const itemId = '100000000001';
 const image = n => 'https://img.alicdn.com/' + n + '.jpg';
@@ -28,6 +28,17 @@ test('store lookup requires the exact merchant label and a supported storefront 
     {name:'回头客2万 示例店铺', href},
   ], shopName), href);
   assert.equal(selectStoreLink([{name:'示例店铺分店', href}], shopName), undefined);
+});
+
+test('store transition waits and stops when the current page asks for verification', async () => {
+  const methods = [];
+  const transition = waitForStoreTransition(async method => {
+    methods.push(method);
+    return {result:{value:{blocked:true}}};
+  });
+  assert.deepEqual(methods, []);
+  await assert.rejects(transition, {code:'TAOBAO_ACCESS_RESTRICTED'});
+  assert.deepEqual(methods, ['Runtime.evaluate']);
 });
 
 test('item media searches incomplete short-link results and only accepts exact product URLs', () => {
