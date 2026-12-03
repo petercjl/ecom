@@ -48,6 +48,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/embedder_support/user_agent_utils.h"
@@ -657,13 +658,13 @@ class ShopService final : public base::SupportsUserData::Data,
       std::string url;
       const auto* metadata = Metadata().FindDict(id);
       const auto platform_id = Field(*metadata, "platform");
-      const bool media_capture = service == "item-media";
-      if (media_capture) {
+      if (service == "item-media") {
         if (platform_id != "taobao") {
           Send(std::move(callback), Error("SERVICE_UNSUPPORTED"));
           return;
         }
-        url = "about:blank";
+        Send(std::move(callback), OpenItemMediaTab(id));
+        return;
       } else if (service == "buyer-login") {
         if (!UsesBuyerVerification(*metadata)) {
           Send(std::move(callback), Error("SERVICE_UNSUPPORTED"));
@@ -766,40 +767,19 @@ class ShopService final : public base::SupportsUserData::Data,
                                : WindowOpenDisposition::NEW_FOREGROUND_TAB;
       params.storage_partition_config = content::StoragePartitionConfig::Create(
           profile_, containers::kContainersStoragePartitionDomain, id, false);
-      if (media_capture) {
-        // An ordinary about:blank navigation can use the default partition.
-        // Reserve a fixed-partition WebContents before any network navigation.
-        auto site = content::SiteInstance::CreateForFixedStoragePartition(
-            profile_, GURL("https://item.taobao.com/"),
-            *params.storage_partition_config);
-        content::WebContents::CreateParams create_params(profile_,
-                                                        std::move(site));
-        create_params.desired_renderer_state =
-            content::WebContents::CreateParams::
-                kInitializeAndWarmupRendererProcess;
-        params.contents_to_insert = content::WebContents::Create(create_params);
-      }
       Navigate(&params);
-      if (media_capture && params.navigated_or_inserted_contents)
-        PinUrlRoutingPage(params.navigated_or_inserted_contents);
       if (!params.navigated_or_inserted_contents ||
           containers::GetContainerIdForWebContents(
               params.navigated_or_inserted_contents) != id) {
         Send(std::move(callback), Error("CONTAINER_NAVIGATION_FAILED"));
         return;
       }
-      auto result = base::DictValue()
-                        .Set("ok", true)
-                        .Set("containerId", id)
-                        .Set("service", service)
-                        .Set("requestedUrl", url)
-                        .Set("navigation", "started");
-      if (media_capture) {
-        result.Set("targetId", content::DevToolsAgentHost::GetOrCreateFor(
-                                   params.navigated_or_inserted_contents)
-                                   ->GetId());
-      }
-      Send(std::move(callback), std::move(result));
+      Send(std::move(callback), base::DictValue()
+                                    .Set("ok", true)
+                                    .Set("containerId", id)
+                                    .Set("service", service)
+                                    .Set("requestedUrl", url)
+                                    .Set("navigation", "started"));
       return;
     }
     const auto* shop = Metadata().FindDict(id);
@@ -841,6 +821,56 @@ class ShopService final : public base::SupportsUserData::Data,
   }
 
  private:
+  base::DictValue OpenItemMediaTab(const std::string& id) {
+    TabStripModel* tabs = nullptr;
+    ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
+        [&](BrowserWindowInterface* browser) {
+          if (browser->GetProfile() != profile_ ||
+              browser->GetType() != BrowserWindowInterface::Type::TYPE_NORMAL) {
+            return true;
+          }
+          auto* candidate = browser->GetTabStripModel();
+          if (!candidate || !candidate->GetActiveWebContents()) {
+            return true;
+          }
+          tabs = candidate;
+          return false;
+        });
+    if (!tabs) {
+      return Error("BROWSER_WINDOW_REQUIRED");
+    }
+
+    // Bind the empty tab to the account before the CLI navigates it.
+    const auto config = content::StoragePartitionConfig::Create(
+        profile_, containers::kContainersStoragePartitionDomain, id, false);
+    content::WebContents::CreateParams params(
+        profile_, content::SiteInstance::CreateForFixedStoragePartition(
+                      profile_, GURL("https://item.taobao.com/"), config));
+    params.initially_hidden = true;
+    params.desired_renderer_state = content::WebContents::CreateParams::
+        kInitializeAndWarmupRendererProcess;
+    auto contents = content::WebContents::Create(params);
+    if (containers::GetContainerIdForWebContents(contents.get()) != id) {
+      return Error("CONTAINER_NAVIGATION_FAILED");
+    }
+    PinUrlRoutingPage(contents.get());
+    auto page = contents->GetWeakPtr();
+    // Insert directly in an existing tab strip to preserve window focus.
+    tabs->AddWebContents(std::move(contents), TabStripModel::kNoTab,
+                         ui::PAGE_TRANSITION_FROM_API, ADD_NONE);
+    if (!page) {
+      return Error("CONTAINER_NAVIGATION_FAILED");
+    }
+    return base::DictValue()
+        .Set("ok", true)
+        .Set("containerId", id)
+        .Set("service", "item-media")
+        .Set("requestedUrl", "about:blank")
+        .Set("navigation", "started")
+        .Set("targetId", content::DevToolsAgentHost::GetOrCreateFor(page.get())
+                             ->GetId());
+  }
+
   void MigrateLegacyPlatformPresets() {
     for (const auto& container :
          containers::GetContainersFromPrefs(*profile_->GetPrefs())) {

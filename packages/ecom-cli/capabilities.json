@@ -36,7 +36,7 @@
         }
       },
       "sideEffects": "local-write",
-      "authorization": "Open and close a fresh foreground capture tab in the selected Taobao container and write a new private JSON media report",
+      "authorization": "Open and close a fresh background capture tab in the selected Taobao container of a compatible Ecom browser and write a new private JSON media report",
       "requires": {
         "itemMediaTargetProtocol": 1,
         "transport": "local Ecom CDP with native container-to-tab binding",
