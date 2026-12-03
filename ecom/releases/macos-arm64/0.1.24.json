@@ -29,11 +29,13 @@
   "codesignVerified": true,
   "nativeSmokeTest": true,
   "updateRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "devValidation": {
     "verified": true,
     "sourceRevision": "b8c5f7bec54153924e36d8caaba74819a143b6d6",
     "evidencePath": "docs/ecom/release-evidence/mac-dev-taobao-search-2026-12-03.md"
   },
-  "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.24.md"
+  "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.24.md",
+  "integrity": "sha512-00KZrU8U5wFgP8UlUH/S4eVMjuU1KdPK3ePd6p0oWIwsGWm3AXLaePTXe2vYN+AwZGhL4EHrASIv7pHE34C+uw==",
+  "tarballBytes": 132840814
 }
