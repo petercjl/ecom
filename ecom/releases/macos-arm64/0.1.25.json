@@ -29,11 +29,13 @@
   "codesignVerified": true,
   "nativeSmokeTest": true,
   "updateRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "devValidation": {
     "verified": true,
     "sourceRevision": "2d655511b3357cd0a284fa703715ff38199116f1",
     "evidencePath": "docs/ecom/release-evidence/mac-dev-item-media-background-2026-12-03.md"
   },
-  "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.25.md"
+  "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.25.md",
+  "integrity": "sha512-qI5q7tiW+GWh63HUIfu0Cee7ux20krG7yAXe577JIf10QiEgqFFb7FOdyHRg2hNYT2sWtcOqoby0EpYWKTX/UQ==",
+  "tarballBytes": 132841239
 }
