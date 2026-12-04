@@ -27,6 +27,17 @@ const states = {
   completed: t('已完成', 'Completed'),
 }
 const order = ['waiting', 'human', 'running', 'completed']
+const queryStates = {
+  waiting: t('等待页面查询结果', 'Waiting for query results'),
+  results: t('已检测到查询结果', 'Query results detected'),
+  empty: t('查询无结果', 'No results'),
+  timeout: t('查询等待超时', 'Query timed out'),
+  'login-required': t('需要登录，请接管', 'Sign-in required'),
+  resumed: t('已交回控制，等待重新查询', 'Control returned, ready to query again'),
+  interrupted: t('等待已中止', 'Wait interrupted'),
+  'page-changed': t('查询页面已变化', 'Query page changed'),
+  'query-error': t('查询操作未完成', 'Query did not run'),
+}
 const errors = {
   TASK_BUSY: t('当前动作正在执行，稍后即可接管。', 'Wait for the current action to finish.'),
   TASK_STATE_CHANGED: t('任务状态已变化，已刷新列表。', 'The task state changed. The list was refreshed.'),
@@ -69,6 +80,17 @@ function render() {
     const badge = node('span', states[task.panelState])
     badge.className = 'task-state ' + task.panelState
     state.append(badge)
+    if (task.step) {
+      const step = node('div', task.step)
+      step.className = 'task-query-step'
+      state.append(step)
+    }
+    if (queryStates[task.queryStatus]) {
+      const detail = node('small', queryStates[task.queryStatus])
+      detail.className = 'task-query-detail'
+      detail.dataset.queryStatus = task.queryStatus
+      state.append(detail)
+    }
     const actions = node('td')
     function addAction(action, text, disabled) {
       const button = node('button', text)

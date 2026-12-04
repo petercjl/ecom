@@ -55,6 +55,19 @@
   width: 1%;
   white-space: nowrap;
 }
+.task-query-step {
+  margin-top: 6px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.task-query-detail {
+  display: block;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.task-query-detail:is([data-query-status="timeout"], [data-query-status="login-required"]) {
+  color: light-dark(#825200, #ffcd80);
+}
 .task-panel td:last-child button + button {
   margin-inline-start: 6px;
 }

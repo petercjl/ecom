@@ -340,6 +340,59 @@
         "updatedAt": "State change time in epoch milliseconds"
       }
     },
+    "task query": {
+      "description": "Click a query control from the latest task snapshot and wait for a fresh result, explicit empty state or login marker in the original page",
+      "options": {
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--snapshot-id": {
+          "type": "string",
+          "required": true
+        },
+        "--ref": {
+          "type": "string",
+          "required": true
+        },
+        "--params-json": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "external-write",
+      "authorization": "Click the explicitly selected query control once and observe the specified page signals in its existing shop context",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "shopTaskQueryProtocol": 1
+      },
+      "input": {
+        "paramsJson": {
+          "step": "Visible step label",
+          "results": "Selector for a query result",
+          "empty": "Selector for an explicit empty state",
+          "login": "Selector for a login-required marker",
+          "loading": "Optional selector for visible loading state",
+          "timeoutMs": "500–60000, default 10000"
+        }
+      },
+      "output": {
+        "taskId": "Browser-owned task UUID",
+        "containerId": "Bound container UUID",
+        "step": "Label shown on the task panel",
+        "queryStatus": "Latest query outcome shown on the task panel",
+        "result": "Outcome and a bounded text excerpt for results or empty state"
+      }
+    },
     "task handoff": {
       "description": "Stop agent control and show the task tab to the user",
       "options": {

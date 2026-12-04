@@ -13,6 +13,7 @@ namespace ecom {
 inline constexpr char kShopTaskScript[] = R"JS(
 ((args) => {
   const stateKey = '__ecomShopTaskSnapshot';
+  const queryKey = '__ecomShopTaskQuery';
   const error = code => ({error: code});
   if (location.origin !== args.origin) return error('TASK_ORIGIN_CHANGED');
 
@@ -26,6 +27,23 @@ inline constexpr char kShopTaskScript[] = R"JS(
   const visible = element => element.isConnected && element.getClientRects().length > 0 &&
     !element.closest('[hidden],[inert],[aria-hidden="true"]') &&
     getComputedStyle(element).visibility === 'visible';
+  const clearQuery = id => {
+    const query = globalThis[queryKey];
+    if (query?.id === id) {
+      query.observer.disconnect();
+      delete globalThis[queryKey];
+    }
+  };
+  if (args.action === 'query-clear') {
+    clearQuery(args.queryId);
+    return {};
+  }
+  if (args.action === 'query-read') {
+    const query = globalThis[queryKey];
+    if (query?.id !== args.queryId) return error('TASK_PAGE_CHANGED');
+    query.check();
+    return query.result;
+  }
   const nameOf = element => {
     const labelledBy = element.getAttribute('aria-labelledby');
     const referenced = labelledBy?.trim().split(/\s+/).map(
@@ -82,7 +100,63 @@ inline constexpr char kShopTaskScript[] = R"JS(
   const current = describe(handle.element);
   if (Object.keys(current).some(key => current[key] !== handle.description[key]))
     return error('TASK_ELEMENT_STALE');
-  if (current.action !== args.action) return error('TASK_ACTION_UNSUPPORTED');
+  const queryAction = args.action === 'query';
+  if (current.action !== (queryAction ? 'click' : args.action))
+    return error('TASK_ACTION_UNSUPPORTED');
+  if (queryAction) {
+    if (Date.now() >= args.deadlineMs) return {outcome:'timeout'};
+    const signals = args.signals;
+    function marker(selector) {
+      if (!selector) return null;
+      for (const element of document.querySelectorAll(selector)) {
+        if (visible(element)) return element;
+      }
+      return null;
+    }
+    try {
+      for (const selector of Object.values(signals)) document.querySelector(selector);
+    } catch {
+      return error('TASK_QUERY_SELECTOR_INVALID');
+    }
+    const previous = {};
+    for (const key of ['results', 'empty']) {
+      const element = marker(signals[key]);
+      previous[key] = {element, text:element?.innerText?.trim().slice(0, 2000)};
+    }
+    const query = {
+      id:args.queryId,
+      result:{outcome:'pending'},
+      check() {
+        if (query.result.outcome !== 'pending') return;
+        if (marker(signals.login)) {
+          query.result = {outcome:'login-required'};
+        } else {
+          const loading = marker(signals.loading);
+          const matches = [];
+          for (const key of ['results', 'empty']) {
+            const element = marker(signals[key]);
+            const text = element?.innerText?.trim().slice(0, 2000);
+            if (!loading && element && (element !== previous[key].element || text !== previous[key].text))
+              matches.push({outcome:key, text:text ?? ''});
+            if (!element) previous[key] = {element:null, text:undefined};
+          }
+          if (matches.length === 1) query.result = matches[0];
+        }
+        if (query.result.outcome !== 'pending') query.observer.disconnect();
+      },
+      observer:new MutationObserver(() => query.check()),
+    };
+    clearQuery(globalThis[queryKey]?.id);
+    globalThis[queryKey] = query;
+    if (marker(signals.login)) {
+      query.check();
+      return query.result;
+    }
+    query.observer.observe(document, {childList:true, subtree:true, attributes:true, characterData:true});
+    handle.element.click();
+    query.check();
+    return query.result;
+  }
   if (args.action === 'click') {
     handle.element.click();
     return {outcome: 'dispatched'};

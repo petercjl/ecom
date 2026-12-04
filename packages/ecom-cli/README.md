@@ -72,6 +72,8 @@ Use `task snapshot` to find a named control, then use its latest `snapshotId` an
 
 On a browser with `shopTaskPanelProtocol: 1`, the **Agent tasks** page in Account Manager shows active and recently completed tasks. Use `task list` to read the same states. Use `task handoff --defer` to request takeover in the panel without activating the tab. The panel can take over and return control using the same native task state as the CLI. Use `task finish` after verifying the requested result. A completed task remains in the current browser session's history and its open tab can be reviewed or closed. `task close` alone requests closure and does not mark a task completed.
 
+For a query that updates the current page, use `task query` with the query button's latest snapshot ID and ref. Pass `--params-json` with a short `step` label, CSS selectors for `results`, `empty` and `login`, an optional `loading` selector, and optional `timeoutMs` (500–60000). Select result and empty markers that identify the new query. The browser records visible markers before dispatch and waits for a fresh result or an explicit empty state. The response and task panel share the current step and outcome. Read `result.outcome` before continuing. A timeout remains an unresolved query. A matched login marker puts the task into waiting for takeover without activating the tab. After the user returns control, take a fresh snapshot and rerun the query as appropriate. Navigation to another document ends the wait.
+
 ### Shengyicanmou product report source identity
 
 `sycm item-overall`, `sycm item-roi`, and `sycm item-report --dataset` share the same source identity contract.

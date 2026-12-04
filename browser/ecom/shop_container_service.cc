@@ -1103,6 +1103,10 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(TaskError("TASK_BUSY"));
       return;
     }
+    if (task.query && method != "task.handoff") {
+      std::move(reply).Run(TaskError("TASK_BUSY"));
+      return;
+    }
     const bool completed = task.control == TaskControl::kCompleted;
     if (method == "task.close" && task.page &&
         (completed || task.control == TaskControl::kAgent)) {
@@ -1127,6 +1131,9 @@ class ShopService final : public base::SupportsUserData::Data,
       if (shown) {
         SetTaskControl(task, TaskControl::kHuman);
       }
+      if (task.query) {
+        FinishTaskQuery(id, task, base::DictValue().Set("outcome", "interrupted"));
+      }
       std::move(reply).Run(TaskReceipt(id, task).Set("tabActivated", shown));
       return;
     }
@@ -1136,6 +1143,9 @@ class ShopService final : public base::SupportsUserData::Data,
         return;
       }
       SetTaskControl(task, TaskControl::kAgent);
+      if (task.query_status == "login-required" || task.query_status == "interrupted") {
+        task.query_status = "resumed";
+      }
       std::move(reply).Run(TaskReceipt(id, task));
       return;
     }
@@ -1154,7 +1164,7 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     if (method == "task.snapshot" || method == "task.click" ||
-        method == "task.fill") {
+        method == "task.fill" || method == "task.query") {
       ExecuteTask(id, task, request, method.substr(5), std::move(reply));
       return;
     }
@@ -1163,6 +1173,13 @@ class ShopService final : public base::SupportsUserData::Data,
 
  private:
   enum class TaskControl { kAgent, kWaiting, kHuman, kCompleted };
+
+  struct QueryWait {
+    std::string id;
+    content::WeakDocumentPtr document;
+    TaskReply reply;
+    base::OneShotTimer deadline;
+  };
 
   struct PageTask {
     base::WeakPtr<content::WebContents> page;
@@ -1175,6 +1192,9 @@ class ShopService final : public base::SupportsUserData::Data,
     base::Time updated_at = base::Time::Now();
     std::string finished_title;
     std::string snapshot_id;
+    std::string query_step;
+    std::string query_status;
+    std::unique_ptr<QueryWait> query;
     TaskControl control = TaskControl::kAgent;
     bool busy = false;
   };
@@ -1231,12 +1251,15 @@ class ShopService final : public base::SupportsUserData::Data,
         .Set("panelState", PanelState(task))
         .Set("state", task.control == TaskControl::kCompleted ? "completed"
                       : task.control == TaskControl::kAgent ? "agent" : "human")
+        .Set("step", task.query_step)
+        .Set("queryStatus", task.query_status)
         .Set("busy", task.busy);
   }
 
   void PruneClosedTasks() {
     std::erase_if(tasks_, [](const auto& entry) {
-      return !entry.second.page && entry.second.control != TaskControl::kCompleted;
+      return !entry.second.page && !entry.second.query &&
+             entry.second.control != TaskControl::kCompleted;
     });
   }
 
@@ -1381,6 +1404,10 @@ class ShopService final : public base::SupportsUserData::Data,
       }
     }
     args.Set("snapshotId", snapshot_id);
+    if (action == "query") {
+      StartTaskQuery(id, task, request, *frame, std::move(args), std::move(reply));
+      return;
+    }
     task.busy = true;
     task.snapshot_id.clear();
     frame->ExecuteJavaScriptInIsolatedWorld(
@@ -1390,6 +1417,161 @@ class ShopService final : public base::SupportsUserData::Data,
                        task.target_id, frame->GetWeakDocumentPtr(), snapshot, snapshot_id,
                        std::move(reply)),
         ISOLATED_WORLD_ID_CHROME_INTERNAL);
+  }
+
+  void StartTaskQuery(const std::string& id,
+                      PageTask& task,
+                      const base::DictValue& request,
+                      content::RenderFrameHost& frame,
+                      base::DictValue args,
+                      TaskReply reply) {
+    const auto* options = request.FindDict("query");
+    const auto step = options ? Field(*options, "step") : std::string();
+    const int timeout = options ? options->FindInt("timeoutMs").value_or(0) : 0;
+    if (step.empty() || step.size() > 240 ||
+        step.find_first_of("\r\n") != std::string::npos ||
+        timeout < 500 || timeout > 60000) {
+      std::move(reply).Run(TaskError("INVALID_TASK_QUERY"));
+      return;
+    }
+    auto signals = base::DictValue();
+    for (auto key : {"results", "empty", "login", "loading"}) {
+      if (std::string_view(key) == "loading" && !options->Find(key)) {
+        continue;
+      }
+      const auto selector = Field(*options, key);
+      if (selector.empty() || selector.size() > 256) {
+        std::move(reply).Run(TaskError("INVALID_TASK_QUERY"));
+        return;
+      }
+      signals.Set(key, selector);
+    }
+    if (signals.size() + 2 != options->size()) {
+      std::move(reply).Run(TaskError("INVALID_TASK_QUERY"));
+      return;
+    }
+    task.query_step = step;
+    task.query_status = "waiting";
+    task.updated_at = base::Time::Now();
+    task.snapshot_id.clear();
+    task.busy = true;
+    task.query = std::make_unique<QueryWait>();
+    auto& query = *task.query;
+    query.id = base::Uuid::GenerateRandomV4().AsLowercaseString();
+    query.document = frame.GetWeakDocumentPtr();
+    query.reply = std::move(reply);
+    const auto duration = base::Milliseconds(timeout);
+    args.Set("signals", std::move(signals));
+    args.Set("queryId", query.id);
+    args.Set("deadlineMs", (base::Time::Now() + duration)
+                               .InMillisecondsFSinceUnixEpochIgnoringNull());
+    query.deadline.Start(
+        FROM_HERE, duration,
+        base::BindOnce(&ShopService::TaskQueryDeadline, weak_.GetWeakPtr(), id,
+                       query.id));
+    RunQueryProbe(id, task, std::move(args), frame);
+  }
+
+  void RunQueryProbe(const std::string& id,
+                     const PageTask& task,
+                     base::DictValue args,
+                     content::RenderFrameHost& frame) {
+    frame.ExecuteJavaScriptInIsolatedWorld(
+        base::UTF8ToUTF16(std::string(kShopTaskScript) + "(" +
+                          base::WriteJson(args).value_or("{}") + ")"),
+        base::BindOnce(&ShopService::TaskQueryProbeDone, weak_.GetWeakPtr(),
+                       id, task.query->id),
+        ISOLATED_WORLD_ID_CHROME_INTERNAL);
+  }
+
+  PageTask* FindTaskQuery(const std::string& id, const std::string& query_id) {
+    auto found = tasks_.find(id);
+    if (found == tasks_.end() || !found->second.query ||
+        found->second.query->id != query_id) {
+      return nullptr;
+    }
+    return &found->second;
+  }
+
+  void TaskQueryDeadline(const std::string& id, const std::string& query_id) {
+    auto* task = FindTaskQuery(id, query_id);
+    if (task) {
+      FinishTaskQuery(id, *task, base::DictValue().Set("outcome", "timeout"));
+    }
+  }
+
+  void PollTaskQuery(const std::string& id, const std::string& query_id) {
+    auto* task = FindTaskQuery(id, query_id);
+    if (!task) {
+      return;
+    }
+    auto* frame = task->query->document.AsRenderFrameHostIfValid();
+    if (!frame || !TaskTabMatches(*task) ||
+        frame != task->page->GetPrimaryMainFrame()) {
+      FinishTaskQuery(id, *task, base::DictValue().Set("outcome", "page-changed"));
+      return;
+    }
+    RunQueryProbe(id, *task,
+                  base::DictValue().Set("action", "query-read")
+                      .Set("origin", url::Origin::Create(task->initial_url).Serialize())
+                      .Set("queryId", query_id),
+                  *frame);
+  }
+
+  void TaskQueryProbeDone(const std::string& id,
+                          const std::string& query_id,
+                          base::Value value) {
+    auto* task = FindTaskQuery(id, query_id);
+    if (!task) {
+      return;
+    }
+    task->busy = false;
+    if (!TaskTabMatches(*task) ||
+        task->query->document.AsRenderFrameHostIfValid() !=
+            task->page->GetPrimaryMainFrame() || !value.is_dict()) {
+      FinishTaskQuery(id, *task, base::DictValue().Set("outcome", "page-changed"));
+      return;
+    }
+    auto data = std::move(value.GetDict());
+    if (const auto* error = data.FindString("error")) {
+      auto query = std::move(task->query);
+      task->query_status = "query-error";
+      task->updated_at = base::Time::Now();
+      std::move(query->reply).Run(TaskError(*error));
+      return;
+    }
+    if (Field(data, "outcome") == "pending") {
+      base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+          FROM_HERE,
+          base::BindOnce(&ShopService::PollTaskQuery, weak_.GetWeakPtr(), id, query_id),
+          base::Milliseconds(200));
+      return;
+    }
+    FinishTaskQuery(id, *task, std::move(data));
+  }
+
+  void FinishTaskQuery(const std::string& id,
+                       PageTask& task,
+                       base::DictValue result) {
+    auto query = std::move(task.query);
+    task.busy = false;
+    task.query_status = Field(result, "outcome");
+    task.updated_at = base::Time::Now();
+    if (task.query_status == "login-required") {
+      SetTaskControl(task, TaskControl::kWaiting);
+    }
+    if (auto* frame = query->document.AsRenderFrameHostIfValid();
+        frame && frame->IsRenderFrameLive()) {
+      auto args = base::DictValue().Set("action", "query-clear")
+                      .Set("origin", url::Origin::Create(task.initial_url).Serialize())
+                      .Set("queryId", query->id);
+      frame->ExecuteJavaScriptInIsolatedWorld(
+          base::UTF8ToUTF16(std::string(kShopTaskScript) + "(" +
+                            base::WriteJson(args).value_or("{}") + ")"),
+          {}, ISOLATED_WORLD_ID_CHROME_INTERNAL);
+    }
+    std::move(query->reply).Run(
+        TaskReceipt(id, task).Set("result", std::move(result)));
   }
 
   void TaskScriptDone(const std::string& id,

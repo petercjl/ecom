@@ -23,7 +23,7 @@ export function taskPayload(command, options) {
     }
     return {...payload, url:url.href};
   }
-  if (action === 'click' || action === 'fill') {
+  if (['click', 'fill', 'query'].includes(action)) {
     const snapshotId = options['snapshot-id'];
     const ref = options.ref ?? '';
     if (!uuid.test(snapshotId ?? '') || !/^[1-9][0-9]{0,2}$/.test(ref) || Number(ref) > 150)
@@ -39,6 +39,25 @@ export function taskPayload(command, options) {
     }
     payload.value = input.value;
   }
+  if (action === 'query') {
+    let query;
+    try { query = JSON.parse(options['params-json']); } catch {}
+    const required = ['step', 'results', 'empty', 'login'];
+    if (!query || typeof query !== 'object' || Array.isArray(query) ||
+        Object.keys(query).some(key => ![...required, 'timeoutMs', 'loading'].includes(key)) ||
+        required.some(key => typeof query[key] !== 'string' || !query[key].trim()) ||
+        Buffer.byteLength(query.step) > 240 || /[\r\n]/.test(query.step)) {
+      throw fail('INVALID_ARGUMENT', 'Specify a step label and selectors for results, empty and login');
+    }
+    query.timeoutMs ??= 10000;
+    const selectors = ['results', 'empty', 'login', ...('loading' in query ? ['loading'] : [])];
+    if (!Number.isInteger(query.timeoutMs) || query.timeoutMs < 500 || query.timeoutMs > 60000 ||
+        selectors.some(key => typeof query[key] !== 'string' || !query[key].trim() ||
+          Buffer.byteLength(query[key]) > 256)) {
+      throw fail('INVALID_ARGUMENT', 'Use visible page selectors up to 256 bytes and a time limit of 500–60000 ms');
+    }
+    payload.query = query;
+  }
   return payload;
 }
 
@@ -47,6 +66,8 @@ export async function taskCommand(command, options) {
   const connection = discover(options, {allowFixedDevCdp:true});
   if (connection.endpoint.shopTaskProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that supports native shop tasks');
+  if (payload.query && connection.endpoint.shopTaskQueryProtocol !== 1)
+    throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build with native query waiting');
   if (['list', 'show', 'finish'].includes(command.slice(5)) || payload.deferActivation) {
     if (connection.endpoint.shopTaskPanelProtocol !== 1)
       throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that supports the shop task panel');
@@ -55,7 +76,8 @@ export async function taskCommand(command, options) {
     const {containers} = await readMailbox(connection);
     payload.containerId = resolveContainer(containers, options.container).id;
   }
-  const result = await callMailbox(connection, payload);
+  const result = await callMailbox(connection, payload,
+    payload.query ? payload.query.timeoutMs + 5000 : undefined);
   if (command === 'task list') {
     if (!Array.isArray(result.tasks) || result.tasks.some(task =>
       !uuid.test(task?.taskId ?? '') || typeof task.containerId !== 'string' ||
