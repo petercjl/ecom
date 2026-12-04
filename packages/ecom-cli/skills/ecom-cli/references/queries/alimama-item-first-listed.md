@@ -19,7 +19,9 @@ ecom-cli sycm run --operation alimama.item-first-listed --container <店铺容�
 | `offset` | 跳过的记录数 | 从 0 开始，默认 0 |
 | `pageSize` | 每页请求条数 | 1 至 200，默认 50 |
 
-按返回的 `data.data.count` 和每页实际条数分页。下一页的 `offset` 增加当前页实际条数。达到总量或收到空页即停止。如总量与实际覆盖不一致，报告已读范围。按字符串形式的 `itemId` 匹配目标商品。接口没有返回日期时保留缺项。若万相台要求登录或验证，在原容器完成后重试同一查询。
+按返回的 `data.data.count` 和每页实际条数分页。下一页的 `offset` 增加当前页实际条数。达到总量或收到空页即停止。如总量与实际覆盖不一致，报告已读范围。按字符串形式的 `itemId` 匹配目标商品。接口没有返回日期时保留缺项。
+
+会话未登录时，在同一实例和容器用 `shops open-login` 恢复千牛登录，回读确认到达商家工作台，再用 `sycm open --operation alimama.item-first-listed` 重新打开万相台入口并执行原查询。万相台登录验证或权限问题以该服务实际结果为准。
 
 ## 接口契约
 
