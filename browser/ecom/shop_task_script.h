@@ -20,6 +20,9 @@ inline constexpr char kShopTaskScript[] = R"JS(
     + '[type="tel" i],[type="url" i],[type="number" i],:not([type])),textarea';
   const selectors = supportedInput + ',button,input[type="button" i],'
     + 'input[type="submit" i],a[href],[role="button"],h1,h2,h3,h4,h5,h6,output,[role="status"]';
+  const humanInput = element => element.matches(
+    'input[type="password" i],input[type="file" i],[autocomplete~="current-password" i],'
+    + '[autocomplete~="new-password" i],[autocomplete~="one-time-code" i]');
   const visible = element => element.isConnected && element.getClientRects().length > 0 &&
     !element.closest('[hidden],[inert],[aria-hidden="true"]') &&
     getComputedStyle(element).visibility === 'visible';
@@ -30,7 +33,8 @@ inline constexpr char kShopTaskScript[] = R"JS(
     return (referenced || element.getAttribute('aria-label') ||
       Array.from(element.labels ?? [], label => label.textContent).join(' ') ||
       (element instanceof HTMLInputElement
-        ? (element.matches(supportedInput) ? element.placeholder : element.value)
+        ? (element.matches('input[type="button" i],input[type="submit" i]')
+          ? element.value : element.placeholder)
         : element.innerText) || element.title || '').trim().slice(0, 240);
   };
   const describe = element => {
@@ -53,7 +57,7 @@ inline constexpr char kShopTaskScript[] = R"JS(
     const entries = [];
     let truncated = false;
     for (const element of document.querySelectorAll(selectors)) {
-      if (!visible(element)) continue;
+      if (humanInput(element) || !visible(element)) continue;
       if (entries.length === 150) {
         truncated = true;
         break;
@@ -73,7 +77,8 @@ inline constexpr char kShopTaskScript[] = R"JS(
   if (!snapshot || snapshot.id !== args.snapshotId || snapshot.href !== location.href)
     return error('TASK_SNAPSHOT_STALE');
   const handle = snapshot.handles[args.ref - 1];
-  if (!handle || !visible(handle.element)) return error('TASK_ELEMENT_STALE');
+  if (!handle || humanInput(handle.element) || !visible(handle.element))
+    return error('TASK_ELEMENT_STALE');
   const current = describe(handle.element);
   if (Object.keys(current).some(key => current[key] !== handle.description[key]))
     return error('TASK_ELEMENT_STALE');

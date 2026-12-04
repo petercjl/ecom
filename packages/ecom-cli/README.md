@@ -62,6 +62,14 @@ In an Ecom Dev profile with local CDP enabled, use `cdp tabs --profile PATH --js
 
 The browser owns sessions, containers and authorization. This package owns discovery, read-only transport and managed installation. The Skill documents invocation, diagnosis and recovery. URL routing commands include `routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled`. Changes require `--expected-revision` from the latest state. Target-only and rule-switch changes preserve all other fields; the native layer rechecks target validity and concurrent revisions. Additional browser capabilities extend this same command/Skill contract.
 
+### Shop tasks
+
+`task open` uses the authenticated native mailbox and opens a background tab in the requested container. Use an explicit task UUID when a caller must reconcile lost responses. Reopening the same UUID with the same URL and container returns its existing binding. Keep using the same Ecom instance throughout the task.
+
+Use `task snapshot` to find a named control, then use its latest `snapshotId` and `ref` with `task click` or `task fill`. Fill accepts `--params-json '{"value":"example"}'` for ordinary text fields. Each accepted action consumes its snapshot. Read again after every action and verify the page result. Task actions are limited to the original origin and supported top-document controls. Use human input for secrets, login challenges, native dialogs, or controls that require trusted user gestures.
+
+`task handoff` shows the bound tab and blocks agent snapshot, click, fill and close commands. Wait for the user to return control before `task resume`, then capture a fresh snapshot. Use `task status` to inspect uncertain outcomes. `task close` requests normal tab closure. Confirm closure with `task status`. The task protocol runs without CDP.
+
 ### Shengyicanmou product report source identity
 
 `sycm item-overall`, `sycm item-roi`, and `sycm item-report --dataset` share the same source identity contract.

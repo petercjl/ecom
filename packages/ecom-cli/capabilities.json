@@ -126,7 +126,8 @@
       "description": "Open a task tab in the storage partition of one selected container",
       "options": {
         "--task-id": {
-          "type": "string"
+          "type": "string",
+          "description": "Supply a stable UUID to reconcile an uncertain open without creating a duplicate task"
         },
         "--profile": {
           "type": "string"
@@ -146,10 +147,18 @@
           "required": true
         }
       },
-      "sideEffects": "native-write",
+      "sideEffects": "local-write",
       "authorization": "Open the requested web page in the named container",
       "requires": {
         "shopTaskProtocol": 1
+      },
+      "output": {
+        "taskId": "UUID of the browser-owned task",
+        "containerId": "Native bound container UUID",
+        "targetId": "Native WebContents debug target identifier for diagnosis",
+        "state": "agent, human, or close-requested",
+        "busy": "Whether a native page command is in flight",
+        "instance": "Authenticated Ecom instance identity"
       }
     },
     "task status": {
@@ -173,6 +182,14 @@
       "authorization": "Inspect the selected task",
       "requires": {
         "shopTaskProtocol": 1
+      },
+      "output": {
+        "taskId": "UUID of the browser-owned task",
+        "containerId": "Native bound container UUID",
+        "targetId": "Native WebContents debug target identifier for diagnosis",
+        "state": "agent, human, or close-requested",
+        "busy": "Whether a native page command is in flight",
+        "instance": "Authenticated Ecom instance identity"
       }
     },
     "task snapshot": {
@@ -196,6 +213,16 @@
       "authorization": "Read an agent-controlled task page",
       "requires": {
         "shopTaskProtocol": 1
+      },
+      "output": {
+        "taskId": "UUID of the browser-owned task",
+        "containerId": "Native bound container UUID",
+        "targetId": "Native WebContents debug target identifier for diagnosis",
+        "state": "agent, human, or close-requested",
+        "busy": "Whether a native page command is in flight",
+        "instance": "Authenticated Ecom instance identity",
+        "snapshotId": "Single-use snapshot UUID",
+        "result": "Title, named elements with numeric refs and supported actions, and truncation flag"
       }
     },
     "task click": {
@@ -223,10 +250,19 @@
           "required": true
         }
       },
-      "sideEffects": "native-write",
+      "sideEffects": "external-write",
       "authorization": "Click the explicitly selected element",
       "requires": {
         "shopTaskProtocol": 1
+      },
+      "output": {
+        "taskId": "UUID of the browser-owned task",
+        "containerId": "Native bound container UUID",
+        "targetId": "Native WebContents debug target identifier for diagnosis",
+        "state": "agent, human, or close-requested",
+        "busy": "Whether a native page command is in flight",
+        "instance": "Authenticated Ecom instance identity",
+        "result": "Action outcome. Verify the resulting page or business record separately"
       }
     },
     "task fill": {
@@ -255,13 +291,23 @@
         },
         "--params-json": {
           "type": "string",
-          "required": true
+          "required": true,
+          "description": "Object with one value string of at most 4096 UTF-8 bytes"
         }
       },
-      "sideEffects": "native-write",
+      "sideEffects": "external-write",
       "authorization": "Set the supplied text on the explicitly selected field",
       "requires": {
         "shopTaskProtocol": 1
+      },
+      "output": {
+        "taskId": "UUID of the browser-owned task",
+        "containerId": "Native bound container UUID",
+        "targetId": "Native WebContents debug target identifier for diagnosis",
+        "state": "agent, human, or close-requested",
+        "busy": "Whether a native page command is in flight",
+        "instance": "Authenticated Ecom instance identity",
+        "result": "Action outcome. Verify the resulting page or business record separately"
       }
     },
     "task handoff": {
@@ -281,10 +327,19 @@
           "type": "boolean"
         }
       },
-      "sideEffects": "native-write",
+      "sideEffects": "local-write",
       "authorization": "Activate the task tab and hand control to the user",
       "requires": {
         "shopTaskProtocol": 1
+      },
+      "output": {
+        "taskId": "UUID of the browser-owned task",
+        "containerId": "Native bound container UUID",
+        "targetId": "Native WebContents debug target identifier for diagnosis",
+        "state": "agent, human, or close-requested",
+        "busy": "Whether a native page command is in flight",
+        "instance": "Authenticated Ecom instance identity",
+        "tabActivated": "Whether the bound tab was shown"
       }
     },
     "task resume": {
@@ -304,10 +359,18 @@
           "type": "boolean"
         }
       },
-      "sideEffects": "native-write",
+      "sideEffects": "local-write",
       "authorization": "Resume the task only after the user has given control back",
       "requires": {
         "shopTaskProtocol": 1
+      },
+      "output": {
+        "taskId": "UUID of the browser-owned task",
+        "containerId": "Native bound container UUID",
+        "targetId": "Native WebContents debug target identifier for diagnosis",
+        "state": "agent, human, or close-requested",
+        "busy": "Whether a native page command is in flight",
+        "instance": "Authenticated Ecom instance identity"
       }
     },
     "task close": {
@@ -327,10 +390,18 @@
           "type": "boolean"
         }
       },
-      "sideEffects": "native-write",
+      "sideEffects": "local-write",
       "authorization": "Close only the tab associated with this task",
       "requires": {
         "shopTaskProtocol": 1
+      },
+      "output": {
+        "taskId": "UUID of the browser-owned task",
+        "containerId": "Native bound container UUID",
+        "targetId": "Native WebContents debug target identifier for diagnosis",
+        "state": "agent, human, or close-requested",
+        "busy": "Whether a native page command is in flight",
+        "instance": "Authenticated Ecom instance identity"
       }
     },
     "shops open": {
