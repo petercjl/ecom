@@ -282,6 +282,19 @@ public:
       Fail("CREDENTIAL_INPUT_REJECTED");
       return;
     }
+    if (Field(*spec_, "requestShape") == "alimama-item-material-page") {
+      const size_t paging_fields = params_.contains("offset") +
+                                   params_.contains("pageSize");
+      const int offset = params_.FindInt("offset").value_or(
+          params_.contains("offset") ? -1 : 0);
+      const int page_size = params_.FindInt("pageSize").value_or(
+          params_.contains("pageSize") ? 0 : 50);
+      if (params_.size() != paging_fields || offset < 0 || page_size < 1 ||
+          page_size > 200) {
+        Fail("INVALID_ARGUMENT");
+        return;
+      }
+    }
     for (const auto &key : *spec_->FindList("requiredParams")) {
       if (Field(params_, key.GetString()).empty()) {
         Fail("INVALID_ARGUMENT");
@@ -824,6 +837,12 @@ private:
     }
     GURL url(Field(*spec_, "origin") + Field(*spec_, "path"));
     const auto method = Field(*spec_, "method");
+    if (Field(*spec_, "requestShape") == "alimama-item-material-page") {
+      url = net::AppendQueryParameter(url, "csrfId", Field(payload, "csrfId"));
+      url = net::AppendQueryParameter(url, "bizCode", Field(payload, "bizCode"));
+      payload.Remove("csrfId");
+      payload.Remove("loginPointId");
+    }
     if (signed_spec_ && method == "POST") {
       for (const auto* key : {"bizCode", "_tb_token_", "_csrf", "csrfId"}) {
         url = net::AppendQueryParameter(url, key, Field(payload, key));

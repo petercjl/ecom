@@ -12,9 +12,9 @@ import {newerStableVersion} from '../lib/maintenance.mjs';
 test('complete source registry is physically bundled with license and checksum provenance',()=>{
   const dir=path.join(root,'lib/sycm-vendor'),meta=JSON.parse(fs.readFileSync(path.join(dir,'provenance.json')));
   for(const [name,hash]of Object.entries(meta.files))assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(dir,name))).digest('hex'),hash);
-  const result=inventory();assert.equal(result.operations.length,137);assert.equal(result.businessCapabilities.length,37);assert.equal(result.mutations.length,7);
+  const result=inventory();assert.equal(result.operations.length,138);assert.equal(result.businessCapabilities.length,37);assert.equal(result.mutations.length,7);
   assert.equal(result.operations.filter(x=>!x.browserOperation&&x.legacyTransport==='native-session-get').length,88);
-  assert.equal(result.operations.filter(x=>x.transport==='native-business-read').length,137);
+  assert.equal(result.operations.filter(x=>x.transport==='native-business-read').length,138);
   for(const item of result.operations){assert.equal(item.runtimeVerified,false);assert.ok(item.requiredParams);assert.equal(item.sideEffect,'none');}
   for(const item of result.mutations)assert.equal(item.automaticSubmission,false);
 });
@@ -36,7 +36,7 @@ test('real CLI parser exposes strict business commands and missing targets fail 
   assert.equal(parse(['sycm','open','--operation','alimama.access','--container','example','--foreground']).options.foreground,true);
   assert.equal(parse(['sycm','run','--operation','shop.trade-daily','--container','example','--recover-login']).options['recover-login'],true);
   assert.throws(()=>parse(['sycm','open','--operation','shop.trade-daily','--container','example','--recover-login']),{code:'INVALID_ARGUMENT'});
-  const result=await main(['sycm','operations','--json']);assert.equal(result.count,137);
+  const result=await main(['sycm','operations','--json']);assert.equal(result.count,138);
 });
 test('business errors and credential fields do not become false successes or leak diagnostics',async()=>{
   for(const body of [{content:{code:5810,data:null,message:'请登录'}},{hasError:true,content:{data:null}}, {code:5810,message:'请登录 https://example.com/?token=private'},{success:false,info:{message:'无权限'}},{code:1,message:'滑块验证'}])assert.throws(()=>businessResponse(body),e=>e.executed===true&&!e.message.includes('private'));
@@ -187,14 +187,39 @@ test('new native protocol dispatches every registered service without a Chrome r
   let calls=0;
   const connection={endpoint:{businessReadProtocol:1}},deps={discover:()=>connection,registeredRequest:async(c,options,id,params,hash)=>{
     assert.equal(c,connection);assert.equal(options.container,'sample-container');assert.equal(hash,nativeRegistryHash());calls++;
-    return {container:{id:'sample-container'},instance:{id:'sample-instance'},operationId:'sample-op',data:{code:0,data:{operation:id}}};
+    return {container:{id:'sample-container'},instance:{id:'sample-instance'},operationId:'sample-op',data:{code:0,data:{operation:id,...(id==='alimama.item-first-listed'?{count:0,list:[]}:{})}}};
   }};
   for(const op of inventory().operations.filter(operation=>!operation.browserOperation&&!operation.signedDevRoute)){
     const params=Object.fromEntries(op.requiredParams.map(k=>[k,/Time$/.test(k)?'2026-11-01':'sample']));
     const result=await runRead({operation:op.id,container:'sample-container','params-json':JSON.stringify(params)},deps);
     assert.equal(result.businessStatus,'success');assert.equal(result.data.data.operation,op.id);
   }
-  assert.equal(calls,135);
+  assert.equal(calls,136);
+});
+
+test('item listing reads pin the Alimama material route and accept only bounded pagination', async () => {
+  const options = {operation:'alimama.item-first-listed',container:'sample-container'};
+  const items = [{itemId:'123456789012',firstStartsTime:'2024-03-13 15:05:28'}];
+  const deps = {
+    discover: () => ({endpoint:{businessReadProtocol:1,businessRouteProtocol:1}}),
+    registeredRequest: async (_, target, operation, params, hash, route) => {
+      assert.equal(target.container,options.container);
+      assert.equal(operation,options.operation);
+      assert.deepEqual(params,{offset:200,pageSize:20});
+      assert.equal(hash,undefined);
+      assert.equal(route.path,'/material/item/findPage.json');
+      assert.equal(route.method,'POST');
+      return {data:{code:0,data:{count:201,list:items}}};
+    },
+  };
+  const result = await runRead({...options,'params-json':'{"offset":200,"pageSize":20}'},deps);
+  assert.deepEqual(result.data.data.list,items);
+  for (const input of ['{"offset":-1}','{"pageSize":201}','{"bizCode":"other"}']) {
+    await assert.rejects(runRead({...options,'params-json':input},deps),{code:'INVALID_ARGUMENT'});
+  }
+  await assert.rejects(runRead(options,{
+    ...deps, registeredRequest: async () => ({data:{code:0,data:{count:1}}}),
+  }),{code:'BUSINESS_RESPONSE_INVALID'});
 });
 
 test('dynamic-module reads resolve native data flows and reject partial or failed expansion',async()=>{

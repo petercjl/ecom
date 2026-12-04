@@ -22,6 +22,16 @@ Ecom 原生浏览器承担容器、身份核验、登录会话与认证通信；
 
 ## 当前覆盖与验收
 
+### 万相台商品首次上架时间
+
+观数「智能选款」按商品 ID 合并生意参谋商品排行和万相台商品物料。`POST https://one.alimama.com/material/item/findPage.json` 的响应中，`data.list[].firstStartsTime` 是观数「上架时间」列的来源。用登录商家 Chrome 在 2026-12-04 核对了四件商品，接口时间的日期部分均与观数一致。
+
+Ecom CLI 通过 `sycm run --operation alimama.item-first-listed --container <店铺> --params-json '{"offset":0,"pageSize":50}' --json` 读取指定店铺万相台可用于当前推广场景的商品物料。待查询的商品使用平台返回的 `itemId` 匹配。CLI 保留 `firstStartsTime` 原值及原始商品物料字段。用 `data.data.count` 与 `data.data.list` 继续分页，下一页偏移量加本页实际条数。空值表示该页对应商品未返回首次上架时间。查询范围以万相台可选商品为准。
+
+浏览器需要包含该固定只读路由。浏览器在选定 Ecom 容器中复用万相台认证初始化，分页由 CLI 校验。
+
+### 迁移基线
+
 | 服务 | 取数定义 | 当前执行状态 |
 |---|---:|---|
 | sycm | 85 | 原生 business.read 定义已接入；逐接口业务验收待扩展 |

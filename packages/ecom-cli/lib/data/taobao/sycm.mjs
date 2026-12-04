@@ -24,7 +24,22 @@ const legacyReads=[
  ['word.related','/mc/mq/mkt/keyword/relate/analysis.json',['keyWord','dateRange'],{cycleFlag:'cycle',order:'desc',orderBy:'seIpvUvHits',rankType:'related',page:1,pageSize:10,device:'0',marketVersion:'free'}],
  ['word.category','/mc/mq/mkt/keyword/cate/analysis.json',['keyWord','dateRange'],{order:'desc',orderBy:'clickHitsRatio',page:1,pageSize:10,device:'0',marketVersion:'free'}]
 ].map(([id,path,requiredParams,defaultParams])=>({id,service:'sycm',method:'GET',path,requiredParams,defaultParams,sideEffect:'none',source:'src/sycm.mjs'}));
-const browserOperations=()=>[...listOperations(),...legacyReads];
+const itemFirstListed = {
+  id: 'alimama.item-first-listed',
+  service: 'alimama',
+  method: 'POST',
+  path: '/material/item/findPage.json',
+  requiredParams: [],
+  sideEffect: 'none',
+  encoding: 'json',
+  requestShape: 'alimama-item-material-page',
+  defaultParams: {
+    offset: 0, pageSize: 50, needQualification: true, materialType: 1,
+    bizCode: 'onebpDisplay', promotionScene: 'promotion_scene_display_laxin',
+    itemSelectedMode: 'user_define', subPromotionType: 'item', promotionType: 'item',
+  },
+};
+const browserOperations=()=>[...listOperations(),...legacyReads,itemFirstListed];
 const dailyTrade={
   ...operationRegistry['shop.trade-summary'],
   id:'shop.trade-daily',
@@ -77,6 +92,7 @@ const allOperations=()=>[...browserOperations(),dailyTrade,competitorAudience];
 const resolveOperation=id=>{
   if(id===dailyTrade.id)return dailyTrade;
   if(id===competitorAudience.id)return competitorAudience;
+  if(id===itemFirstListed.id)return itemFirstListed;
   const found=legacyReads.find(x=>x.id===id)??(Object.hasOwn(operationRegistry,id)?operationRegistry[id]:null);
   if(!found)throw fail('UNKNOWN_OPERATION','Choose a registered operation from sycm operations');
   return found;
@@ -109,6 +125,7 @@ export function operationSchema(id) {
   const op=resolveOperation(id), service=getService(op.service);
   const pageQuery=pageQueries.get(op.id);
   return {...op,...(pageQuery?{pageQuery}:{}),origin:service.origin,entryUrl:service.entryUrl,tokenStrategy:service.tokenStrategy,transport:'native-business-read',legacyTransport:transportFor(op),runtimeVerified:false,
+    ...(op===itemFirstListed?{pagination:{offset:{default:0,min:0,max:2147483647},pageSize:{default:50,min:1,max:200},totalPath:'data.data.count',rowsPath:'data.data.list'},resultFields:{itemId:'商品 ID',firstStartsTime:'商品首次上架时间，保留平台原值'}}:{}),
     minimumBrowserCapability:op.signedDevRoute?'signedBusinessRouteProtocol=1 (Ecom Dev)':'businessReadProtocol=1 with businessRouteProtocol=1 or matching legacy registry hash',limits:'Credentials remain native. Per-endpoint permissions, CSRF, date semantics and service login require real validation.'};
 }
 export function nativeRegistry() {
@@ -253,6 +270,14 @@ export async function runRead(options,deps={}) {
     params.dateRange=date+'|'+date;
     params.dateType='recent1';
   }
+  if (op === itemFirstListed) {
+    const {offset = 0, pageSize = 50} = params;
+    if (Object.keys(params).some(key => !['offset', 'pageSize'].includes(key)) ||
+        !Number.isInteger(offset) || offset < 0 || offset > 2147483647 ||
+        !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 200) {
+      throw fail('INVALID_ARGUMENT', 'Supply an integer offset from 0 to 2147483647 and pageSize from 1 to 200');
+    }
+  }
   assertPublicParams(params);validateOperationParams(resolveOperation(browserOperation),params);
   const signedParams=op.signedDevRoute?audienceRequest(params):null;
   if(Buffer.byteLength(JSON.stringify(params))>24576)throw fail('INVALID_ARGUMENT','Read parameters exceed the native 24 KiB limit');
@@ -269,7 +294,7 @@ async function readRegisteredOperation(op,browserOperation,params,signedParams,c
       connection,options,op.id,signedParams,undefined,undefined,audienceEnvelope);
   } else if(connection.endpoint.businessReadProtocol===1) {
     const supportsRoute=connection.endpoint.businessRouteProtocol===1;
-    const effective=supportsRoute?{...op.defaultParams,...params}:params;
+    const effective=supportsRoute&&op!==itemFirstListed?{...op.defaultParams,...params}:params;
     assertPublicParams(effective);
     if(Buffer.byteLength(JSON.stringify(effective))>24576)throw fail('INVALID_ARGUMENT','Read parameters exceed the native 24 KiB limit');
     try {
@@ -287,6 +312,10 @@ async function readRegisteredOperation(op,browserOperation,params,signedParams,c
   }
   try {
     const data=businessResponse(result.data),flows=result.dataFlows??[];
+    if (op === itemFirstListed &&
+        (!Array.isArray(data.data?.list) || !/^\d+$/.test(String(data.data.count)))) {
+      throw fail('BUSINESS_RESPONSE_INVALID', 'Alimama did not return a material page with a count and a list', {executed:true});
+    }
     const expanded=op.requestShape==='alimama-dynamic-module'&&hasTemplate(data)?resolveModuleResponse(data,flows):undefined;
     if(signedParams&&(data.info?.ok!==true||
         !Array.isArray(data.data?.result?.chartDataFull??data.data?.chartDataFull))) {
