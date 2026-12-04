@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "package": "@lumyne/ecom-cli",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "skills": [
     "ecom-cli"
   ],
@@ -535,17 +535,40 @@
     "taobao qianniu-products": {
       "description": "Read the Qianniu My Products on-sale table, including creation and publication time when the shop exposes both.",
       "options": {
-        "--container": {"type": "string", "required": true},
-        "--item-ids": {"type": "string"},
-        "--title": {"type": "string"},
-        "--seller-code": {"type": "string"},
-        "--pages": {"type": "integer", "minimum": 1, "maximum": 40},
-        "--all": {"type": "boolean"},
-        "--profile": {"type": "string"},
-        "--instance": {"type": "string"},
-        "--json": {"type": "boolean"}
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--item-ids": {
+          "type": "string"
+        },
+        "--title": {
+          "type": "string"
+        },
+        "--seller-code": {
+          "type": "string"
+        },
+        "--pages": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 40
+        },
+        "--all": {
+          "type": "boolean"
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
       },
-      "requires": {"qianniuProductsProtocol": 1},
+      "requires": {
+        "qianniuProductsProtocol": 1
+      },
       "sideEffects": "read",
       "browserEffects": "Reads the shop page in a browser-owned background context without creating tabs",
       "authorization": "Read the official My Products page in the selected Taobao or Tmall container."
@@ -553,40 +576,86 @@
     "pinduoduo product-overview": {
       "description": "Read the eight displayed 商品概况 metrics and matching trend for an exact Shanghai date or inclusive range.",
       "options": {
-        "--container": {"type": "string", "required": true},
-        "--date": {"type": "string"},
-        "--start-date": {"type": "string"},
-        "--end-date": {"type": "string"},
-        "--profile": {"type": "string"},
-        "--instance": {"type": "string"},
-        "--json": {"type": "boolean"}
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--date": {
+          "type": "string"
+        },
+        "--start-date": {
+          "type": "string"
+        },
+        "--end-date": {
+          "type": "string"
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
       },
-      "requires": {"browser": "Ecom Dev with its configured local CDP endpoint and native tab snapshots", "ocr": "Tesseract with English data"},
+      "requires": {
+        "browser": "Ecom Dev with its configured local CDP endpoint and native tab snapshots",
+        "ocr": "Tesseract with English data"
+      },
       "sideEffects": "read",
       "browserEffects": "Creates and closes a temporary foreground tab",
       "authorization": "Open and close a new tab in the selected Pinduoduo container and use the merchant page's date filters. Read the displayed cards and the page's normal trend response."
     },
     "data routes": {
       "description": "List signed read definitions shipped by the CLI.",
-      "options": {"--json": {"type": "boolean"}},
+      "options": {
+        "--json": {
+          "type": "boolean"
+        }
+      },
       "sideEffects": "none"
     },
     "data schema": {
       "description": "Inspect the selected signed route and its parameter and response contract.",
-      "options": {"--operation": {"type": "string", "required": true}, "--json": {"type": "boolean"}},
+      "options": {
+        "--operation": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
       "sideEffects": "none"
     },
     "data read": {
       "description": "Execute a signed read with the selected Ecom container's native session.",
       "options": {
-        "--operation": {"type": "string", "required": true},
-        "--container": {"type": "string", "required": true},
-        "--params-json": {"type": "string"},
-        "--profile": {"type": "string"},
-        "--instance": {"type": "string"},
-        "--json": {"type": "boolean"}
+        "--operation": {
+          "type": "string",
+          "required": true
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--params-json": {
+          "type": "string"
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
       },
-      "requires": {"signedDataReadProtocol": 1},
+      "requires": {
+        "signedDataReadProtocol": 1
+      },
       "sideEffects": "none",
       "authorization": "Signed read using the selected store's Ecom session. Authentication stays inside the browser."
     },
@@ -991,7 +1060,8 @@
         "rows": "Row arrays in column order, omitted from stdout with --out",
         "returnedItemIds": "Unique product IDs returned for the requested dates",
         "rowCount": "Verified business rows",
-        "dataStatus": "data, empty, or all-null-placeholder",
+        "dataStatus": "data, empty, or all-null-placeholder. A placeholder-only export becomes empty when the same saved report preview explicitly confirms zero total records.",
+        "placeholderRows": "Export placeholder count. Zero for confirmed empty results.",
         "device": "The platform terminal scope: overall, pc or wireless"
       },
       "requires": {

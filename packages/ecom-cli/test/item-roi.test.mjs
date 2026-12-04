@@ -219,12 +219,19 @@ test('item overall decoder validates date ranges without changing platform perio
 });
 
 
-test('legacy item traffic reads expanded headers and confirms deletion in the originating dataset', async () => {
+test('item table reads validate export status and confirm deletion in the originating dataset', async () => {
   const container = {id:'shop-id',name:'Example'};
   const date = '2026-11-30';
   const reportId = '42';
   const options = {container:container.name,dataset:'traffic-source','report-id':reportId};
   let deleted = false;
+  const columns = ['统计日期','店铺名称','商品ID','一级流量来源','二级流量来源','三级流量来源'];
+  const emptyPreview = {pageNo:1,totalSize:0,rows:[],columns,shopIds:null};
+  let previewResponse = {code:200,data:emptyPreview};
+  let previewCalls = 0;
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('data');
+  sheet.addRow(columns);
   const metadata = {
     id:reportId,channelName:'天猫淘宝',dataPlatform:'生意参谋',dataType:'商品',
     dataDimension:'流量来源',dateType:'day',startDate:date,endDate:date,
@@ -242,6 +249,10 @@ test('legacy item traffic reads expanded headers and confirms deletion in the or
         case 'queryDownloadUrl.json': return {data:{code:200,data:{
           status:'1',url:'https://one-fetch-report.oss-cn-zhangjiakou.aliyuncs.com/reports/fixture.xlsx',
         }}};
+        case 'preview.json':
+          assert.equal(new URL(url).searchParams.get('reportId'),reportId);
+          previewCalls++;
+          return {data:previewResponse};
         default: throw new Error('Unexpected report endpoint');
       }
     },
@@ -259,16 +270,48 @@ test('legacy item traffic reads expanded headers and confirms deletion in the or
       return {containerId:container.id,businessOperation:'sycm.report.item-tables-'+payload.action,
         httpStatus:200,data:{code:200,data}};
     },
-    fetch:async()=>new Response(Buffer.from('fixture')),
-    parseWorkbook:async (_buffer,scope)=>{
+    fetch:async()=>new Response(await workbook.xlsx.writeBuffer()),
+    parseWorkbook:async (buffer,scope)=>{
       assert.deepEqual(scope.fieldNames,['商品ID','一级流量来源','二级流量来源','三级流量来源']);
-      return {rows:[],rowCount:0,dataStatus:'empty'};
+      return parseItemRoiWorkbook(buffer,scope);
     },
   };
   const result = await readItemRoiReport(options,deps,true);
   assert.equal(result.dataset,'traffic-source');
   assert.equal(result.sourceShopId,'11');
   assert.equal(result.dataStatus,'empty');
+  assert.equal(previewCalls,0);
+
+  const statuses = async () => {
+    const {dataStatus,rowCount,placeholderRows,rows} = await readItemRoiReport(options,deps,true);
+    return {dataStatus,rowCount,placeholderRows,rows};
+  };
+  const placeholder = columns.map(()=>'NULL');
+  sheet.addRow(placeholder);
+  assert.deepEqual(await statuses(),{dataStatus:'empty',rowCount:0,placeholderRows:0,rows:[]});
+  assert.equal(previewCalls,1);
+  const unconfirmed = {dataStatus:'all-null-placeholder',rowCount:0,placeholderRows:1,rows:[]};
+  for (const preview of [
+    {...emptyPreview,totalSize:30},
+    {...emptyPreview,totalSize:null},
+    {...emptyPreview,rows:[placeholder]},
+    {...emptyPreview,columns:['other report']},
+    {...emptyPreview,shopIds:['12']},
+  ]) {
+    previewResponse = {code:200,data:preview};
+    assert.deepEqual(await statuses(),unconfirmed);
+  }
+  previewResponse = {data:emptyPreview};
+  assert.deepEqual(await statuses(),unconfirmed);
+  previewResponse = {code:500,message:'请登录'};
+  await assert.rejects(statuses(),{code:'AUTH_REQUIRED'});
+  previewResponse = {code:403,message:'权限不足'};
+  await assert.rejects(statuses(),{code:'PERMISSION_REQUIRED'});
+  const callsBeforeData = previewCalls;
+  const row = [date,'Example','999349616151','一级','二级','三级'];
+  sheet.getRow(2).values = row;
+  assert.deepEqual(await statuses(),{dataStatus:'data',rowCount:1,placeholderRows:0,rows:[row]});
+  assert.equal(previewCalls,callsBeforeData);
   await assert.rejects(cleanupItemRoiReport({...options,dataset:'traffic-audience'},deps,true),{code:'REPORT_MISMATCH'});
   assert.equal(deleted,false);
   assert.equal((await cleanupItemRoiReport(options,deps,true)).temporaryReportDeleted,true);

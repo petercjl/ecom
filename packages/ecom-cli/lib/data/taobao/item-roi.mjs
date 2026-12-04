@@ -152,7 +152,9 @@ async function target(options, deps, overall) {
     if (dataset && route === 'getReportById' && String(result.data?.code) === '404') {
       throw fail('REPORT_NOT_FOUND','The platform cannot find the report');
     }
-    return businessResponse(result.data).data;
+    const response = businessResponse(result.data);
+    if (route === 'preview' && ![0,200,'0','200','SUCCESS'].includes(response.code)) return null;
+    return response.data;
   }
   function requireProtocol() {
     if (connection.endpoint[dataset ? 'sycmItemTableReportProtocol' : overall ? 'sycmItemOverallReportProtocol' : 'sycmRoiReportProtocol'] !== 1) {
@@ -472,6 +474,25 @@ async function overallReportFields(current, definition) {
   throw fail('REPORT_FIELD_MISMATCH','The report does not match a complete terminal field set in the current catalog');
 }
 
+async function previewConfirmsEmpty(read, reportId, sourceShopId, columns) {
+  let preview;
+  try {
+    // The saved report ID binds the preview to the already validated report definition.
+    preview = await read('preview', {reportId});
+  } catch (error) {
+    if (['BUSINESS_REQUEST_FAILED','BUSINESS_RESPONSE_INVALID','OPERATION_TIMEOUT'].includes(error.code)) return false;
+    throw error;
+  }
+  if (preview?.totalSize !== 0 || preview.pageNo !== 1 ||
+      !Array.isArray(preview.rows) || preview.rows.length !== 0 ||
+      !Array.isArray(preview.columns) || preview.columns.length !== columns.length ||
+      !columns.every((column,index) => preview.columns[index] === column)) return false;
+  // The platform can omit shop IDs in a zero-row preview. Validate them when supplied.
+  return preview.shopIds == null ||
+    (Array.isArray(preview.shopIds) && preview.shopIds.length === 1 &&
+      normalizeSourceShopId(preview.shopIds[0]) === sourceShopId);
+}
+
 export async function readItemRoiReport(options, deps = {}, overall = false) {
   validateItemRoiOptions('read', options, overall);
   if (options.out && exists(options.out)) throw fail('OUTPUT_EXISTS', 'Choose a new output path for the JSON result');
@@ -489,6 +510,11 @@ export async function readItemRoiReport(options, deps = {}, overall = false) {
     ...(fieldScope ? {fieldNames:fieldScope.fieldNames,dateType:definition.dateType} : {}),
   });
   const {rows, ...summary} = data;
+  if (current.dataset && summary.dataStatus === 'all-null-placeholder' &&
+      await previewConfirmsEmpty(current.read,reportId,shop.sourceShopId,summary.columns)) {
+    summary.dataStatus = 'empty';
+    summary.placeholderRows = 0;
+  }
   const result = {
     ok:true, schemaVersion:1, ...current.publicTarget, page:current.page, reportId,
     requestedPeriod:{startDate,endDate}, requestedItemIds:itemIds, ...summary,
