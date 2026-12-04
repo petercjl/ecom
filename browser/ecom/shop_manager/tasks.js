@@ -43,7 +43,7 @@ const node = (tag, text) => {
 
 let current = []
 let actionPending = false
-let refreshPending = false
+let refreshPending
 let loaded = false
 let pollError = false
 
@@ -96,9 +96,7 @@ function render() {
   $('empty').hidden = !loaded || rows.length > 0
 }
 
-async function refresh() {
-  if (refreshPending) return
-  refreshPending = true
+async function loadTasks() {
   try {
     const result = await command({method: 'task.list'})
     if (!result.ok) throw new Error(result.error?.code)
@@ -115,8 +113,13 @@ async function refresh() {
     pollError = true
     message(errors[error.message] ?? t('暂时无法读取任务。', 'Tasks could not be loaded.'), true)
   } finally {
-    refreshPending = false
+    refreshPending = undefined
   }
+}
+
+function refresh() {
+  refreshPending ??= loadTasks()
+  return refreshPending
 }
 
 async function act(task, action) {
@@ -137,8 +140,9 @@ async function act(task, action) {
     failed = true
     notice = errors[error.message] ?? t('操作未完成，请刷新任务状态。', 'The action did not complete. Refresh the task status.')
   } finally {
-    actionPending = false
+    await refreshPending
     await refresh()
+    actionPending = false
     if (notice) message(notice, failed)
   }
 }

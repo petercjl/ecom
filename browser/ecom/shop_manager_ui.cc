@@ -88,10 +88,10 @@ class MemoryHandler final : public content::WebUIMessageHandler {
   }
  private:
   void TaskPanelCommand(const base::ListValue& args) {
+    const auto& page = web_ui()->GetWebContents()->GetLastCommittedURL();
     if (args.size() != 2 || !args[0].is_string() || !args[1].is_string() ||
-        args[1].GetString().size() > 2048 ||
-        web_ui()->GetWebContents()->GetLastCommittedURL().path_piece() !=
-            "/tasks.html") {
+        args[1].GetString().size() > 2048 || page.host() != kShopManagerHost ||
+        page.path() != "/tasks.html") {
       return;
     }
     auto request =
