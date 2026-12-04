@@ -18,7 +18,7 @@ const scalar = value => typeof value === 'string' || typeof value === 'boolean' 
   (typeof value === 'number' && Number.isFinite(value)) ? value : null;
 const fields = (row, keys) => Object.fromEntries(keys.map(key => [key, scalar(row?.[key])]));
 const orderFields = [
-  'tradeId', 'tradeNo', 'tid', 'shopId', 'shopName', 'platformName',
+  'tradeId', 'tradeNo', 'tid', 'shopId', 'shopName', 'platformId', 'platformName',
   'warehouseId', 'warehouseName', 'tradeStatus', 'tradeStatusFrontText',
   'refundStatus', 'refundStatusText', 'tradeTime', 'payTime', 'consignTime',
   'goodsCount', 'paid', 'realAmount', 'refundAmount', 'goodsCost',
@@ -26,6 +26,7 @@ const orderFields = [
 ];
 const itemFields = [
   'id', 'tradeItemId', 'srcTid', 'srcOid', 'skuId', 'skuNo', 'skuName',
+  'apiSpuId', 'platSpuNo', 'apiSkuId',
   'spuNo', 'spuName', 'suiteNo', 'suiteNum', 'skuNum', 'refundNum',
   'shareAmount', 'paid', 'giftType', 'tradeStatusName', 'refundStatusName',
   'goodsCost', 'refCostPrice', 'skuRefCostPrice', 'suiteRefCostPrice',

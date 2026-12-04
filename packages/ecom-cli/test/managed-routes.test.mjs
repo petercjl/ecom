@@ -65,7 +65,8 @@ test('ERP order route validates times and preserves order and line cost separate
     request:async () => ({data:{success:true,errorCode:200,data:{
       currentPage:1,pageSize:50,totalCount:1,totalPage:1,data:[{
         tradeId:'sample',goodsCost:'0.00',refCostPrice:'14.46',receiverAddress:'private',
-        orderItemList:[{skuNum:3,goodsCost:'14.46',refCostPrice:'4.82',buyerPhone:'private'}],
+        orderItemList:[{apiSpuId:'18000000000000001',platSpuNo:'external-number',apiSkuId:'10001',
+          skuNum:3,goodsCost:'14.46',refCostPrice:'4.82',buyerPhone:'private'}],
       }],
     }}}),
   };
@@ -74,6 +75,9 @@ test('ERP order route validates times and preserves order and line cost separate
   assert.equal(data.orders[0].goodsCost,'0.00');
   assert.equal(data.orders[0].items[0].goodsCost,'14.46');
   assert.equal(data.orders[0].items[0].refCostPrice,'4.82');
+  assert.equal(data.orders[0].items[0].apiSpuId,'18000000000000001');
+  assert.equal(data.orders[0].items[0].platSpuNo,'external-number');
+  assert.equal(data.orders[0].items[0].apiSkuId,'10001');
   assert.ok(!JSON.stringify(data).includes('private'));
   await assert.rejects(readDataRoute({
     ...query,'params-json':JSON.stringify({...period,payTimeBegin:'2026-02-30 00:00:00'}),

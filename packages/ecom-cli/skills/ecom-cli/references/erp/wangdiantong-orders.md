@@ -30,6 +30,12 @@ ecom-cli data read --operation data.wangdiantong-orders --container ERP_CONTAINE
 
 样本中部分已取消、全额退款的行仍有参考成本单价，行成本为零。计算时保留取消、退款、赠品和组合装标记，区分零值和缺失值。对明细缺失或口径未经验证的订单保留待核实状态，避免用单价乘原始数量覆盖平台行成本。随单返回的商品成本与财务实际出库或结算成本仍需按各自报表口径核实。
 
+## 按月核算单个商品
+
+用月份的北京时间付款范围读完分页。限定平台和 ERP 店铺 `shopId`，用订单行的 `apiSpuId` 匹配销售渠道提供的平台商品 ID。同一商品的规格用 `apiSkuId` 区分。将 `platSpuNo` 和 ERP 内部的 `skuId`、`skuNo` 保留作核对，各字段按自身含义匹配。
+
+以 ERP 订单与订单行标识查重，只汇总匹配行的 `goodsCost`。用 `srcTid`、`srcOid` 与平台订单和子单对账，混合订单仅计目标商品的明细行。分别记录不同订单状态、缺失成本及分页覆盖。销售额、退款、其他成本采用同一店铺、商品和统计期的口径。
+
 ## 网页接口
 
 固定向 `https://erp.huice.com/api/main/oms/tradeQuery/query` 发起只读 JSON POST。签名定义固定 `pageTab=ALL_ORDER` 和总数查询。要求平台响应 `success=true`、`errorCode=200`，并校验订单列表和分页元数据。CLI 返回订单、订单明细及成本字段，收件资料和备注不进入结果。
