@@ -532,6 +532,24 @@
         "OPERATION_TIMEOUT"
       ]
     },
+    "taobao qianniu-products": {
+      "description": "Read the Qianniu My Products on-sale table, including creation and publication time when the shop exposes both.",
+      "options": {
+        "--container": {"type": "string", "required": true},
+        "--item-ids": {"type": "string"},
+        "--title": {"type": "string"},
+        "--seller-code": {"type": "string"},
+        "--pages": {"type": "integer", "minimum": 1, "maximum": 40},
+        "--all": {"type": "boolean"},
+        "--profile": {"type": "string"},
+        "--instance": {"type": "string"},
+        "--json": {"type": "boolean"}
+      },
+      "requires": {"qianniuProductsProtocol": 1},
+      "sideEffects": "read",
+      "browserEffects": "Reads the shop page in a browser-owned background context without creating tabs",
+      "authorization": "Read the official My Products page in the selected Taobao or Tmall container."
+    },
     "pinduoduo product-overview": {
       "description": "Read the eight displayed 商品概况 metrics and matching trend for an exact Shanghai date or inclusive range.",
       "options": {

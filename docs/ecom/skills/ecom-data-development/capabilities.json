@@ -57,16 +57,17 @@
       }
     },
     {
-      "id": "browser.verify-dev-read",
-      "purpose": "在固定 Dev 实例和容器内验证真实 CLI 读取",
+      "id": "browser.verify-selected-read",
+      "purpose": "在选定的正式版或 Dev 实例与容器内验证真实 CLI 读取",
       "required": true,
       "required_features": [
         "stable-container-id",
         "native-mailbox",
-        "structured-read-result"
+        "structured-read-result",
+        "no-visible-tab-read"
       ],
       "input_fields": [
-        "dev-profile",
+        "instance-selector",
         "container-selector",
         "operation",
         "query"
@@ -81,7 +82,7 @@
         "network": "registered read-only operation",
         "external_mutation": false,
         "may_cost_money": false,
-        "authorization": "Run a registered read in the selected Dev container."
+        "authorization": "Run a registered read in the selected Ecom container."
       }
     }
   ]

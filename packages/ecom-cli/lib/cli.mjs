@@ -14,6 +14,7 @@ import {source,status,installSkill,checkUpdate,updateInstall} from './maintenanc
 import {installBrowser} from './browser/install.mjs';
 import {dataRoutes,dataRouteSchema,readDataRoute} from './data/managed-routes.mjs';
 import {productOverview,productPeriod} from './data/pinduoduo/product-overview.mjs';
+import {qianniuProducts,qianniuProductsOptions} from './data/taobao/qianniu-products.mjs';
 import {openDesktopShop} from './login/open-shop.mjs';
 import {desktopDependency} from './login/desktop-runtime.mjs';
 import {inventory,operationSchema,runRead,openOperation,planMutation,showPlan,authorizePlan,nativeRegistryHash} from './data/taobao/sycm.mjs';
@@ -30,8 +31,8 @@ export function parse(argv) {
     if(word==='--version'&&argv.length===1){positions.push('version');continue;}
     const key=word.slice(2);
     if(Object.hasOwn(options,key)) throw fail('INVALID_ARGUMENT','Duplicate option '+word);
-    if(['json','help','yes','foreground','fixture','recover-login'].includes(key))options[key]=true;
-    else if(['from-package','rule-json','rule-id','rule-ids-json','transform','expected-revision','agent','target','profile','instance','name','version','container','window-id','url','method','operation','params-json','plan','confirm','service','keyword','via','manifest','account-id','preparation','digest','fixture-port','tab','expected-page-version','operation-id','enabled','idle-seconds','keep-awake','lazy-startup','max-background','output','cdp-method','cdp-target','item-id','item-ids','date','start-date','end-date','date-type','device','dataset','filters-json','report-id','out'].includes(key)&&argv[i+1]&&!argv[i+1].startsWith('--')) options[key]=argv[++i];
+    if(['json','help','yes','foreground','fixture','recover-login','all'].includes(key))options[key]=true;
+    else if(['from-package','rule-json','rule-id','rule-ids-json','transform','expected-revision','agent','target','profile','instance','name','version','container','window-id','url','method','operation','params-json','plan','confirm','service','keyword','via','manifest','account-id','preparation','digest','fixture-port','tab','expected-page-version','operation-id','enabled','idle-seconds','keep-awake','lazy-startup','max-background','output','cdp-method','cdp-target','item-id','item-ids','date','start-date','end-date','date-type','device','dataset','filters-json','report-id','out','pages','title','seller-code'].includes(key)&&argv[i+1]&&!argv[i+1].startsWith('--')) options[key]=argv[++i];
     else throw fail('INVALID_ARGUMENT','Unknown option or missing value: '+word);
   }
   let command=positions.join(' ')||'help';
@@ -75,12 +76,13 @@ export function parse(argv) {
   if(command==='data read'&&!options.container?.trim())throw fail('INVALID_ARGUMENT','Specify --container');
   if(['data schema','data read'].includes(command)&&!options.operation)throw fail('INVALID_ARGUMENT','Specify --operation');
   if(command==='pinduoduo product-overview')productPeriod(options);
+  if(command==='taobao qianniu-products')qianniuProductsOptions(options);
   return {command,options,requested};
 }
 export async function main(argv) {
   const {command,options,requested}=parse(argv);
   if(command.startsWith('routing ')){const update=await checkUpdate({automatic:true});if(update.available)process.stderr.write('Ecom CLI update available: '+update.latest+'\n');return routingCommand(command.slice(8),options);}
-  if(command==='help')return {ok:true,package:pkg.name,version:pkg.version,usage:'ecom-cli browser install | routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled | containers list|inspect|verify | shops open|open-login|login-status | taobao search | xhs search --via page | xhs note preflight|open|upload|fill|verify|status|prepare|submit | item media | cdp endpoint|tabs|call | page read | media download | session request | data routes|schema|read | pinduoduo product-overview | sycm operations|schema|run|open|capabilities|item-roi catalog|create|read|cleanup|item-overall catalog|create|read|cleanup|item-report list|catalog|create|read|cleanup|mutation plan|show|apply | skill source|status|install|update|migrate | update check|install | doctor; use help --json for required options',...capabilities(),...(capabilities().commandContracts[requested]??{})};
+  if(command==='help')return {ok:true,package:pkg.name,version:pkg.version,usage:'ecom-cli browser install | routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled | containers list|inspect|verify | shops open|open-login|login-status | taobao search|qianniu-products | xhs search --via page | xhs note preflight|open|upload|fill|verify|status|prepare|submit | item media | cdp endpoint|tabs|call | page read | media download | session request | data routes|schema|read | pinduoduo product-overview | sycm operations|schema|run|open|capabilities|item-roi catalog|create|read|cleanup|item-overall catalog|create|read|cleanup|item-report list|catalog|create|read|cleanup|mutation plan|show|apply | skill source|status|install|update|migrate | update check|install | doctor; use help --json for required options',...capabilities(),...(capabilities().commandContracts[requested]??{})};
   if(command==='item media')return collectItemMedia(options);
   if(command.startsWith('cdp '))return cdpCommand(command.slice(4),options);
   if(pageCommands.includes(command))return pageCommand(command,options);
@@ -122,6 +124,7 @@ export async function main(argv) {
   if(command==='data routes')return dataRoutes();
   if(command==='data schema')return dataRouteSchema(options.operation);
   if(command==='pinduoduo product-overview')return productOverview(options);
+  if(command==='taobao qianniu-products')return qianniuProducts(options);
   if(command==='data read'){
     const update=await checkUpdate({automatic:true});
     if(update.available)process.stderr.write('Ecom CLI update available: '+update.latest+'\n');
@@ -137,7 +140,7 @@ export async function main(argv) {
     return authorizePlan(options);
   }
   if(command==='doctor') {
-    let instance,error;try{const found=discover(options);instance={id:found.endpoint.instanceId,pid:found.endpoint.pid,channel:found.channel,businessReadProtocol:found.endpoint.businessReadProtocol??0,businessRouteProtocol:found.endpoint.businessRouteProtocol??0,signedDataReadProtocol:found.endpoint.signedDataReadProtocol??0,sycmRoiReportProtocol:found.endpoint.sycmRoiReportProtocol??0,sycmItemOverallReportProtocol:found.endpoint.sycmItemOverallReportProtocol??0,sycmItemTableReportProtocol:found.endpoint.sycmItemTableReportProtocol??0,signedBusinessRouteProtocol:found.endpoint.signedBusinessRouteProtocol??0,businessPageOpenProtocol:found.endpoint.businessPageOpenProtocol??0,taobaoSearchProtocol:found.endpoint.taobaoSearchProtocol??0,xhsNoteProtocol:found.endpoint.xhsNoteProtocol??0,xhsNoteReviewProtocol:found.endpoint.xhsNoteReviewProtocol??0,businessRegistryMatches:found.endpoint.businessReadRegistryHash===nativeRegistryHash()};}catch(e){error={code:e.code,message:e.message};}
+    let instance,error;try{const found=discover(options);instance={id:found.endpoint.instanceId,pid:found.endpoint.pid,channel:found.channel,businessReadProtocol:found.endpoint.businessReadProtocol??0,businessRouteProtocol:found.endpoint.businessRouteProtocol??0,signedDataReadProtocol:found.endpoint.signedDataReadProtocol??0,sycmRoiReportProtocol:found.endpoint.sycmRoiReportProtocol??0,sycmItemOverallReportProtocol:found.endpoint.sycmItemOverallReportProtocol??0,sycmItemTableReportProtocol:found.endpoint.sycmItemTableReportProtocol??0,signedBusinessRouteProtocol:found.endpoint.signedBusinessRouteProtocol??0,businessPageOpenProtocol:found.endpoint.businessPageOpenProtocol??0,qianniuProductsProtocol:found.endpoint.qianniuProductsProtocol??0,taobaoSearchProtocol:found.endpoint.taobaoSearchProtocol??0,xhsNoteProtocol:found.endpoint.xhsNoteProtocol??0,xhsNoteReviewProtocol:found.endpoint.xhsNoteReviewProtocol??0,businessRegistryMatches:found.endpoint.businessReadRegistryHash===nativeRegistryHash()};}catch(e){error={code:e.code,message:e.message};}
     let desktop;
     try { const dependency=desktopDependency();desktop=dependency?{available:true,version:dependency.version}:{available:false,code:'PLATFORM_UNSUPPORTED'}; }
     catch(e) { desktop={available:false,code:e.code??'DESKTOP_DEPENDENCY_UNAVAILABLE'}; }

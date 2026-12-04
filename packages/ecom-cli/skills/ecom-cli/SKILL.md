@@ -97,7 +97,7 @@ Use this branch for ordinary image notes in a specified Xiaohongshu container. T
 
 ## Registered business operations
 
-For 商品首次上架时间 or the 上架时间 column in 观数「智能选款」, load the [first listing date reference](references/queries/alimama-item-first-listed.md). Read the shop's Alimama material pages and match the requested product by item ID.
+For the shop product list, 商品创建时间, or 商品发布时间, use [Qianniu My Products](references/queries/qianniu-products.md). Return creation and publication times separately and leave publication time unset when the page omits it. For the explicitly requested 上架时间 column in 观数「智能选款」, load the [first listing date reference](references/queries/alimama-item-first-listed.md). Read the shop's Alimama material pages and match the requested product by item ID.
 
 For 「生意参谋 → 自助分析 → 取数报表 → 商品 → 经营投产比」, load the [item ROI route](references/queries/sycm-item-roi.md) on demand at operation selection. It coordinates the item ROI catalog, creation, full read, and cleanup commands. Return to result validation once the run has a read result and a separate cleanup disposition. Keep unrelated references and maintenance provenance deferred.
 

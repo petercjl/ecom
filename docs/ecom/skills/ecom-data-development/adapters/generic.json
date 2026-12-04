@@ -39,18 +39,19 @@
       "limitations": "Native Dev build and acceptance require a supported project development host."
     },
     {
-      "capability_id": "browser.verify-dev-read",
+      "capability_id": "browser.verify-selected-read",
       "features": [
         "stable-container-id",
         "native-mailbox",
-        "structured-read-result"
+        "structured-read-result",
+        "no-visible-tab-read"
       ],
       "status": "implemented",
       "implementation": {
         "kind": "cli",
-        "contract": "Candidate ecom-cli against a named Ecom Dev instance"
+        "contract": "Candidate ecom-cli against the selected Ecom instance and container"
       },
-      "discovery": "Use doctor, containers list and the verified project Dev profile.",
+      "discovery": "Use doctor and containers list. Select stable by default or the requested Dev profile. Verify the read leaves existing visible windows and tab selection untouched.",
       "permissions": "Project scope and the selected shop session.",
       "normalization": "Preserve actual identity, result or error. Redact credentials and private samples.",
       "limitations": "Native Dev build and acceptance require a supported project development host."

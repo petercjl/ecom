@@ -14,6 +14,7 @@
 #include "base/timer/timer.h"
 #include "base/values.h"
 #include "brave/browser/ecom/memory_actions.h"
+#include "brave/browser/ecom/qianniu_products_page.h"
 #include "brave/browser/ecom/taobao_search_page.h"
 #include "brave/browser/ecom/url_routing_rules.h"
 #include "brave/components/containers/content/browser/storage_partition_utils.h"
@@ -25,6 +26,8 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/site_instance.h"
 #include "content/public/browser/storage_partition_config.h"
 #include "content/public/browser/web_contents.h"
 #include "mojo/public/cpp/bindings/remote.h"
@@ -46,12 +49,37 @@ inline bool IsPageReadUrl(const GURL& url) {
 class PageRead {
  public:
   using Reply = base::OnceCallback<void(base::DictValue)>;
-  enum class Mode { kRead, kDownload, kTaobaoSearch };
+  enum class Mode { kRead, kDownload, kTaobaoSearch, kQianniuProducts };
 
-  PageRead(std::string container, GURL url, Mode mode, Reply reply);
+  PageRead(std::string container, GURL url, Mode mode, Reply reply,
+           std::string settings = "{}");
   ~PageRead();
 
   void Start(Profile* profile) {
+    if (mode_ == Mode::kQianniuProducts) {
+      const auto partition = content::StoragePartitionConfig::Create(
+          profile, containers::kContainersStoragePartitionDomain, container_,
+          false);
+      content::WebContents::CreateParams params(
+          profile, content::SiteInstance::CreateForFixedStoragePartition(
+                       profile, url_, partition));
+      params.initially_hidden = true;
+      params.is_never_composited = true;
+      hidden_page_ = content::WebContents::Create(params);
+      if (containers::GetContainerIdForWebContents(hidden_page_.get()) !=
+          container_) {
+        Fail("CONTAINER_NAVIGATION_FAILED");
+        return;
+      }
+      page_ = hidden_page_->GetWeakPtr();
+      page_->SetAudioMuted(true);
+      page_->GetController().LoadURLWithParams(
+          content::NavigationController::LoadURLParams(url_));
+      timer_.Start(FROM_HERE, base::Minutes(4),
+                   base::BindOnce(&PageRead::TimedOut, weak_.GetWeakPtr()));
+      Poll();
+      return;
+    }
     BrowserWindowInterface* target = nullptr;
     ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
         [&](BrowserWindowInterface* browser) {
@@ -101,6 +129,26 @@ class PageRead {
   void Poll() {
     if (!page_) {
       Fail("PAGE_CLOSED");
+      return;
+    }
+    if (mode_ == Mode::kQianniuProducts) {
+      const GURL& current = page_->GetLastCommittedURL();
+      if (current.SchemeIs("https") &&
+          (current.host() == "login.taobao.com" ||
+           current.host() == "login.tmall.com" ||
+           current.host() == "passport.taobao.com")) {
+        Fail("QIANNIU_LOGIN_REQUIRED");
+        return;
+      }
+      if (SameTarget() && page_->GetPrimaryMainFrame()->IsRenderFrameLive()) {
+        page_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
+            std::u16string(kReadQianniuProducts) + u"(" +
+                base::UTF8ToUTF16(settings_) + u")",
+            base::BindOnce(&PageRead::OnRead, weak_.GetWeakPtr()),
+            ISOLATED_WORLD_ID_CHROME_INTERNAL);
+        return;
+      }
+      Wait();
       return;
     }
     if (mode_ == Mode::kTaobaoSearch) {
@@ -180,6 +228,23 @@ class PageRead {
       return;
     }
     auto& data = parsed->GetDict();
+    if (mode_ == Mode::kQianniuProducts) {
+      const auto* state = data.FindString("state");
+      if (state && *state == "error") {
+        const auto* code = data.FindString("code");
+        Fail(code ? code->c_str() : "QIANNIU_PAGE_LAYOUT_CHANGED");
+        return;
+      }
+      if (state && *state == "done") {
+        data.Remove("state");
+        data.Set("ok", true);
+        data.Set("visibleTabsCreated", false);
+        Finish(std::move(data));
+        return;
+      }
+      Wait();
+      return;
+    }
     if (mode_ == Mode::kTaobaoSearch) {
       OnSearchRead(data);
       return;
@@ -349,6 +414,10 @@ class PageRead {
   }
 
   void TimedOut() {
+    if (mode_ == Mode::kQianniuProducts) {
+      Fail("QIANNIU_LIST_UNAVAILABLE");
+      return;
+    }
     if (mode_ == Mode::kTaobaoSearch) {
       FinishSearch(!SameTarget() ? "target-unavailable"
                                  : search_loading_ ? "loading-timeout"
@@ -369,7 +438,10 @@ class PageRead {
     timer_.Stop();
     poll_.Stop();
     bool close_requested = false;
-    if (SameTarget()) {
+    if (hidden_page_) {
+      hidden_page_.reset();
+      close_requested = true;
+    } else if (SameTarget()) {
       ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
           [&](BrowserWindowInterface* browser) {
             auto* tabs = browser->GetTabStripModel();
@@ -390,6 +462,7 @@ class PageRead {
   const std::string container_;
   const GURL url_;
   const Mode mode_;
+  const std::string settings_;
   Reply reply_;
   std::string title_;
   bool search_loading_ = true;
@@ -397,6 +470,7 @@ class PageRead {
   base::ListValue search_products_;
   base::TimeTicks started_;
   base::WeakPtr<content::WebContents> page_;
+  std::unique_ptr<content::WebContents> hidden_page_;
   base::ScopedClosureRunner protection_;
   base::OneShotTimer timer_;
   base::OneShotTimer poll_;
@@ -405,10 +479,11 @@ class PageRead {
   base::WeakPtrFactory<PageRead> weak_{this};
 };
 inline PageRead::PageRead(std::string container, GURL url, Mode mode,
-           Reply reply)
+           Reply reply, std::string settings)
       : container_(std::move(container)),
         url_(std::move(url)),
         mode_(mode),
+        settings_(std::move(settings)),
         reply_(std::move(reply)) {}
 
 inline PageRead::~PageRead() = default;

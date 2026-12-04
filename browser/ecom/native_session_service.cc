@@ -56,6 +56,7 @@
 #include "brave/browser/ecom/memory_snapshot.h"
 #include "brave/browser/ecom/memory_actions.h"
 #include "brave/browser/ecom/page_read.h"
+#include "brave/browser/ecom/qianniu_products_page.h"
 #include "brave/browser/ecom/shop_container_service.h"
 #include "brave/browser/ecom/sycm_read_registry.h"
 #if BUILDFLAG(IS_MAC)
@@ -396,6 +397,7 @@ class NativeSessionService final : public ProfileObserver {
       metadata.Set("sycmItemTableReportProtocol", 1);
       metadata.Set("xhsPageSearchProtocol", 1);
       metadata.Set("backgroundPageProtocol", 1);
+      metadata.Set("qianniuProductsProtocol", 1);
       metadata.Set("taobaoSearchProtocol", 1);
       if (SupportsSignedBusinessRoutes()) {
         metadata.Set("signedBusinessRouteProtocol", 1);
@@ -580,7 +582,12 @@ class NativeSessionService final : public ProfileObserver {
       request.Set("url", TaobaoSearchPageUrl(*keyword).spec());
       method = request.FindString("method");
     }
-    const bool background_page = taobao_search ||
+    const bool qianniu_products = method && *method == "qianniu.products";
+    if (qianniu_products) {
+      request.Set("url", kQianniuProductsUrl);
+      method = request.FindString("method");
+    }
+    const bool background_page = taobao_search || qianniu_products ||
         (method && (*method == "page.read" || *method == "media.download"));
     if (background_page) {
       const auto* url = request.FindString("url");
@@ -663,13 +670,46 @@ class NativeSessionService final : public ProfileObserver {
         Fail(id, "BUSY");
         return;
       }
+      std::string settings = "{}";
+      if (qianniu_products) {
+        const int max_pages = request.FindInt("maxPages").value_or(0);
+        if (max_pages < 1 || max_pages > 40) {
+          Fail(id, "INVALID_ARGUMENT");
+          return;
+        }
+        auto fields = base::DictValue()
+                          .Set("maxPages", max_pages)
+                          .Set("all", request.FindBool("all").value_or(false));
+        for (const auto* key : {"title", "itemIds", "sellerCode"}) {
+          const auto* value = request.FindString(key);
+          if (!value)
+            continue;
+          if (value->empty() || value->size() > 2500 ||
+              value->find_first_of("\r\n\t") != std::string::npos ||
+              (std::string_view(key) == "itemIds" &&
+               value->find_first_not_of("0123456789,") != std::string::npos)) {
+            Fail(id, "INVALID_ARGUMENT");
+            return;
+          }
+          fields.Set(key, *value);
+        }
+        auto serialized = base::WriteJson(fields);
+        if (!serialized) {
+          Fail(id, "INVALID_ARGUMENT");
+          return;
+        }
+        settings = std::move(*serialized);
+      }
+      const PageRead::Mode mode =
+          qianniu_products ? PageRead::Mode::kQianniuProducts
+          : taobao_search  ? PageRead::Mode::kTaobaoSearch
+          : *method == "media.download" ? PageRead::Mode::kDownload
+                                        : PageRead::Mode::kRead;
       auto operation = std::make_unique<PageRead>(
-          *container_id, std::move(url),
-          taobao_search ? PageRead::Mode::kTaobaoSearch
-                        : *method == "media.download"
-                              ? PageRead::Mode::kDownload : PageRead::Mode::kRead,
+          *container_id, std::move(url), mode,
           base::BindOnce(&NativeSessionService::PageFinished,
-                         weak_.GetWeakPtr(), id));
+                         weak_.GetWeakPtr(), id),
+          std::move(settings));
       auto* task = operation.get();
       pages_.emplace(id, std::move(operation));
       task->Start(profile_);
