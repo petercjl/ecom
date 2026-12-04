@@ -11,7 +11,8 @@ import {callMailbox, discover} from '../packages/ecom-cli/lib/browser/session.mj
 
 const [profile, ...args] = process.argv.slice(2);
 const verifyPanel = args.includes('--panel');
-const [skillRoot] = args.filter(value => value !== '--panel');
+const verifyQuery = args.includes('--query');
+const [skillRoot] = args.filter(value => !['--panel', '--query'].includes(value));
 if (!profile || !path.isAbsolute(profile) || (skillRoot && !path.isAbsolute(skillRoot))) {
   throw new Error('Specify an absolute Ecom Dev profile and optionally an absolute installed Skill directory');
 }
@@ -19,6 +20,10 @@ const connection = discover({profile}, {allowFixedDevCdp:true});
 assert.equal(connection.channel, 'dev');
 assert.equal(connection.endpoint.shopTaskProtocol, 1);
 if (verifyPanel) assert.equal(connection.endpoint.shopTaskPanelProtocol, 1);
+if (verifyQuery) {
+  assert.ok(verifyPanel, 'Query validation requires --panel');
+  assert.equal(connection.endpoint.shopTaskQueryProtocol, 1);
+}
 const cli = skillRoot ? path.join(skillRoot, '.runtime', 'bin', 'ecom-cli.mjs')
   : fileURLToPath(new URL('../packages/ecom-cli/bin/ecom-cli.mjs', import.meta.url));
 const execute = promisify(execFile);
@@ -28,6 +33,48 @@ const tasks = new Set();
 let panel;
 
 const fixture = createServer((req, res) => {
+  if (req.url === '/products') {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end(`<!doctype html><title>Ecom task fixture - Products</title>
+      <h1>Shop products</h1><label>Product filter <input id="filter"></label>
+      <button id="query" type="button">Apply product filter</button>
+      <p id="query-loading" hidden>Loading products</p>
+      <table id="query-results"><thead><tr><th>Product</th></tr></thead>
+        <tbody><tr><td>Cached-900</td></tr></tbody></table>
+      <output id="query-empty" hidden>No matching products</output>
+      <section id="query-login" hidden>
+        <h2>Sign in required</h2><button id="login-confirm" type="button">Finish fixture login</button>
+      </section>
+      <script>
+        const filter = document.querySelector('#filter');
+        const loading = document.querySelector('#query-loading');
+        const results = document.querySelector('#query-results');
+        const empty = document.querySelector('#query-empty');
+        const login = document.querySelector('#query-login');
+        let signedIn = false;
+        document.querySelector('#login-confirm').onclick = () => {
+          signedIn = true;
+          login.hidden = true;
+        };
+        document.querySelector('#query').onclick = () => {
+          const value = filter.value;
+          if (value === 'slow') return; // The cached rows remain visible after dispatch.
+          loading.hidden = false;
+          window.finishFixtureQuery = () => {
+            delete window.finishFixtureQuery;
+            const needLogin = value === 'signed-out' && !signedIn;
+            const noRows = value === 'nothing';
+            results.hidden = needLogin || noRows;
+            empty.hidden = !noRows;
+            login.hidden = !needLogin;
+            if (!results.hidden) results.querySelector('td').textContent =
+              value === 'signed-out' ? 'After-login-200' : 'In-stock-100';
+            loading.hidden = true;
+          };
+        };
+      </script>`);
+    return;
+  }
   const seeded = req.url === '/seed';
   const sawSeed = req.headers.cookie?.includes(cookieName + '=yes');
   if (seeded) res.setHeader('Set-Cookie', cookieName + '=yes; Path=/; HttpOnly');
@@ -77,14 +124,16 @@ async function open(container, url) {
 }
 
 async function eventually(action, codes) {
+  let lastError;
   for (let attempt = 0; attempt < 40; attempt++) {
     try { return await action(); }
     catch (error) {
       if (!codes.includes(error.code)) throw error;
+      lastError = error;
       await delay(100);
     }
   }
-  throw new Error('Timed out waiting for fixture state');
+  throw new Error('Timed out waiting for fixture state', {cause:lastError});
 }
 
 const call = (task, method, params = {}) => run('cdp', 'call', '--cdp-target',
@@ -114,15 +163,23 @@ async function clickPanel(selector) {
     await call(panel, 'Input.dispatchMouseEvent', {type, ...position, button:'left', clickCount:1});
 }
 
-function panelRow(task, state, tabOpen = true) {
+function panelRow(task, state, tabOpen = true, queryProgress) {
   return eventually(async () => {
     const row = await evaluatePanel(`(() => {
       const row = document.querySelector('tr[data-task-id="${task.taskId}"]');
       return row ? {state:row.dataset.state, cells:[...row.cells].map(cell => cell.textContent),
+        step:row.querySelector('.task-query-step')?.textContent,
+        queryStatus:row.querySelector('[data-query-status]')?.dataset.queryStatus,
         controls:[...row.querySelectorAll('button')].map(button => button.dataset.action)} : null;
     })()`);
     if (row?.state !== state || row.controls.includes('show') !== tabOpen)
       throw Object.assign(new Error('Waiting for panel state: '+state), {code:'PANEL_LOADING'});
+    if (queryProgress && (row.step !== queryProgress.step || row.queryStatus !== queryProgress.status)) {
+      const agent = await run('task', 'status', '--task-id', task.taskId);
+      throw Object.assign(new Error(
+        `Waiting for ${queryProgress.step} / ${queryProgress.status}; panel ${row.step} / ${row.queryStatus}, CLI ${agent.step} / ${agent.queryStatus}`,
+      ), {code:'PANEL_LOADING'});
+    }
     assert.equal(row.cells[0], task.shopName);
     assert.ok(row.cells[1].includes('Ecom task fixture'));
     assert.ok(row.cells[1].includes('#'+task.tabId));
@@ -132,6 +189,10 @@ function panelRow(task, state, tabOpen = true) {
     assert.equal(agent.tabId, task.tabId);
     assert.equal(agent.panelState, row.state);
     assert.equal(agent.tabOpen, tabOpen);
+    if (queryProgress) {
+      assert.equal(agent.step, row.step);
+      assert.equal(agent.queryStatus, row.queryStatus);
+    }
     const owner = {running:'agent', waiting:'human', human:'human', completed:'completed'};
     assert.equal(agent.state, owner[row.state]);
     return row;
@@ -147,6 +208,58 @@ const find = (snap, name) => {
 };
 const action = (task, name, snap, ref, ...extra) => run('task', name,
   '--task-id', task.taskId, '--snapshot-id', snap.snapshotId, '--ref', ref, ...extra);
+
+async function verifyProductQueries(task, origin) {
+  await call(task, 'Page.navigate', {url:origin + '/products'});
+  await call(panel, 'Page.bringToFront');
+  async function filter(term, step, outcome, text) {
+    const before = await snapshot(task);
+    await action(task, 'fill', before, find(before, 'Product filter'),
+      '--params-json', JSON.stringify({value:term}));
+    const next = await snapshot(task);
+    const [receipt] = await Promise.all([
+      action(task, 'query', next, find(next, 'Apply product filter'), '--params-json',
+        JSON.stringify({
+          step, results:'#query-results', empty:'#query-empty', login:'#query-login',
+          loading:'#query-loading', timeoutMs:term === 'slow' ? 3600 : 8500,
+        })),
+      (async () => {
+        await panelRow(task, 'running', true, {step, status:'waiting'});
+        if (term !== 'slow') {
+          await eventually(async () => {
+            const {result} = await call(task, 'Runtime.evaluate', {
+              expression:"typeof window.finishFixtureQuery === 'function' && (window.finishFixtureQuery(), true)",
+              returnByValue:true,
+            });
+            if (!result.result.value)
+              throw Object.assign(new Error('Waiting for fixture query dispatch'), {code:'FIXTURE_LOADING'});
+          }, ['FIXTURE_LOADING']);
+        }
+      })(),
+    ]);
+    assert.equal(receipt.result.outcome, outcome);
+    assert.equal(receipt.queryStatus, outcome);
+    assert.equal(receipt.containerId, task.containerId);
+    if (text) assert.ok(receipt.result.text.includes(text));
+    await panelRow(task, outcome === 'login-required' ? 'waiting' : 'running',
+      true, {step, status:outcome});
+  }
+  await filter('in-stock', '筛选在售商品', 'results', 'In-stock-100');
+  await filter('slow', '等待慢查询', 'timeout');
+  await filter('nothing', '筛选无匹配商品', 'empty', 'No matching products');
+  const loginStep = '筛选需要登录的商品';
+  await filter('signed-out', loginStep, 'login-required');
+  await assert.rejects(snapshot(task), {code:'TASK_HUMAN_CONTROL'});
+  await clickPanel(`tr[data-task-id="${task.taskId}"] [data-action="handoff"]`);
+  await panelRow(task, 'human', true, {step:loginStep, status:'login-required'});
+  await call(task, 'Runtime.evaluate', {expression:"document.querySelector('#login-confirm').click()"});
+  await clickPanel(`tr[data-task-id="${task.taskId}"] [data-action="resume"]`);
+  await panelRow(task, 'running', true, {step:loginStep, status:'resumed'});
+  await filter('signed-out', '登录后重新筛选', 'results', 'After-login-200');
+  await run('task', 'finish', '--task-id', task.taskId);
+  await panelRow(task, 'completed', true, {step:'登录后重新筛选', status:'results'});
+  console.log('Product filter: results, explicit empty, timeout with cached rows, and login takeover all match the task panel.');
+}
 
 if (skillRoot) {
   const skill = await readFile(path.join(skillRoot, 'SKILL.md'), 'utf8');
@@ -278,6 +391,7 @@ try {
     await panelRow(second, 'running');
     console.log('Verified task panel entry, shop and tab identity, waiting, UI takeover and return, and completed state.');
   }
+  if (verifyQuery) await verifyProductQueries(second, origin);
   console.log('Verified separate container cookies, snapshot/fill/click, stale references, handoff, blocked agent actions and resume.');
 } catch (error) {
   failure = error;
@@ -285,7 +399,10 @@ try {
   const cleanupErrors = [];
   for (const taskId of tasks) {
     try {
-      const status = await run('task', 'status', '--task-id', taskId);
+      let status = await run('task', 'status', '--task-id', taskId);
+      if (status.queryStatus === 'waiting') {
+        status = await eventually(() => run('task', 'handoff', '--task-id', taskId, '--defer'), ['TASK_BUSY']);
+      }
       if (status.state === 'human') await run('task', 'resume', '--task-id', taskId);
       await run('task', 'close', '--task-id', taskId);
       await eventually(async () => {
