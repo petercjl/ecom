@@ -1,0 +1,88 @@
+{
+  "schema": "portable-skill-capabilities",
+  "schema_version": "1.0.0",
+  "skill": "ecom-data-development",
+  "target_platforms": [
+    "generic"
+  ],
+  "capabilities": [
+    {
+      "id": "browser.observe-merchant",
+      "purpose": "在项目商家 Chrome 观察已授权的页面和查询响应",
+      "required": true,
+      "required_features": [
+        "merchant-cdp",
+        "first-party-page-navigation",
+        "passive-network-response"
+      ],
+      "input_fields": [
+        "page-or-data-goal",
+        "authorized-merchant-session"
+      ],
+      "output_fields": [
+        "page-path",
+        "sanitized-query-evidence"
+      ],
+      "side_effects": {
+        "network": "ordinary read-only page queries",
+        "external_mutation": false,
+        "may_cost_money": false,
+        "authorization": "Read from the selected, already authorized merchant session."
+      }
+    },
+    {
+      "id": "workspace.implement-data-read",
+      "purpose": "在项目中维护源码和可发现的 API 参考",
+      "required": true,
+      "required_features": [
+        "repo-file-edit",
+        "node-cli",
+        "native-dev-build-when-needed"
+      ],
+      "input_fields": [
+        "workspace",
+        "api-contract"
+      ],
+      "output_fields": [
+        "operation",
+        "changed-files",
+        "build-status"
+      ],
+      "side_effects": {
+        "repository": "authorized scoped edits",
+        "dev": "incremental build and restart when required",
+        "external_mutation": false,
+        "may_cost_money": false,
+        "authorization": "Edit the authorized project scope and restart Dev when native changes require it."
+      }
+    },
+    {
+      "id": "browser.verify-dev-read",
+      "purpose": "在固定 Dev 实例和容器内验证真实 CLI 读取",
+      "required": true,
+      "required_features": [
+        "stable-container-id",
+        "native-mailbox",
+        "structured-read-result"
+      ],
+      "input_fields": [
+        "dev-profile",
+        "container-selector",
+        "operation",
+        "query"
+      ],
+      "output_fields": [
+        "instance",
+        "container",
+        "operation-id",
+        "business-result"
+      ],
+      "side_effects": {
+        "network": "registered read-only operation",
+        "external_mutation": false,
+        "may_cost_money": false,
+        "authorization": "Run a registered read in the selected Dev container."
+      }
+    }
+  ]
+}

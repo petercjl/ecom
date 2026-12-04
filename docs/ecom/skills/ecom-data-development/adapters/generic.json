@@ -1,0 +1,59 @@
+{
+  "schema": "portable-skill-adapter",
+  "schema_version": "1.0.0",
+  "platform": "generic",
+  "status": "implemented",
+  "mappings": [
+    {
+      "capability_id": "browser.observe-merchant",
+      "features": [
+        "merchant-cdp",
+        "first-party-page-navigation",
+        "passive-network-response"
+      ],
+      "status": "implemented",
+      "implementation": {
+        "kind": "protocol",
+        "contract": "Project merchant Chrome and local CDP at the project-defined discovery port"
+      },
+      "discovery": "Read project AGENTS.md and inspect the existing ecommerce-browser session.",
+      "permissions": "Project scope and the selected shop session.",
+      "normalization": "Preserve actual identity, result or error. Redact credentials and private samples.",
+      "limitations": "Native Dev build and acceptance require a supported project development host."
+    },
+    {
+      "capability_id": "workspace.implement-data-read",
+      "features": [
+        "repo-file-edit",
+        "node-cli",
+        "native-dev-build-when-needed"
+      ],
+      "status": "implemented",
+      "implementation": {
+        "kind": "local-workspace",
+        "contract": "Project ecom-cli source and the standard Dev build entry"
+      },
+      "discovery": "Resolve the current Ecom checkout and inspect the live CLI contract.",
+      "permissions": "Project scope and the selected shop session.",
+      "normalization": "Preserve actual identity, result or error. Redact credentials and private samples.",
+      "limitations": "Native Dev build and acceptance require a supported project development host."
+    },
+    {
+      "capability_id": "browser.verify-dev-read",
+      "features": [
+        "stable-container-id",
+        "native-mailbox",
+        "structured-read-result"
+      ],
+      "status": "implemented",
+      "implementation": {
+        "kind": "cli",
+        "contract": "Candidate ecom-cli against a named Ecom Dev instance"
+      },
+      "discovery": "Use doctor, containers list and the verified project Dev profile.",
+      "permissions": "Project scope and the selected shop session.",
+      "normalization": "Preserve actual identity, result or error. Redact credentials and private samples.",
+      "limitations": "Native Dev build and acceptance require a supported project development host."
+    }
+  ]
+}
