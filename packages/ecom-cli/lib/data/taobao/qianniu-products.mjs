@@ -67,12 +67,12 @@ export async function qianniuProducts(options) {
   if(container.platform!=='taobao')
     throw fail('CONTAINER_PLATFORM_MISMATCH','Use a Taobao or Tmall shop container');
   const recoverLogin=async()=>{
-    const login=await openDesktopShop({instance:connection.endpoint.instanceId,container:container.id});
+    const login=await openDesktopShop({instance:connection.endpoint.instanceId,container:container.name});
     if(login.status!=='backend-page')
       throw fail('AUTH_REQUIRED','Complete Qianniu sign-in in the selected container');
   };
   let recovered=false;
-  if(container.login?.authenticationState==='signed-out'){
+  if(container.login?.service==='qianniu'&&container.login.authenticationState==='signed-out'){
     await recoverLogin();
     recovered=true;
   }

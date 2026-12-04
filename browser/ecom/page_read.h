@@ -73,6 +73,7 @@ class PageRead {
       }
       page_ = hidden_page_->GetWeakPtr();
       page_->SetAudioMuted(true);
+      started_ = base::TimeTicks::Now();
       page_->GetController().LoadURLWithParams(
           content::NavigationController::LoadURLParams(url_));
       timer_.Start(FROM_HERE, base::Minutes(4),
@@ -135,9 +136,15 @@ class PageRead {
       const GURL& current = page_->GetLastCommittedURL();
       if (current.SchemeIs("https") &&
           (current.host() == "login.taobao.com" ||
+           current.host() == "loginmyseller.taobao.com" ||
            current.host() == "login.tmall.com" ||
            current.host() == "passport.taobao.com")) {
         Fail("QIANNIU_LOGIN_REQUIRED");
+        return;
+      }
+      if (!SameTarget() &&
+          base::TimeTicks::Now() - started_ >= base::Seconds(20)) {
+        Fail("QIANNIU_PAGE_UNAVAILABLE");
         return;
       }
       if (SameTarget() && page_->GetPrimaryMainFrame()->IsRenderFrameLive()) {
