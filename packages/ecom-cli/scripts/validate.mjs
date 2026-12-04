@@ -3,6 +3,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {inventory,nativeRegistryHash} from '../lib/data/taobao/sycm.mjs';
+import {dataRoutes} from '../lib/data/managed-routes.mjs';
 import {root,pkg,tree} from '../lib/common.mjs';
 const caps=JSON.parse(fs.readFileSync(path.join(root,'capabilities.json'),'utf8'));
 const skill=JSON.parse(fs.readFileSync(path.join(root,'skills/ecom-cli/package.json'),'utf8'));
@@ -22,3 +23,4 @@ assert.equal(new Set(operations.map(operation=>operation.id)).size,operations.le
 assert.equal(nativeRegistryHash(),caps.businessIntegration.nativeRegistryHash);
 assert.ok(operations.every(x=>x.sideEffect==='none'&&['GET','POST'].includes(x.method)));
 console.error('Pinned business catalog and native identity checks passed: '+nativeRegistryHash());
+assert.ok(dataRoutes().operations.every(op=>op.expiresAt>Date.now()/1000),'Renew expired signed data routes before packaging');

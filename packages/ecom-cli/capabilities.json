@@ -532,6 +532,30 @@
         "OPERATION_TIMEOUT"
       ]
     },
+    "data routes": {
+      "description": "List signed read definitions shipped by the CLI.",
+      "options": {"--json": {"type": "boolean"}},
+      "sideEffects": "none"
+    },
+    "data schema": {
+      "description": "Inspect the selected signed route and its parameter and response contract.",
+      "options": {"--operation": {"type": "string", "required": true}, "--json": {"type": "boolean"}},
+      "sideEffects": "none"
+    },
+    "data read": {
+      "description": "Execute a signed read with the selected Ecom container's native session.",
+      "options": {
+        "--operation": {"type": "string", "required": true},
+        "--container": {"type": "string", "required": true},
+        "--params-json": {"type": "string"},
+        "--profile": {"type": "string"},
+        "--instance": {"type": "string"},
+        "--json": {"type": "boolean"}
+      },
+      "requires": {"signedDataReadProtocol": 1},
+      "sideEffects": "none",
+      "authorization": "Signed read using the selected store's Ecom session. Authentication stays inside the browser."
+    },
     "sycm operations": {
       "options": {
         "--json": {

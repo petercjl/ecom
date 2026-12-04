@@ -390,6 +390,7 @@ class NativeSessionService final : public ProfileObserver {
     if (origin_.Serialize() == "https://sycm.taobao.com") {
       metadata.Set("businessReadProtocol", 1);
       metadata.Set("businessRouteProtocol", 1);
+      metadata.Set("signedDataReadProtocol", 1);
       metadata.Set("sycmRoiReportProtocol", 1);
       metadata.Set("sycmItemOverallReportProtocol", 1);
       metadata.Set("sycmItemTableReportProtocol", 1);

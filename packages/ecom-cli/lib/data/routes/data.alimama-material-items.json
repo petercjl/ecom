@@ -1,0 +1,5 @@
+{
+  "protocol": 2,
+  "payload": "{\"version\":2,\"purpose\":\"ecom-data-read\",\"id\":\"data.alimama-material-items\",\"description\":\"万相台商品物料及首次上架时间\",\"sideEffect\":\"none\",\"platform\":\"taobao\",\"origin\":\"https://one.alimama.com\",\"path\":\"/material/item/findPage.json\",\"method\":\"POST\",\"auth\":\"alimama-access\",\"authPlacement\":\"query\",\"expiresAt\":1827878400,\"query\":{\"bizCode\":\"onebpDisplay\"},\"body\":{\"needQualification\":true,\"materialType\":1,\"bizCode\":\"onebpDisplay\",\"promotionScene\":\"promotion_scene_display_laxin\",\"itemSelectedMode\":\"user_define\",\"subPromotionType\":\"item\",\"promotionType\":\"item\"},\"fields\":{\"offset\":{\"in\":\"body\",\"type\":\"integer\",\"min\":0,\"max\":2147483647,\"default\":0},\"pageSize\":{\"in\":\"body\",\"type\":\"integer\",\"min\":1,\"max\":200,\"default\":50}},\"response\":[{\"path\":[\"info\",\"ok\"],\"equals\":true},{\"path\":[\"data\",\"list\"],\"type\":\"array\"}]}",
+  "signature": "f6EXbs37ulKUK3r3FdMYpVXcOSzV7RhglhV65sUgu/+5IlAVMUIePT05KMKKdR2ovapeKmNlNZHF4AofpVe6DQ=="
+}

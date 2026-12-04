@@ -18,7 +18,7 @@ namespace ecom {
 bool MatchesBusinessReadRoute(const std::string& operation,
                               const base::DictValue& route);
 
-// Verifies a Dev route envelope before any authenticated request.
+// Verifies a signed product or legacy Dev route before an authenticated read.
 bool SupportsSignedBusinessRoutes();
 std::optional<base::DictValue> VerifySignedBusinessRoute(
     const std::string& operation,

@@ -12,6 +12,7 @@ import {noteCommand,validateNoteOptions} from './actions/xiaohongshu/note.mjs';
 import {readMemory,tabMemoryAction,memoryOperation,validateTabTarget,autoMemory,protectTab,validateAutoOptions,restoreSettings,validateRestoreOptions} from './browser/memory.mjs';
 import {source,status,installSkill,checkUpdate,updateInstall} from './maintenance.mjs';
 import {installBrowser} from './browser/install.mjs';
+import {dataRoutes,dataRouteSchema,readDataRoute} from './data/managed-routes.mjs';
 import {openDesktopShop} from './login/open-shop.mjs';
 import {desktopDependency} from './login/desktop-runtime.mjs';
 import {inventory,operationSchema,runRead,openOperation,planMutation,showPlan,authorizePlan,nativeRegistryHash} from './data/taobao/sycm.mjs';
@@ -70,12 +71,14 @@ export function parse(argv) {
   if(['sycm open','sycm schema','sycm run','sycm mutation plan'].includes(command)&&!options.operation)throw fail('INVALID_ARGUMENT','Specify --operation');
   if(['sycm mutation show','sycm mutation apply'].includes(command)&&!options.plan)throw fail('INVALID_ARGUMENT','Specify --plan');
   if(command==='sycm mutation apply'&&!options.confirm)throw fail('INVALID_ARGUMENT','Specify --confirm from the reviewed plan');
+  if(command==='data read'&&!options.container?.trim())throw fail('INVALID_ARGUMENT','Specify --container');
+  if(['data schema','data read'].includes(command)&&!options.operation)throw fail('INVALID_ARGUMENT','Specify --operation');
   return {command,options,requested};
 }
 export async function main(argv) {
   const {command,options,requested}=parse(argv);
   if(command.startsWith('routing ')){const update=await checkUpdate({automatic:true});if(update.available)process.stderr.write('Ecom CLI update available: '+update.latest+'\n');return routingCommand(command.slice(8),options);}
-  if(command==='help')return {ok:true,package:pkg.name,version:pkg.version,usage:'ecom-cli browser install | routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled | containers list|inspect|verify | shops open|open-login|login-status | taobao search | xhs search --via page | xhs note preflight|open|upload|fill|verify|status|prepare|submit | item media | cdp endpoint|tabs|call | page read | media download | session request | sycm operations|schema|run|open|capabilities|item-roi catalog|create|read|cleanup|item-overall catalog|create|read|cleanup|item-report list|catalog|create|read|cleanup|mutation plan|show|apply | skill source|status|install|update|migrate | update check|install | doctor; use help --json for required options',...capabilities(),...(capabilities().commandContracts[requested]??{})};
+  if(command==='help')return {ok:true,package:pkg.name,version:pkg.version,usage:'ecom-cli browser install | routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled | containers list|inspect|verify | shops open|open-login|login-status | taobao search | xhs search --via page | xhs note preflight|open|upload|fill|verify|status|prepare|submit | item media | cdp endpoint|tabs|call | page read | media download | session request | data routes|schema|read | sycm operations|schema|run|open|capabilities|item-roi catalog|create|read|cleanup|item-overall catalog|create|read|cleanup|item-report list|catalog|create|read|cleanup|mutation plan|show|apply | skill source|status|install|update|migrate | update check|install | doctor; use help --json for required options',...capabilities(),...(capabilities().commandContracts[requested]??{})};
   if(command==='item media')return collectItemMedia(options);
   if(command.startsWith('cdp '))return cdpCommand(command.slice(4),options);
   if(pageCommands.includes(command))return pageCommand(command,options);
@@ -114,6 +117,13 @@ export async function main(argv) {
     return itemRoiCommands[command.split(' ')[2]](options,undefined,!command.startsWith('sycm item-roi '));
   if(command==='sycm operations'){const result=inventory();return {ok:true,schemaVersion:1,source:result.source,count:result.operations.length,operations:result.operations};}
   if(command==='sycm schema')return {ok:true,schemaVersion:1,operation:operationSchema(options.operation)};
+  if(command==='data routes')return dataRoutes();
+  if(command==='data schema')return dataRouteSchema(options.operation);
+  if(command==='data read'){
+    const update=await checkUpdate({automatic:true});
+    if(update.available)process.stderr.write('Ecom CLI update available: '+update.latest+'\n');
+    return readDataRoute(options);
+  }
   if(command==='sycm mutation show')return showPlan(options.plan);
   if(['sycm open','sycm run','sycm mutation plan','sycm mutation apply'].includes(command)) {
     const update=await checkUpdate({automatic:true});
@@ -124,7 +134,7 @@ export async function main(argv) {
     return authorizePlan(options);
   }
   if(command==='doctor') {
-    let instance,error;try{const found=discover(options);instance={id:found.endpoint.instanceId,pid:found.endpoint.pid,channel:found.channel,businessReadProtocol:found.endpoint.businessReadProtocol??0,businessRouteProtocol:found.endpoint.businessRouteProtocol??0,sycmRoiReportProtocol:found.endpoint.sycmRoiReportProtocol??0,sycmItemOverallReportProtocol:found.endpoint.sycmItemOverallReportProtocol??0,sycmItemTableReportProtocol:found.endpoint.sycmItemTableReportProtocol??0,signedBusinessRouteProtocol:found.endpoint.signedBusinessRouteProtocol??0,businessPageOpenProtocol:found.endpoint.businessPageOpenProtocol??0,taobaoSearchProtocol:found.endpoint.taobaoSearchProtocol??0,xhsNoteProtocol:found.endpoint.xhsNoteProtocol??0,xhsNoteReviewProtocol:found.endpoint.xhsNoteReviewProtocol??0,businessRegistryMatches:found.endpoint.businessReadRegistryHash===nativeRegistryHash()};}catch(e){error={code:e.code,message:e.message};}
+    let instance,error;try{const found=discover(options);instance={id:found.endpoint.instanceId,pid:found.endpoint.pid,channel:found.channel,businessReadProtocol:found.endpoint.businessReadProtocol??0,businessRouteProtocol:found.endpoint.businessRouteProtocol??0,signedDataReadProtocol:found.endpoint.signedDataReadProtocol??0,sycmRoiReportProtocol:found.endpoint.sycmRoiReportProtocol??0,sycmItemOverallReportProtocol:found.endpoint.sycmItemOverallReportProtocol??0,sycmItemTableReportProtocol:found.endpoint.sycmItemTableReportProtocol??0,signedBusinessRouteProtocol:found.endpoint.signedBusinessRouteProtocol??0,businessPageOpenProtocol:found.endpoint.businessPageOpenProtocol??0,taobaoSearchProtocol:found.endpoint.taobaoSearchProtocol??0,xhsNoteProtocol:found.endpoint.xhsNoteProtocol??0,xhsNoteReviewProtocol:found.endpoint.xhsNoteReviewProtocol??0,businessRegistryMatches:found.endpoint.businessReadRegistryHash===nativeRegistryHash()};}catch(e){error={code:e.code,message:e.message};}
     let desktop;
     try { const dependency=desktopDependency();desktop=dependency?{available:true,version:dependency.version}:{available:false,code:'PLATFORM_UNSUPPORTED'}; }
     catch(e) { desktop={available:false,code:e.code??'DESKTOP_DEPENDENCY_UNAVAILABLE'}; }

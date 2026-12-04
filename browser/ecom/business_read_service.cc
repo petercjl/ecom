@@ -129,6 +129,135 @@ bool CredentialInput(const base::Value &value) {
   }
   return false;
 }
+constexpr std::array<uint8_t, 32> kDataRouteKey = {
+    0xd4, 0x86, 0xc8, 0xe8, 0xd9, 0xd0, 0x89, 0x6e, 0xa1, 0xf2, 0x0e,
+    0x31, 0x52, 0x65, 0xcd, 0x77, 0xfd, 0xf2, 0x34, 0x68, 0xa2, 0x7c,
+    0x94, 0xe7, 0x8b, 0x5f, 0x0d, 0x9d, 0x04, 0xb6, 0xfe, 0x30};
+
+bool ValidDataRouteValue(const base::Value& value,
+                         const base::DictValue& field) {
+  const auto type = Field(field, "type");
+  if (type == "string") {
+    return value.is_string() && value.GetString().size() <= 4096;
+  }
+  if (type == "boolean") {
+    return value.is_bool();
+  }
+  const auto minimum = field.FindInt("min");
+  const auto maximum = field.FindInt("max");
+  return type == "integer" && value.is_int() && minimum && maximum &&
+         value.GetInt() >= *minimum && value.GetInt() <= *maximum;
+}
+
+std::optional<base::DictValue> ManagedDataRoute(
+    const std::string& operation,
+    const base::DictValue& manifest,
+    const base::DictValue& params) {
+  const auto expiry = NumericId(manifest.Find("expiresAt"));
+  if (manifest.FindInt("version") != 2 ||
+      Field(manifest, "purpose") != "ecom-data-read" ||
+      Field(manifest, "sideEffect") != "none" ||
+      Field(manifest, "id") != operation || !operation.starts_with("data.") ||
+      operation.size() > 100 ||
+      operation.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789.-") !=
+          std::string::npos ||
+      !expiry || *expiry <= base::Time::Now().InSecondsFSinceUnixEpoch()) {
+    return std::nullopt;
+  }
+
+  const auto platform = Field(manifest, "platform");
+  const auto origin = Field(manifest, "origin");
+  const auto path = Field(manifest, "path");
+  const auto method = Field(manifest, "method");
+  const auto adapter = Field(manifest, "auth");
+  const auto placement = Field(manifest, "authPlacement");
+  const GURL url(origin + path);
+  if (platform.empty() || platform.size() > 32 ||
+      platform.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") !=
+          std::string::npos ||
+      !path.starts_with("/") || !url.is_valid() || !url.SchemeIs("https") ||
+      url.has_username() || url.has_password() || url.has_query() ||
+      url.has_ref() || url.has_port() || url.HostIsIPAddress() ||
+      url.host().find('.') == std::string::npos ||
+      url.host().ends_with(".localhost") || url.host().ends_with(".local") ||
+      url.host().ends_with(".internal") || url.path() != path ||
+      origin != url::Origin::Create(url).Serialize() ||
+      url.spec() != origin + path || (method != "GET" && method != "POST")) {
+    return std::nullopt;
+  }
+  std::string service = "signed-data";
+  if (adapter == "alimama-access" && origin == "https://one.alimama.com" &&
+      platform == "taobao" && method == "POST" &&
+      (placement == "query" || placement == "body")) {
+    service = "alimama";
+  } else if (adapter == "sycm-meta" && origin == "https://sycm.taobao.com" &&
+             platform == "taobao" && method == "GET" && placement.empty()) {
+    service = "sycm";
+  } else if (adapter != "browser-cookie" || !placement.empty()) {
+    return std::nullopt;
+  }
+
+  const auto* fixed_query = manifest.FindDict("query");
+  const auto* fixed_body = manifest.FindDict("body");
+  const auto* fields = manifest.FindDict("fields");
+  if (!fixed_query || !fixed_body || !fields || fields->size() > 32 ||
+      (method == "GET" && !fixed_body->empty()) ||
+      CredentialInput(base::Value(manifest.Clone())) ||
+      CredentialInput(base::Value(params.Clone()))) {
+    return std::nullopt;
+  }
+  for (auto [key, value] : *fixed_query) {
+    if (!value.is_string() && !value.is_bool() && !value.is_int()) {
+      return std::nullopt;
+    }
+  }
+  for (auto [key, value] : params) {
+    if (!fields->contains(key)) {
+      return std::nullopt;
+    }
+  }
+  auto query = fixed_query->Clone();
+  auto body = fixed_body->Clone();
+  for (auto [key, definition] : *fields) {
+    const auto* field = definition.GetIfDict();
+    const auto location = field ? Field(*field, "in") : "";
+    if (!field || (location != "query" && location != "body") ||
+        (location == "body" && method == "GET") ||
+        fixed_query->contains(key) || fixed_body->contains(key)) {
+      return std::nullopt;
+    }
+    const auto* value = params.Find(key);
+    if (!value) {
+      value = field->Find("default");
+    }
+    if (value) {
+      if (!ValidDataRouteValue(*value, *field)) {
+        return std::nullopt;
+      }
+      (location == "query" ? query : body).Set(key, value->Clone());
+    } else if (field->FindBool("required").value_or(true)) {
+      return std::nullopt;
+    }
+  }
+  if (base::WriteJson(query).value_or("").size() > 4096 ||
+      base::WriteJson(body).value_or("").size() > 24 * 1024) {
+    return std::nullopt;
+  }
+  return base::DictValue()
+      .Set("requestShape", "signed-data-read")
+      .Set("service", service)
+      .Set("platform", platform)
+      .Set("origin", origin)
+      .Set("entryUrl", origin + "/")
+      .Set("path", path)
+      .Set("method", method)
+      .Set("authPlacement", placement)
+      .Set("requestQuery", std::move(query))
+      .Set("requestBody", std::move(body))
+      .Set("requiredParams", base::ListValue())
+      .Set("defaultParams", base::DictValue());
+}
+
 bool HasTemplate(const base::Value &value) {
   if (value.is_string()) {
     const auto &text = value.GetString();
@@ -282,6 +411,15 @@ public:
       Fail("CREDENTIAL_INPUT_REJECTED");
       return;
     }
+    if (Field(*spec_, "requestShape") == "signed-data-read") {
+      const auto* shop = profile_->GetPrefs()
+                             ->GetDict(containers::prefs::kShopContainers)
+                             .FindDict(container_);
+      if (!shop || Field(*shop, "platform") != Field(*spec_, "platform")) {
+        Fail("CONTAINER_PLATFORM_MISMATCH");
+        return;
+      }
+    }
     if (Field(*spec_, "requestShape") == "alimama-item-material-page") {
       const size_t paging_fields = params_.contains("offset") +
                                    params_.contains("pageSize");
@@ -311,7 +449,7 @@ public:
     if (service == "sycm" || service == "sycm-trade") {
       Network(GURL("https://sycm.taobao.com/portal/home.htm"), "GET", "",
               Stage::kSycm);
-    } else if (service == "sycm-report") {
+    } else if (service == "sycm-report" || service == "signed-data") {
       Submit();
     } else if (service == "alimama") {
       ReadAlimamaContext();
@@ -820,6 +958,36 @@ private:
             "POST", base::WriteJson(payload).value_or("{}"), Stage::kDataFlow);
   }
   void Submit() {
+    if (Field(*spec_, "requestShape") == "signed-data-read") {
+      GURL url(Field(*spec_, "origin") + Field(*spec_, "path"));
+      const auto method = Field(*spec_, "method");
+      auto body = spec_->FindDict("requestBody")->Clone();
+      for (auto [key, value] : *spec_->FindDict("requestQuery")) {
+        url = net::AppendQueryParameter(url, key,
+                                         value.is_string()
+                                             ? value.GetString()
+                                             : base::WriteJson(value).value_or(""));
+      }
+      if (Field(*spec_, "service") == "alimama") {
+        const auto csrf = Field(params_, "csrfId");
+        if (Field(*spec_, "authPlacement") == "query") {
+          url = net::AppendQueryParameter(url, "csrfId", csrf);
+        } else {
+          body.Set("csrfId", csrf);
+          if (const auto* point = params_.Find("loginPointId")) {
+            body.Set("loginPointId", point->Clone());
+          }
+        }
+      }
+      if (!sycm_token_.empty()) {
+        url = GURL(url.spec() + (url.has_query() ? "&" : "?") +
+                   "token=" + sycm_token_);
+      }
+      Network(url, method,
+              method == "POST" ? base::WriteJson(body).value_or("{}") : "",
+              Stage::kResult);
+      return;
+    }
     base::DictValue payload = params_.Clone();
     if (Field(*spec_, "requestShape") == "alimama-dynamic-module") {
       auto module_params = params_.Clone();
@@ -908,7 +1076,8 @@ std::optional<base::DictValue> VerifySignedBusinessRoute(
     const std::string& operation,
     const base::DictValue& envelope,
     const base::DictValue& params) {
-  if (!SupportsSignedBusinessRoutes() || Spec(operation)) {
+  const bool managed = envelope.FindInt("protocol") == 2;
+  if ((!managed && !SupportsSignedBusinessRoutes()) || Spec(operation)) {
     return std::nullopt;
   }
   const auto* payload = envelope.FindString("payload");
@@ -928,11 +1097,16 @@ std::optional<base::DictValue> VerifySignedBusinessRoute(
   };
   if (!crypto::sign::Verify(
           crypto::sign::ED25519,
-          crypto::keypair::PublicKey::FromEd25519PublicKey(kDevRouteKey),
+          crypto::keypair::PublicKey::FromEd25519PublicKey(managed ? kDataRouteKey
+                                                              : kDevRouteKey),
           base::as_byte_span(*payload), base::as_byte_span(signature))) {
     return std::nullopt;
   }
   const auto manifest = base::JSONReader::ReadDict(*payload, base::JSON_PARSE_RFC);
+  if (managed) {
+    return manifest ? ManagedDataRoute(operation, *manifest, params)
+                    : std::nullopt;
+  }
   if (!manifest || manifest->FindInt("version") != 1 ||
       Field(*manifest, "id") != operation || !operation.starts_with("dmp.") ||
       Field(*manifest, "purpose") != "ecom-dev-dmp-read" ||
