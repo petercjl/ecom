@@ -64,6 +64,7 @@
         "stable-container-id",
         "native-mailbox",
         "structured-read-result",
+        "same-container-visible-baseline",
         "no-visible-tab-read"
       ],
       "input_fields": [
