@@ -180,9 +180,11 @@ struct PlatformDefinition {
   const char* name;
   const char* entry;
 };
+constexpr char kDouyinLoginUrl[] =
+    "https://fxg.jinritemai.com/login/common?channel=zhaoshang";
 constexpr std::array<PlatformDefinition, 6> kPlatforms = {{
     {"taobao", "淘宝 / 天猫", "https://sycm.taobao.com/portal/home.htm"},
-    {"douyin", "抖音", "https://fxg.jinritemai.com/"},
+    {"douyin", "抖音", kDouyinLoginUrl},
     {"pinduoduo", "拼多多", kPinduoduoMerchantOrigin},
     {"jd", "京东", "https://shop.jd.com/jdm/home"},
     {"xiaohongshu", "小红书", "https://ark.xiaohongshu.com/"},
@@ -226,10 +228,16 @@ bool ValidPlatform(const base::DictValue& request) {
                                                  : Field(request, "entryUrl"));
 }
 std::string HomeUrl(const base::DictValue& metadata) {
-  if (SafeEntry(Field(metadata, "homeUrl"))) {
-    return GURL(Field(metadata, "homeUrl")).spec();
-  }
   const auto id = Field(metadata, "platform");
+  const auto saved_home = Field(metadata, "homeUrl");
+  if (SafeEntry(saved_home)) {
+    const GURL url(saved_home);
+    // Accounts created with the former Douyin preset saved the merchant root.
+    if (id == "douyin" && url.spec() == "https://fxg.jinritemai.com/") {
+      return kDouyinLoginUrl;
+    }
+    return url.spec();
+  }
   // Preserve the fallback homepage of legacy records without a saved URL.
   if (id == "taobao" && Field(metadata, "accountType") == "buyer") {
     return "https://www.taobao.com/";

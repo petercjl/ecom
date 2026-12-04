@@ -77,7 +77,7 @@ export const homePresets = [
   {
     id: 'douyin',
     names: ['抖音', 'Douyin'],
-    url: 'https://fxg.jinritemai.com/',
+    url: 'https://fxg.jinritemai.com/login/common?channel=zhaoshang',
   },
   {
     id: 'pinduoduo',
