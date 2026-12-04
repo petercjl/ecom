@@ -124,7 +124,8 @@ class PageRead {
       return IsTaobaoSearchPageForQuery(current, url_);
     }
     return current.DeprecatedGetOriginAsURL() == url_.DeprecatedGetOriginAsURL() &&
-           current.path() == url_.path() && current.query() == url_.query();
+           current.path() == url_.path() &&
+           (mode_ == Mode::kQianniuProducts || current.query() == url_.query());
   }
 
   void Poll() {

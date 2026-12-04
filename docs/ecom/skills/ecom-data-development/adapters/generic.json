@@ -51,7 +51,7 @@
         "kind": "cli",
         "contract": "Candidate ecom-cli against the selected Ecom instance and container"
       },
-      "discovery": "Use doctor and containers list. Select stable by default or the requested Dev profile. Verify the read leaves existing visible windows and tab selection untouched.",
+      "discovery": "Use doctor and containers list. Select the verified project Dev profile by default and use stable when explicitly selected. Verify the read leaves existing visible windows and tab selection untouched.",
       "permissions": "Project scope and the selected shop session.",
       "normalization": "Preserve actual identity, result or error. Redact credentials and private samples.",
       "limitations": "Native Dev build and acceptance require a supported project development host."
