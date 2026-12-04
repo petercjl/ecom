@@ -122,6 +122,217 @@
       "sideEffects": "browser-operation",
       "authorization": "Run one CDP command on an explicit target or the browser endpoint in an explicitly enabled local Ecom Dev profile"
     },
+    "task open": {
+      "description": "Open a task tab in the storage partition of one selected container",
+      "options": {
+        "--task-id": {
+          "type": "string"
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--url": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "sideEffects": "native-write",
+      "authorization": "Open the requested web page in the named container",
+      "requires": {
+        "shopTaskProtocol": 1
+      }
+    },
+    "task status": {
+      "description": "Read the current task owner and native target",
+      "options": {
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Inspect the selected task",
+      "requires": {
+        "shopTaskProtocol": 1
+      }
+    },
+    "task snapshot": {
+      "description": "Read named controls and status text in the task's top document",
+      "options": {
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Read an agent-controlled task page",
+      "requires": {
+        "shopTaskProtocol": 1
+      }
+    },
+    "task click": {
+      "description": "Dispatch one click by ref from the latest task snapshot",
+      "options": {
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--snapshot-id": {
+          "type": "string",
+          "required": true
+        },
+        "--ref": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "sideEffects": "native-write",
+      "authorization": "Click the explicitly selected element",
+      "requires": {
+        "shopTaskProtocol": 1
+      }
+    },
+    "task fill": {
+      "description": "Fill an ordinary field by ref from the latest task snapshot",
+      "options": {
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--snapshot-id": {
+          "type": "string",
+          "required": true
+        },
+        "--ref": {
+          "type": "string",
+          "required": true
+        },
+        "--params-json": {
+          "type": "string",
+          "required": true
+        }
+      },
+      "sideEffects": "native-write",
+      "authorization": "Set the supplied text on the explicitly selected field",
+      "requires": {
+        "shopTaskProtocol": 1
+      }
+    },
+    "task handoff": {
+      "description": "Stop agent control and show the task tab to the user",
+      "options": {
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "native-write",
+      "authorization": "Activate the task tab and hand control to the user",
+      "requires": {
+        "shopTaskProtocol": 1
+      }
+    },
+    "task resume": {
+      "description": "Return control after user confirmation; take a fresh snapshot",
+      "options": {
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "native-write",
+      "authorization": "Resume the task only after the user has given control back",
+      "requires": {
+        "shopTaskProtocol": 1
+      }
+    },
+    "task close": {
+      "description": "Request normal closure of the agent-controlled task tab",
+      "options": {
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "native-write",
+      "authorization": "Close only the tab associated with this task",
+      "requires": {
+        "shopTaskProtocol": 1
+      }
+    },
     "shops open": {
       "options": {
         "--container": {

@@ -36,6 +36,7 @@
 #include "brave/browser/ecom/shop_identity_parser.h"
 #include "brave/browser/ecom/shop_check_schedule.h"
 #include "brave/browser/ecom/shop_manager_ui.h"
+#include "brave/browser/ecom/shop_task_script.h"
 #include "brave/components/containers/content/browser/storage_partition_utils.h"
 #include "brave/components/containers/core/browser/containers_settings_handler.h"
 #include "brave/components/containers/core/browser/pref_names.h"
@@ -73,6 +74,7 @@
 #include "content/public/browser/web_ui.h"
 #include "content/public/browser/web_ui_message_handler.h"
 #include "content/public/browser/weak_document_ptr.h"
+#include "content/public/common/referrer.h"
 #include "net/base/load_flags.h"
 #include "net/base/net_errors.h"
 #include "net/cookies/canonical_cookie.h"
@@ -91,6 +93,7 @@
 #include "services/network/public/mojom/url_response_head.mojom.h"
 #include "third_party/re2/src/re2/re2.h"
 #include "third_party/boringssl/src/include/openssl/md5.h"
+#include "ui/base/base_window.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
 #include "url/gurl.h"
@@ -99,6 +102,7 @@
 namespace ecom {
 namespace {
 using Reply = base::OnceCallback<void(std::string)>;
+using TaskReply = base::OnceCallback<void(base::DictValue)>;
 constexpr char kServiceKey[] = "ecom.shop.service";
 constexpr char kHome[] = "https://sycm.taobao.com/portal/home.htm";
 constexpr char kPinduoduoMerchantOrigin[] = "https://mms.pinduoduo.com/";
@@ -169,6 +173,15 @@ base::DictValue Error(std::string code) {
       .Set("ok", false)
       .Set("schemaVersion", 1)
       .Set("error", base::DictValue().Set("code", code));
+}
+base::DictValue TaskError(std::string code, bool action_may_have_run = false) {
+  auto error = base::DictValue().Set("code", std::move(code));
+  if (action_may_have_run) {
+    error.Set("executed", "unknown");
+  } else {
+    error.Set("executed", false);
+  }
+  return base::DictValue().Set("ok", false).Set("error", std::move(error));
 }
 void Send(Reply callback, base::DictValue value) {
   value.Set("schemaVersion", 1);
@@ -1033,8 +1046,255 @@ class ShopService final : public base::SupportsUserData::Data,
     Send(std::move(callback), Error("UNSUPPORTED_COMMAND"));
   }
 
+  void RunTask(const base::DictValue& request, TaskReply reply) {
+    if (!profile_ || !profile_->IsRegularProfile() ||
+        !base::FeatureList::IsEnabled(containers::features::kContainers) ||
+        !profile_->GetPrefs()->GetBoolean(
+            containers::prefs::kContainersEnabled)) {
+      std::move(reply).Run(TaskError("CONTAINERS_UNAVAILABLE"));
+      return;
+    }
+    const auto method = Field(request, "method");
+    const auto id = Field(request, "taskId");
+    if (!base::Uuid::ParseLowercase(id).is_valid()) {
+      std::move(reply).Run(TaskError("INVALID_ARGUMENT"));
+      return;
+    }
+    if (method == "task.open") {
+      std::move(reply).Run(OpenTask(id, request));
+      return;
+    }
+    auto found = tasks_.find(id);
+    if (found == tasks_.end() || !found->second.page) {
+      if (found != tasks_.end()) {
+        tasks_.erase(found);
+      }
+      std::move(reply).Run(TaskError("TASK_NOT_FOUND"));
+      return;
+    }
+    auto& task = found->second;
+    if (containers::GetContainerIdForWebContents(task.page.get()) !=
+        task.container_id) {
+      std::move(reply).Run(TaskError("TASK_CONTAINER_MISMATCH"));
+      return;
+    }
+    if (method == "task.status") {
+      std::move(reply).Run(TaskReceipt(id, task));
+      return;
+    }
+    if (task.busy) {
+      std::move(reply).Run(TaskError("TASK_BUSY"));
+      return;
+    }
+    if (method == "task.handoff") {
+      task.human = true;
+      task.snapshot_id.clear();
+      const bool shown = ShowTaskTab(task.page.get());
+      std::move(reply).Run(TaskReceipt(id, task).Set("tabActivated", shown));
+      return;
+    }
+    if (method == "task.resume") {
+      if (!task.human) {
+        std::move(reply).Run(TaskError("TASK_HANDOFF_REQUIRED"));
+        return;
+      }
+      task.human = false;
+      std::move(reply).Run(TaskReceipt(id, task));
+      return;
+    }
+    if (task.human) {
+      std::move(reply).Run(TaskError("TASK_HUMAN_CONTROL"));
+      return;
+    }
+    if (method == "task.close") {
+      auto receipt = TaskReceipt(id, task).Set("state", "close-requested");
+      auto page = task.page;
+      task.snapshot_id.clear();
+      page->ClosePage();
+      std::move(reply).Run(std::move(receipt));
+      return;
+    }
+    if (method == "task.snapshot" || method == "task.click" ||
+        method == "task.fill") {
+      ExecuteTask(id, task, request, method.substr(5), std::move(reply));
+      return;
+    }
+    std::move(reply).Run(TaskError("UNSUPPORTED_COMMAND"));
+  }
+
  private:
-  base::DictValue OpenItemMediaTab(const std::string& id) {
+  struct PageTask {
+    base::WeakPtr<content::WebContents> page;
+    std::string container_id;
+    GURL initial_url;
+    std::string snapshot_id;
+    bool human = false;
+    bool busy = false;
+  };
+
+  base::DictValue TaskReceipt(const std::string& id, const PageTask& task) {
+    return base::DictValue()
+        .Set("ok", true)
+        .Set("taskId", id)
+        .Set("containerId", task.container_id)
+        .Set("targetId", content::DevToolsAgentHost::GetOrCreateFor(
+                             task.page.get())->GetId())
+        .Set("state", task.human ? "human" : "agent")
+        .Set("busy", task.busy);
+  }
+
+  bool ShowTaskTab(content::WebContents* page) {
+    bool shown = false;
+    ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
+        [&](BrowserWindowInterface* browser) {
+          if (browser->GetProfile() != profile_ || !browser->GetWindow()) {
+            return true;
+          }
+          auto* tabs = browser->GetTabStripModel();
+          const int index = tabs ? tabs->GetIndexOfWebContents(page)
+                                 : TabStripModel::kNoTab;
+          if (index == TabStripModel::kNoTab) {
+            return true;
+          }
+          tabs->ActivateTabAt(index);
+          browser->GetWindow()->Activate();
+          shown = true;
+          return false;
+        });
+    return shown;
+  }
+
+  base::DictValue OpenTask(const std::string& id,
+                           const base::DictValue& request) {
+    const auto container_id = Field(request, "containerId");
+    const GURL url(Field(request, "url"));
+    const bool loopback =
+        url.SchemeIs("http") && url.host() == "127.0.0.1";
+    if (!url.is_valid() || (!url.SchemeIs("https") && !loopback) ||
+        url.has_username() || url.has_password() || url.spec().size() > 8192) {
+      return TaskError("INVALID_TASK_URL");
+    }
+    if (!containers::GetContainerFromPrefs(*profile_->GetPrefs(), container_id)) {
+      return TaskError("CONTAINER_NOT_FOUND");
+    }
+    std::erase_if(tasks_, [](const auto& entry) { return !entry.second.page; });
+    if (const auto existing = tasks_.find(id); existing != tasks_.end()) {
+      auto& task = existing->second;
+      return task.container_id == container_id && task.initial_url == url &&
+                     containers::GetContainerIdForWebContents(task.page.get()) ==
+                         container_id
+                 ? TaskReceipt(id, task)
+                 : TaskError("TASK_ID_CONFLICT");
+    }
+    if (tasks_.size() >= 32) {
+      return TaskError("TASK_LIMIT_REACHED");
+    }
+    const auto routing = ResolveUrlRouting(profile_, url, container_id);
+    if (!routing.empty() &&
+        (!routing.FindBool("available").value_or(false) ||
+         Field(routing, "containerId") != container_id)) {
+      return TaskError("URL_CONTAINER_CONFLICT");
+    }
+    std::string error;
+    auto page = CreateBackgroundContainerTab(container_id, url, error);
+    if (!page) {
+      return TaskError(std::move(error));
+    }
+    auto it = tasks_.emplace(id, PageTask{page, container_id, url, {}}).first;
+    page->GetController().LoadURL(url, content::Referrer(),
+                                  ui::PAGE_TRANSITION_FROM_API, {});
+    return TaskReceipt(id, it->second);
+  }
+
+  void ExecuteTask(const std::string& id,
+                   PageTask& task,
+                   const base::DictValue& request,
+                   const std::string& action,
+                   TaskReply reply) {
+    auto* frame = task.page->GetPrimaryMainFrame();
+    const auto origin = url::Origin::Create(task.initial_url);
+    if (!frame || !frame->IsRenderFrameLive() ||
+        task.page->GetController().GetPendingEntry() ||
+        frame->GetLastCommittedOrigin().opaque()) {
+      std::move(reply).Run(TaskError("TASK_PAGE_NOT_READY"));
+      return;
+    }
+    if (!origin.IsSameOriginWith(frame->GetLastCommittedOrigin())) {
+      std::move(reply).Run(TaskError("TASK_ORIGIN_CHANGED"));
+      return;
+    }
+    const bool snapshot = action == "snapshot";
+    auto snapshot_id = Field(request, "snapshotId");
+    auto args = base::DictValue().Set("action", action)
+                    .Set("origin", origin.Serialize());
+    if (snapshot) {
+      snapshot_id = base::Uuid::GenerateRandomV4().AsLowercaseString();
+    } else {
+      const auto ref = request.FindInt("ref");
+      if (snapshot_id.empty() || snapshot_id != task.snapshot_id) {
+        std::move(reply).Run(TaskError("TASK_SNAPSHOT_STALE"));
+        return;
+      }
+      if (!ref || *ref < 1 || *ref > 150) {
+        std::move(reply).Run(TaskError("INVALID_ARGUMENT"));
+        return;
+      }
+      args.Set("ref", *ref);
+      if (action == "fill") {
+        const auto* value = request.FindString("value");
+        if (!value || value->size() > 4096) {
+          std::move(reply).Run(TaskError("INVALID_ARGUMENT"));
+          return;
+        }
+        args.Set("value", *value);
+      }
+    }
+    args.Set("snapshotId", snapshot_id);
+    task.busy = true;
+    task.snapshot_id.clear();
+    frame->ExecuteJavaScriptInIsolatedWorld(
+        base::UTF8ToUTF16(std::string(kShopTaskScript) + "(" +
+                          base::WriteJson(args).value_or("{}") + ")"),
+        base::BindOnce(&ShopService::TaskScriptDone, weak_.GetWeakPtr(), id,
+                       frame->GetWeakDocumentPtr(), snapshot, snapshot_id,
+                       std::move(reply)),
+        ISOLATED_WORLD_ID_CHROME_INTERNAL);
+  }
+
+  void TaskScriptDone(const std::string& id,
+                      content::WeakDocumentPtr document,
+                      bool snapshot,
+                      const std::string& snapshot_id,
+                      TaskReply reply,
+                      base::Value value) {
+    auto found = tasks_.find(id);
+    if (found == tasks_.end()) {
+      std::move(reply).Run(TaskError("TASK_NOT_FOUND", !snapshot));
+      return;
+    }
+    auto& task = found->second;
+    task.busy = false;
+    if (!task.page || !document.AsRenderFrameHostIfValid() || !value.is_dict()) {
+      std::move(reply).Run(TaskError("TASK_PAGE_CHANGED", !snapshot));
+      return;
+    }
+    auto data = std::move(value.GetDict());
+    if (const auto* error = data.FindString("error")) {
+      std::move(reply).Run(TaskError(*error));
+      return;
+    }
+    auto receipt = TaskReceipt(id, task);
+    if (snapshot) {
+      task.snapshot_id = snapshot_id;
+      receipt.Set("snapshotId", snapshot_id);
+    }
+    std::move(reply).Run(std::move(receipt).Set("result", std::move(data)));
+  }
+
+  base::WeakPtr<content::WebContents> CreateBackgroundContainerTab(
+      const std::string& id,
+      const GURL& site,
+      std::string& error) {
     TabStripModel* tabs = nullptr;
     ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
         [&](BrowserWindowInterface* browser) {
@@ -1050,7 +1310,8 @@ class ShopService final : public base::SupportsUserData::Data,
           return false;
         });
     if (!tabs) {
-      return Error("BROWSER_WINDOW_REQUIRED");
+      error = "BROWSER_WINDOW_REQUIRED";
+      return {};
     }
 
     // Bind the empty tab to the account before the CLI navigates it.
@@ -1058,13 +1319,14 @@ class ShopService final : public base::SupportsUserData::Data,
         profile_, containers::kContainersStoragePartitionDomain, id, false);
     content::WebContents::CreateParams params(
         profile_, content::SiteInstance::CreateForFixedStoragePartition(
-                      profile_, GURL("https://item.taobao.com/"), config));
+                      profile_, site, config));
     params.initially_hidden = true;
     params.desired_renderer_state = content::WebContents::CreateParams::
         kInitializeAndWarmupRendererProcess;
     auto contents = content::WebContents::Create(params);
     if (containers::GetContainerIdForWebContents(contents.get()) != id) {
-      return Error("CONTAINER_NAVIGATION_FAILED");
+      error = "CONTAINER_NAVIGATION_FAILED";
+      return {};
     }
     PinUrlRoutingPage(contents.get());
     auto page = contents->GetWeakPtr();
@@ -1072,7 +1334,17 @@ class ShopService final : public base::SupportsUserData::Data,
     tabs->AddWebContents(std::move(contents), TabStripModel::kNoTab,
                          ui::PAGE_TRANSITION_FROM_API, ADD_NONE);
     if (!page) {
-      return Error("CONTAINER_NAVIGATION_FAILED");
+      error = "CONTAINER_NAVIGATION_FAILED";
+    }
+    return page;
+  }
+
+  base::DictValue OpenItemMediaTab(const std::string& id) {
+    std::string error;
+    auto page = CreateBackgroundContainerTab(
+        id, GURL("https://item.taobao.com/"), error);
+    if (!page) {
+      return Error(std::move(error));
     }
     return base::DictValue()
         .Set("ok", true)
@@ -2206,6 +2478,7 @@ class ShopService final : public base::SupportsUserData::Data,
   };
   std::map<std::string, PendingCheck> loaders_;
   std::map<std::string, DeletePlan> delete_plans_;
+  std::map<std::string, PageTask> tasks_;
   std::deque<QueuedCheck> queue_;
   std::map<std::string, base::Time> attempts_;
   base::RepeatingTimer timer_;
@@ -2530,6 +2803,18 @@ void MaybeSelectShopHomepageLogin(content::NavigationHandle* navigation) {
   }
 }
 
+namespace {
+ShopService* GetShopService(Profile* profile) {
+  auto* service = static_cast<ShopService*>(profile->GetUserData(kServiceKey));
+  if (!service) {
+    auto owned = std::make_unique<ShopService>(profile);
+    service = owned.get();
+    profile->SetUserData(kServiceKey, std::move(owned));
+  }
+  return service;
+}
+}  // namespace
+
 void RunShopCommand(Profile* profile, std::string request, Reply callback) {
   if (request.size() > 32768) {
     Send(std::move(callback), Error("INVALID_ARGUMENT"));
@@ -2544,13 +2829,17 @@ void RunShopCommand(Profile* profile, std::string request, Reply callback) {
     Send(std::move(callback), Error("PRIVATE_PROFILE_UNSUPPORTED"));
     return;
   }
-  auto* service = static_cast<ShopService*>(profile->GetUserData(kServiceKey));
-  if (!service) {
-    auto owned = std::make_unique<ShopService>(profile);
-    service = owned.get();
-    profile->SetUserData(kServiceKey, std::move(owned));
+  GetShopService(profile)->Run(parsed->GetDict(), std::move(callback));
+}
+
+void RunShopTaskCommand(Profile* profile,
+                        const base::DictValue& request,
+                        TaskReply callback) {
+  if (!profile->IsRegularProfile()) {
+    std::move(callback).Run(TaskError("PRIVATE_PROFILE_UNSUPPORTED"));
+    return;
   }
-  service->Run(parsed->GetDict(), std::move(callback));
+  GetShopService(profile)->RunTask(request, std::move(callback));
 }
 std::unique_ptr<content::WebUIMessageHandler> CreateShopSettingsHandler() {
   return std::make_unique<ShopSettingsHandler>();

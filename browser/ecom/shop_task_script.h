@@ -1,0 +1,97 @@
+// Copyright (c) 2026 The Brave Authors. All rights reserved.
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#ifndef BRAVE_BROWSER_ECOM_SHOP_TASK_SCRIPT_H_
+#define BRAVE_BROWSER_ECOM_SHOP_TASK_SCRIPT_H_
+
+namespace ecom {
+
+// Runs in the browser's isolated world. Page scripts cannot read or replace
+// the element handles captured here. The mailbox sends typed arguments only.
+inline constexpr char kShopTaskScript[] = R"JS(
+((args) => {
+  const stateKey = '__ecomShopTaskSnapshot';
+  const error = code => ({error: code});
+  if (location.origin !== args.origin) return error('TASK_ORIGIN_CHANGED');
+
+  const supportedInput = 'input:is([type="text" i],[type="search" i],[type="email" i],'
+    + '[type="tel" i],[type="url" i],[type="number" i],:not([type])),textarea';
+  const selectors = supportedInput + ',button,input[type="button" i],'
+    + 'input[type="submit" i],a[href],[role="button"],h1,h2,h3,h4,h5,h6,output,[role="status"]';
+  const visible = element => element.isConnected && element.getClientRects().length > 0 &&
+    !element.closest('[hidden],[inert],[aria-hidden="true"]') &&
+    getComputedStyle(element).visibility === 'visible';
+  const nameOf = element => {
+    const labelledBy = element.getAttribute('aria-labelledby');
+    const referenced = labelledBy?.trim().split(/\s+/).map(
+      id => document.getElementById(id)?.textContent ?? '').join(' ');
+    return (referenced || element.getAttribute('aria-label') ||
+      Array.from(element.labels ?? [], label => label.textContent).join(' ') ||
+      (element instanceof HTMLInputElement
+        ? (element.matches(supportedInput) ? element.placeholder : element.value)
+        : element.innerText) || element.title || '').trim().slice(0, 240);
+  };
+  const describe = element => {
+    const role = element.matches(supportedInput) ? 'textbox'
+      : element.matches('a[href]') ? 'link'
+      : element.matches('h1,h2,h3,h4,h5,h6') ? 'heading'
+      : element.matches('output,[role="status"]') ? 'status' : 'button';
+    const enabled = !element.matches(':disabled') &&
+      !element.closest('[aria-disabled="true"]');
+    const action = !enabled ? '' : role === 'textbox'
+      ? (element.readOnly ? '' : 'fill')
+      : role === 'link' || role === 'button' ? 'click' : '';
+    return {role, name: nameOf(element), action, type: element.type ?? '',
+      href: element.href ?? '', form: element.form ?? null,
+      formAction: element.form?.action ?? '', overrideAction: element.getAttribute('formaction')};
+  };
+
+  if (args.action === 'snapshot') {
+    const handles = [];
+    const entries = [];
+    let truncated = false;
+    for (const element of document.querySelectorAll(selectors)) {
+      if (!visible(element)) continue;
+      if (entries.length === 150) {
+        truncated = true;
+        break;
+      }
+      const description = describe(element);
+      const ref = entries.length + 1;
+      handles.push({element, description});
+      entries.push({ref, role: description.role, name: description.name,
+        action: description.action});
+    }
+    globalThis[stateKey] = {id: args.snapshotId, href: location.href, handles};
+    return {title: document.title.slice(0, 240), entries, truncated};
+  }
+
+  const snapshot = globalThis[stateKey];
+  delete globalThis[stateKey];
+  if (!snapshot || snapshot.id !== args.snapshotId || snapshot.href !== location.href)
+    return error('TASK_SNAPSHOT_STALE');
+  const handle = snapshot.handles[args.ref - 1];
+  if (!handle || !visible(handle.element)) return error('TASK_ELEMENT_STALE');
+  const current = describe(handle.element);
+  if (Object.keys(current).some(key => current[key] !== handle.description[key]))
+    return error('TASK_ELEMENT_STALE');
+  if (current.action !== args.action) return error('TASK_ACTION_UNSUPPORTED');
+  if (args.action === 'click') {
+    handle.element.click();
+    return {outcome: 'dispatched'};
+  }
+
+  const prototype = handle.element instanceof HTMLTextAreaElement
+    ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(prototype, 'value').set.call(handle.element, args.value);
+  handle.element.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
+  handle.element.dispatchEvent(new Event('change', {bubbles: true}));
+  return {outcome: handle.element.value === args.value ? 'filled' : 'value-changed'};
+})
+)JS";
+
+}  // namespace ecom
+
+#endif  // BRAVE_BROWSER_ECOM_SHOP_TASK_SCRIPT_H_

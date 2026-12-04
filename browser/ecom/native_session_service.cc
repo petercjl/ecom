@@ -376,6 +376,7 @@ class NativeSessionService final : public ProfileObserver {
     metadata.Set("manualTabMemoryProtocol", 1);
     metadata.Set("urlRoutingProtocol", 1);
     metadata.Set("itemMediaTargetProtocol", 1);
+    metadata.Set("shopTaskProtocol", 1);
 #if BUILDFLAG(IS_WIN)
     base::FilePath executable;
     if (!base::PathService::Get(base::FILE_EXE, &executable)) {
@@ -613,6 +614,12 @@ class NativeSessionService final : public ProfileObserver {
     if (method && *method == "memory.snapshot") {
       GetMemorySnapshot(profile_, base::BindOnce(
           &NativeSessionService::Respond, weak_.GetWeakPtr(), id));
+      return;
+    }
+    if (method && method->starts_with("task.")) {
+      RunShopTaskCommand(profile_, request,
+                         base::BindOnce(&NativeSessionService::Respond,
+                                        weak_.GetWeakPtr(), id));
       return;
     }
     if (method && method->starts_with("shops.")) {

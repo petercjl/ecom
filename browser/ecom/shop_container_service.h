@@ -9,6 +9,9 @@
 
 class GURL;
 class Profile;
+namespace base {
+class DictValue;
+}
 namespace content {
 class NavigationHandle;
 class WebUIMessageHandler;
@@ -23,6 +26,10 @@ void MaybeSelectShopHomepageLogin(content::NavigationHandle* navigation);
 void RunShopCommand(Profile* profile,
                     std::string request,
                     base::OnceCallback<void(std::string)> callback);
+// Available through the authenticated native mailbox.
+void RunShopTaskCommand(Profile* profile,
+                        const base::DictValue& request,
+                        base::OnceCallback<void(base::DictValue)> callback);
 std::unique_ptr<content::WebUIMessageHandler> CreateShopSettingsHandler();
 }  // namespace ecom
 #endif
