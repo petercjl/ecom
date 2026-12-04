@@ -21,7 +21,9 @@ function sameDirectory(left, right) {
 function commonDirectory(cwd) { return fs.realpathSync(git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir'])); }
 export function canonicalRepository(cwd) { return path.dirname(commonDirectory(cwd)); }
 export function assertCommittedBuildEntries(repo) {
-  const changed = git(repo, ['diff', '--name-only', 'HEAD', '--', 'ecom/workspace.mjs', 'ecom/build-dev.mjs']);
+  const changed = git(repo, ['diff', '--name-only', 'HEAD', '--',
+    'ecom/workspace.mjs', 'ecom/build-dev.mjs', 'ecom/mac-dev-signing.mjs',
+    'ecom/package-macos.mjs']);
   if (changed) throw failure('SOURCE_MODIFIED', 'Commit build entry changes before executing the committed source snapshot');
 }
 

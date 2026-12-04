@@ -46,8 +46,9 @@ export async function auditMacBundle(app) {
   }
   await visit(app);
 }
-export function signMacBundle(app, sourceRoot = root) {
+export function signMacBundle(app, sourceRoot = root, signing = {}) {
   const chromiumApp = fs.existsSync(path.join(sourceRoot, '../chrome/app/app-entitlements.plist')) ? path.resolve(sourceRoot, '../chrome/app') : path.join(sourceRoot, '.brave-build/src/chrome/app');
+  const signArgs = signing.signArgs ?? ['--sign', '-'];
   const entries = [];
   function visit(dir) {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -67,15 +68,19 @@ export function signMacBundle(app, sourceRoot = root) {
       try { if (fs.readSync(fd, bytes, 0, 4, 0) !== 4 || !machoMagic.has(bytes.toString('hex'))) continue; }
       finally { fs.closeSync(fd); }
     }
-    const args = ['--force', '--sign', '-', '--preserve-metadata=entitlements,flags,runtime'];
+    const args = ['--force', ...signArgs, '--preserve-metadata=entitlements,flags,runtime'];
     if (entry.directory && entry.file.endsWith('.app')) {
       const template = entry.file.endsWith('(Renderer).app') ? 'helper-renderer-entitlements.plist' : entry.file.endsWith('(GPU).app') ? 'helper-gpu-entitlements.plist' : null;
       if (template) args.push('--entitlements', path.join(chromiumApp, template));
     }
     run('/usr/bin/codesign', [...args, entry.file]);
   }
-  run('/usr/bin/codesign', ['--force', '--sign', '-', '--entitlements', path.join(chromiumApp, 'app-entitlements.plist'), app]);
+  const requirement = signing.requirement ? ['-r=designated => ' + signing.requirement] : [];
+  run('/usr/bin/codesign', ['--force', ...signArgs, ...requirement, '--entitlements', path.join(chromiumApp, 'app-entitlements.plist'), app]);
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
+  if (signing.requirement) {
+    run('/usr/bin/codesign', ['--verify', '-R=' + signing.requirement, app]);
+  }
 }
 async function shareHelperResources(app, output, version) {
   const framework = path.join(app, 'Contents/Frameworks/Ecom Framework.framework/Versions', version);

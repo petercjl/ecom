@@ -7,6 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { canonicalRepository, git, assertCommittedBuildEntries } from './workspace.mjs';
 import { macosReleaseBuildArgs } from './build-macos.mjs';
 import { retainSimplifiedChinese, signMacBundle } from './package-macos.mjs';
+import { macDevSigningIdentity } from './mac-dev-signing.mjs';
 
 const root = canonicalRepository(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const profile = path.join(root, '.brave-build/profiles/Ecom-Dev');
@@ -94,7 +95,7 @@ async function verifyInteractiveDev(instance, endpointFile) {
   return Number(port);
 }
 
-function stageReleaseDev(runDir) {
+function stageReleaseDev(runDir, signing) {
   const output = process.arch === 'x64' ? 'Release' : 'Release_' + process.arch;
   const releaseApp = path.join(root, '.brave-build/src/out', output, 'Ecom.app');
   const staged = path.join(runDir, 'Ecom Dev.app');
@@ -115,7 +116,7 @@ function stageReleaseDev(runDir) {
   fs.renameSync(path.join(staged, 'Contents/MacOS/Ecom'), binary);
   fs.accessSync(binary, fs.constants.X_OK);
   retainSimplifiedChinese(staged, path.join(runDir, 'excluded-locales'));
-  signMacBundle(staged);
+  signMacBundle(staged, root, signing);
   return staged;
 }
 
@@ -194,7 +195,11 @@ async function main() {
     if (backupProfile && !fs.lstatSync(profile).isDirectory()) {
       throw new Error('既有 Dev Profile 路径不是普通目录，已保留');
     }
-    const staged = stageReleaseDev(runDir);
+    const signing = macDevSigningIdentity(path.join(buildRoot, 'mac-dev-signing'));
+    if (signing.created) {
+      console.log('已创建长期复用的 Ecom Dev 本地签名身份。首次访问原钥匙串项目时 macOS 可能要求授权。');
+    }
+    const staged = stageReleaseDev(runDir, signing);
     if (previous) {
       console.log('编译成功，正在正常退出 Ecom Dev…');
       await quitDev(previous);
