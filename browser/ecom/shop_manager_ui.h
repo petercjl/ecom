@@ -6,11 +6,13 @@
 
 #include "content/public/browser/web_ui_controller.h"
 
+class BrowserWindowInterface;
 class Profile;
 namespace ecom {
 inline constexpr char kShopManagerHost[] = "shops";
 inline constexpr char kShopManagerURL[] = "chrome://shops/";
 void OpenShopManager(Profile* profile);
+void OpenShopTaskPanel(BrowserWindowInterface* browser);
 class ShopManagerUI : public content::WebUIController {
  public:
   explicit ShopManagerUI(content::WebUI* web_ui);

@@ -30,6 +30,7 @@ void RunShopCommand(Profile* profile,
 void RunShopTaskCommand(Profile* profile,
                         const base::DictValue& request,
                         base::OnceCallback<void(base::DictValue)> callback);
+int GetShopTaskPendingTakeoverCount(Profile* profile);
 std::unique_ptr<content::WebUIMessageHandler> CreateShopSettingsHandler();
 }  // namespace ecom
 #endif

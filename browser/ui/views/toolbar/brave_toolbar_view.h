@@ -9,6 +9,7 @@
 #include "base/gtest_prod_util.h"
 #include "base/memory/raw_ptr.h"
 #include "base/scoped_observation.h"
+#include "base/timer/timer.h"
 #include "brave/components/ai_chat/core/common/buildflags/buildflags.h"
 #include "chrome/browser/profiles/profile_attributes_storage.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
@@ -96,6 +97,14 @@ class BraveToolbarView : public ToolbarView,
   void UpdateAIChatButtonVisibility();
 #endif
   void UpdateWalletButtonVisibility();
+
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  void UpdateAgentTaskButton();
+
+  raw_ptr<ToolbarButton> agent_task_button_ = nullptr;
+  int pending_agent_task_count_ = -1;
+  base::RepeatingTimer agent_task_button_timer_;
+#endif
 
   ToolbarDivider* toolbar_divider_for_testing() { return toolbar_divider_; }
 

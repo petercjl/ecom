@@ -16,6 +16,7 @@
 #include "base/feature_list.h"
 #include "base/functional/bind.h"
 #include "base/i18n/rtl.h"
+#include "base/strings/string_number_conversions.h"
 #include "brave/app/brave_command_ids.h"
 #include "brave/app/vector_icons/vector_icons.h"
 #include "brave/browser/ui/tabs/brave_tab_prefs.h"
@@ -88,6 +89,7 @@
 #endif
 
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+#include "brave/browser/ecom/shop_container_service.h"
 #include "brave/browser/ecom/shop_manager_ui.h"
 #endif
 
@@ -253,6 +255,19 @@ void BraveToolbarView::Init() {
     shops->SetTooltipText(label);
     shops->GetViewAccessibility().SetName(label);
     SetBraveButtonFlexBehavior(shops);
+  }
+  if (profile->IsRegularProfile()) {
+    agent_task_button_ = AddChildViewAt(
+        std::make_unique<ToolbarButton>(base::BindRepeating(
+            &ecom::OpenShopTaskPanel, base::Unretained(browser()))),
+        *GetIndexOf(app_menu_button_));
+    agent_task_button_->SetVectorIcon(kLeoClipboardIcon);
+    SetBraveButtonFlexBehavior(agent_task_button_);
+    UpdateAgentTaskButton();
+    // Read the profile's task state without opening or activating any tab.
+    agent_task_button_timer_.Start(
+        FROM_HERE, base::Milliseconds(500), this,
+        &BraveToolbarView::UpdateAgentTaskButton);
   }
 #endif
 
@@ -458,6 +473,25 @@ void BraveToolbarView::Init() {
   UpdateHorizontalPadding();
 }
 
+
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+void BraveToolbarView::UpdateAgentTaskButton() {
+  const int pending =
+      ecom::GetShopTaskPendingTakeoverCount(browser()->GetProfile());
+  if (pending == pending_agent_task_count_) {
+    return;
+  }
+  pending_agent_task_count_ = pending;
+  const std::u16string count = base::NumberToString16(pending);
+  const bool zh = g_browser_process->GetApplicationLocale().starts_with("zh");
+  const std::u16string label =
+      zh ? u"Agent 任务（" + count + u" 项待接管）"
+         : u"Agent tasks (" + count + u" waiting for takeover)";
+  agent_task_button_->SetHighlight(count, std::nullopt);
+  agent_task_button_->SetTooltipText(label);
+  agent_task_button_->GetViewAccessibility().SetName(label);
+}
+#endif
 
 void BraveToolbarView::OnEditBookmarksEnabledChanged() {
   DCHECK_EQ(DisplayMode::kNormal, display_mode_);

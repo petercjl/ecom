@@ -65,8 +65,12 @@ function message(text, error = false) {
 
 function render() {
   const focused = document.activeElement?.dataset
+  const pending = current.filter(task => task.panelState === 'waiting').length
+  $('pending-summary').textContent = t(`${pending} 项待接管`, `${pending} waiting for takeover`)
+  $('pending-summary').hidden = !loaded
   let focusReplacement
   const rows = current.map(task => {
+    const waiting = task.panelState === 'waiting'
     const row = node('tr')
     row.dataset.taskId = task.taskId
     row.dataset.state = task.panelState
@@ -80,8 +84,8 @@ function render() {
     const badge = node('span', states[task.panelState])
     badge.className = 'task-state ' + task.panelState
     state.append(badge)
-    if (task.step) {
-      const step = node('div', task.step)
+    if (task.step || waiting) {
+      const step = node('div', task.step || t('等待人工处理', 'Waiting for manual action'))
       step.className = 'task-query-step'
       state.append(step)
     }
@@ -90,6 +94,14 @@ function render() {
       detail.className = 'task-query-detail'
       detail.dataset.queryStatus = task.queryStatus
       state.append(detail)
+    }
+    if (waiting) {
+      const instruction = task.queryStatus === 'login-required'
+        ? t('请在任务标签登录，完成后交回控制。', 'Sign in on the task tab, then return control.')
+        : t('请在任务标签完成人工操作，再交回控制。', 'Complete the manual step on the task tab, then return control.')
+      const nextAction = node('p', instruction)
+      nextAction.className = 'task-next-action'
+      state.append(nextAction)
     }
     const actions = node('td')
     function addAction(action, text, disabled) {
@@ -103,7 +115,7 @@ function render() {
       actions.append(button)
     }
     if (task.tabOpen) {
-      addAction('show', t('查看标签', 'Show tab'), false)
+      addAction('show', waiting ? t('定位标签', 'Locate tab') : t('查看标签', 'Show tab'), false)
     }
     if (task.panelState === 'human') {
       addAction('resume', t('交回控制', 'Return control'), task.busy)

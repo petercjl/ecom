@@ -1171,6 +1171,13 @@ class ShopService final : public base::SupportsUserData::Data,
     std::move(reply).Run(TaskError("UNSUPPORTED_COMMAND"));
   }
 
+  int PendingTaskTakeoverCount() const {
+    return std::ranges::count_if(tasks_, [this](const auto& entry) {
+      const auto& task = entry.second;
+      return task.control == TaskControl::kWaiting && TaskTabMatches(task);
+    });
+  }
+
  private:
   enum class TaskControl { kAgent, kWaiting, kHuman, kCompleted };
 
@@ -1217,7 +1224,7 @@ class ShopService final : public base::SupportsUserData::Data,
     task.updated_at = base::Time::Now();
   }
 
-  bool TaskTabMatches(const PageTask& task) {
+  bool TaskTabMatches(const PageTask& task) const {
     return task.page && containers::GetContainerIdForWebContents(task.page.get()) ==
                             task.container_id;
   }
@@ -3155,6 +3162,13 @@ void RunShopTaskCommand(Profile* profile,
   }
   GetShopService(profile)->RunTask(request, std::move(callback));
 }
+
+int GetShopTaskPendingTakeoverCount(Profile* profile) {
+  const auto* service =
+      static_cast<const ShopService*>(profile->GetUserData(kServiceKey));
+  return service ? service->PendingTaskTakeoverCount() : 0;
+}
+
 std::unique_ptr<content::WebUIMessageHandler> CreateShopSettingsHandler() {
   return std::make_unique<ShopSettingsHandler>();
 }

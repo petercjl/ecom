@@ -199,6 +199,13 @@ void OpenShopManager(Profile* profile) {
   Navigate(&params);
 }
 
+void OpenShopTaskPanel(BrowserWindowInterface* browser) {
+  NavigateParams params(browser, GURL("chrome://shops/tasks.html"),
+                        ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
+  params.disposition = WindowOpenDisposition::SINGLETON_TAB;
+  Navigate(&params);
+}
+
 ShopManagerUI::ShopManagerUI(content::WebUI* web_ui)
     : content::WebUIController(web_ui) {
   auto* source = content::WebUIDataSource::CreateAndAdd(

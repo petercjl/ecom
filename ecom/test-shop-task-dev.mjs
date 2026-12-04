@@ -10,9 +10,10 @@ import {promisify} from 'node:util';
 import {callMailbox, discover} from '../packages/ecom-cli/lib/browser/session.mjs';
 
 const [profile, ...args] = process.argv.slice(2);
-const verifyPanel = args.includes('--panel');
+const verifyToolbar = args.includes('--toolbar');
+const verifyPanel = args.includes('--panel') || verifyToolbar;
 const verifyQuery = args.includes('--query');
-const [skillRoot] = args.filter(value => !['--panel', '--query'].includes(value));
+const [skillRoot] = args.filter(value => !['--panel', '--query', '--toolbar'].includes(value));
 if (!profile || !path.isAbsolute(profile) || (skillRoot && !path.isAbsolute(skillRoot))) {
   throw new Error('Specify an absolute Ecom Dev profile and optionally an absolute installed Skill directory');
 }
@@ -20,8 +21,8 @@ const connection = discover({profile}, {allowFixedDevCdp:true});
 assert.equal(connection.channel, 'dev');
 assert.equal(connection.endpoint.shopTaskProtocol, 1);
 if (verifyPanel) assert.equal(connection.endpoint.shopTaskPanelProtocol, 1);
-if (verifyQuery) {
-  assert.ok(verifyPanel, 'Query validation requires --panel');
+if (verifyQuery || verifyToolbar) {
+  assert.ok(verifyPanel, 'Query validation requires --panel or --toolbar');
   assert.equal(connection.endpoint.shopTaskQueryProtocol, 1);
 }
 const cli = skillRoot ? path.join(skillRoot, '.runtime', 'bin', 'ecom-cli.mjs')
@@ -105,8 +106,8 @@ async function run(...args) {
   }
 }
 
-async function createContainer() {
-  const name = 'Ecom task fixture ' + randomUUID();
+async function createContainer(label = 'Ecom task fixture') {
+  const name = label + ' ' + randomUUID();
   const {createdContainerId} = await callMailbox(connection, {
     method:'shops.create', name, platform:'custom', customPlatformName:'Ecom fixture',
     entryUrl:'https://example.com/',
@@ -170,6 +171,7 @@ function panelRow(task, state, tabOpen = true, queryProgress) {
       return row ? {state:row.dataset.state, cells:[...row.cells].map(cell => cell.textContent),
         step:row.querySelector('.task-query-step')?.textContent,
         queryStatus:row.querySelector('[data-query-status]')?.dataset.queryStatus,
+        instruction:row.querySelector('.task-next-action')?.textContent,
         controls:[...row.querySelectorAll('button')].map(button => button.dataset.action)} : null;
     })()`);
     if (row?.state !== state || row.controls.includes('show') !== tabOpen)
@@ -261,6 +263,126 @@ async function verifyProductQueries(task, origin) {
   console.log('Product filter: results, explicit empty, timeout with cached rows, and login takeover all match the task panel.');
 }
 
+async function verifyTaskToolbar(origin) {
+  const desktop = async (...args) => {
+    const {stdout} = await execute('agent-desktop', args);
+    const response = JSON.parse(stdout);
+    assert.ok(response.ok);
+    return response.data;
+  };
+  const app = 'Ecom Dev';
+  const windows = await desktop('list-windows', '--app', app);
+  const [window] = windows.filter(window => window.visible && !window.minimized);
+  assert.ok(window, 'Ecom Dev must have a visible window');
+  const front = async () => (await execute('/usr/bin/lsappinfo', ['front'])).stdout.trim();
+  const selected = async () => {
+    const snapshot = await callMailbox(connection, {method:'memory.snapshot'}, 15000);
+    return snapshot.tabs.filter(tab => tab.selected).map(tab => tab.tabId).sort();
+  };
+  const targets = async () => (await browserCall('Target.getTargets', {})).result.targetInfos
+    .filter(target => /^(chrome|ecom):\/\/shops\/tasks\.html$/.test(target.url));
+  const toolbar = count => eventually(async () => {
+    for (const label of [`Agent 任务（${count} 项待接管）`, `Agent tasks (${count} waiting for takeover)`]) {
+      const {match} = await desktop('find', '--app', app, '--window-id', window.id,
+        '--role', 'button', '--name', label, '--exact', '--first');
+      if (match) return match;
+    }
+    throw Object.assign(new Error('Waiting for toolbar count: ' + count), {code:'TOOLBAR_LOADING'});
+  }, ['TOOLBAR_LOADING']);
+
+  const first = await open(await createContainer('Toolbar fixture shop A'), origin + '/products');
+  const second = await open(await createContainer('Toolbar fixture shop B'), origin + '/products');
+  const baseline = (await run('task', 'list')).tasks.filter(task => task.panelState === 'waiting').length;
+  const originalPanels = await targets();
+  assert.equal(originalPanels.length, 0, 'Close the task panel before running the toolbar fixture');
+  if (window.is_focused) await execute('/usr/bin/open', ['-a', 'Finder']);
+  const originalFront = await front();
+  assert.ok((await desktop('list-windows', '--app', app)).every(window => !window.is_focused),
+    'Ecom Dev must be in the background during the focus check');
+  const originalSelection = await selected();
+  assert.ok(!originalSelection.includes(first.tabId) && !originalSelection.includes(second.tabId));
+  await toolbar(baseline);
+
+  async function submitFilter(task, step) {
+    const next = await snapshot(task);
+    const [receipt] = await Promise.all([
+      action(task, 'query', next, find(next, 'Apply product filter'), '--params-json', JSON.stringify({
+        step, results:'#query-results', empty:'#query-empty', login:'#query-login',
+        loading:'#query-loading', timeoutMs:10000,
+      })),
+      eventually(async () => {
+        const {result} = await call(task, 'Runtime.evaluate', {
+          expression:"typeof window.finishFixtureQuery === 'function' && (window.finishFixtureQuery(), true)",
+          returnByValue:true,
+        });
+        if (!result.result.value)
+          throw Object.assign(new Error('Waiting for fixture query dispatch'), {code:'FIXTURE_LOADING'});
+      }, ['FIXTURE_LOADING']),
+    ]);
+    return receipt;
+  }
+
+  const scenarios = [[first, '筛选店铺 A 的在售商品'], [second, '筛选店铺 B 的库存商品']];
+  let pending = baseline;
+  for (const [task, step] of scenarios) {
+    const before = await snapshot(task);
+    await action(task, 'fill', before, find(before, 'Product filter'),
+      '--params-json', '{"value":"signed-out"}');
+    const receipt = await submitFilter(task, step);
+    assert.equal(receipt.result.outcome, 'login-required');
+    assert.equal(receipt.panelState, 'waiting');
+    await toolbar(++pending);
+    assert.equal(await front(), originalFront);
+    assert.deepEqual(await selected(), originalSelection);
+    assert.equal((await targets()).length, 0);
+  }
+  console.log(`Toolbar pending: ${baseline} → ${baseline + 1} → ${pending}; macOS front app and selected tabs stayed unchanged.`);
+
+  await desktop('click', (await toolbar(pending)).ref_id);
+  panel = await eventually(async () => {
+    const [target] = await targets();
+    if (!target) throw Object.assign(new Error('Waiting for toolbar to open the panel'), {code:'PANEL_LOADING'});
+    return target;
+  }, ['PANEL_LOADING']);
+  async function assertCount(expected) {
+    await toolbar(expected);
+    await eventually(async () => {
+      const summary = await evaluatePanel("document.querySelector('#pending-summary')?.textContent");
+      if (!summary?.startsWith(expected + ' '))
+        throw Object.assign(new Error('Waiting for panel pending count: ' + expected), {code:'PANEL_LOADING'});
+    }, ['PANEL_LOADING', 'CDP_COMMAND_FAILED']);
+  }
+  for (const [task, step] of scenarios) {
+    const row = await panelRow(task, 'waiting', true, {step, status:'login-required'});
+    assert.match(row.instruction, /请在任务标签登录|Sign in on the task tab/);
+  }
+  await assertCount(pending);
+  for (const [task, step] of scenarios) {
+    const row = `tr[data-task-id="${task.taskId}"]`;
+    await clickPanel(row + ' [data-action="show"]');
+    assert.ok((await selected()).includes(task.tabId));
+    await panelRow(task, 'waiting', true, {step, status:'login-required'});
+    await assertCount(pending);
+    await clickPanel(row + ' [data-action="handoff"]');
+    assert.ok((await selected()).includes(task.tabId));
+    await panelRow(task, 'human', true, {step, status:'login-required'});
+    await assertCount(--pending);
+    await assert.rejects(snapshot(task), {code:'TASK_HUMAN_CONTROL'});
+    await call(task, 'Runtime.evaluate', {expression:"document.querySelector('#login-confirm').click()"});
+    await clickPanel(row + ' [data-action="resume"]');
+    await panelRow(task, 'running', true, {step, status:'resumed'});
+    await assertCount(pending);
+    const completedQuery = await submitFilter(task, step);
+    assert.equal(completedQuery.result.outcome, 'results');
+    assert.match(completedQuery.result.text, /After-login-200/);
+    await run('task', 'finish', '--task-id', task.taskId);
+    await panelRow(task, 'completed', true, {step, status:'results'});
+    await assertCount(pending);
+    console.log(`Shop ${task === first ? 'A' : 'B'}: located its tab, took over, signed in, returned control; pending ${pending}.`);
+  }
+  assert.equal((await targets()).length, 1);
+}
+
 if (skillRoot) {
   const skill = await readFile(path.join(skillRoot, 'SKILL.md'), 'utf8');
   assert.ok(skill.includes('references/topics/shop-tasks.md'));
@@ -283,7 +405,7 @@ if (skillRoot) {
 await new Promise((resolve, reject) => fixture.once('error', reject).listen(0, '127.0.0.1', resolve));
 const origin = 'http://127.0.0.1:' + fixture.address().port;
 let failure;
-try {
+async function verifyTasks() {
   if (verifyPanel) assert.ok(Array.isArray((await run('task', 'list')).tasks));
   const firstContainer = await createContainer();
   const secondContainer = await createContainer();
@@ -393,6 +515,11 @@ try {
   }
   if (verifyQuery) await verifyProductQueries(second, origin);
   console.log('Verified separate container cookies, snapshot/fill/click, stale references, handoff, blocked agent actions and resume.');
+}
+
+try {
+  if (verifyToolbar) await verifyTaskToolbar(origin);
+  else await verifyTasks();
 } catch (error) {
   failure = error;
 } finally {

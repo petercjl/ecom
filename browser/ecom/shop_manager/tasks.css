@@ -8,6 +8,10 @@
   margin-top: 12px;
   margin-bottom: 12px;
 }
+.task-pending-summary {
+  margin: 0;
+  font-weight: 600;
+}
 .task-panel #status {
   min-height: 1.4em;
   color: var(--muted);
@@ -67,6 +71,9 @@
 }
 .task-query-detail:is([data-query-status="timeout"], [data-query-status="login-required"]) {
   color: light-dark(#825200, #ffcd80);
+}
+.task-next-action {
+  margin: 6px 0 0;
 }
 .task-panel td:last-child button + button {
   margin-inline-start: 6px;
