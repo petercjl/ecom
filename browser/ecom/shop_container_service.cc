@@ -233,7 +233,7 @@ constexpr char16_t kSelectDouyinEmailLogin[] = uR"JS((() => {
   selectEmail();
 })())JS";
 
-constexpr char16_t kFillWangdiantongSellerAccount[] = uR"JS((sellerAccount => {
+constexpr char16_t kFillWangdiantongCredentials[] = uR"JS((credentials => {
   const observer = new MutationObserver(fill);
   const timeout = setTimeout(stop, 10000);
   const listeners = new AbortController();
@@ -250,20 +250,36 @@ constexpr char16_t kFillWangdiantongSellerAccount[] = uR"JS((sellerAccount => {
       stop();
       return;
     }
-    const seller = document.querySelector('input[name="merchantId"]');
-    if (!seller?.getClientRects().length || seller.disabled || seller.readOnly) return;
+    const seller = document.querySelector('input[name="merchantId"][type="text"]');
+    const form = seller?.closest('.form-container');
+    const fields = [
+      [seller, credentials.sellerAccount],
+      [form?.querySelector('input[type="text"][placeholder="账号名/手机号"]'),
+        credentials.username],
+      [form?.querySelector('input[type="password"][name="password"]'),
+        credentials.password],
+    ];
+    if (fields.some(([field]) =>
+      !field?.getClientRects().length || field.disabled || field.readOnly)) return;
     stop();
-    if (seller.value) return;
+    if (fields.some(([field, value]) => field.value && field.value !== value)) return;
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-    setValue.call(seller, sellerAccount);
-    seller.dispatchEvent(new Event('input', {bubbles: true}));
+    for (const [field, value] of fields) {
+      if (!field.value) {
+        setValue.call(field, value);
+        field.dispatchEvent(new Event('input', {bubbles: true}));
+      }
+    }
   }
 
   window.addEventListener('pagehide', stop, options);
   document.addEventListener('input', event => {
-    if (event.isTrusted && event.target.matches?.('input[name="merchantId"]')) stop();
+    if (event.isTrusted && event.target.matches?.('.form-container input')) stop();
   }, options);
-  observer.observe(document, {childList: true, subtree: true});
+  observer.observe(document, {
+    childList: true, subtree: true, attributes: true,
+    attributeFilter: ['class', 'style', 'hidden', 'disabled', 'readonly'],
+  });
   fill();
 }))JS";
 
@@ -303,12 +319,13 @@ class ShopHomepageLoginSetup
     auto* crypto = g_browser_process->os_crypt_async();
     if (encrypted && crypto) {
       crypto->GetInstance(base::BindOnce(
-          &ShopHomepageLoginSetup::FillSellerAccount, frame->GetWeakDocumentPtr(),
+          &ShopHomepageLoginSetup::FillWangdiantongCredentials,
+          frame->GetWeakDocumentPtr(),
           container_id_, *encrypted));
     }
   }
 
-  static void FillSellerAccount(
+  static void FillWangdiantongCredentials(
       content::WeakDocumentPtr document,
       std::string container_id,
       std::string encrypted,
@@ -343,13 +360,17 @@ class ShopHomepageLoginSetup
         Field(*data, "origin") != origin) {
       return;
     }
-    const auto* seller = data->FindString("sellerAccount");
-    if (!seller || seller->empty()) {
-      return;
+    base::DictValue credentials;
+    for (const char* key : {"sellerAccount", "username", "password"}) {
+      const auto* value = data->FindString(key);
+      if (!value || value->empty()) {
+        return;
+      }
+      credentials.Set(key, *value);
     }
-    if (auto argument = base::WriteJson(*seller)) {
+    if (auto argument = base::WriteJson(credentials)) {
       frame->ExecuteJavaScriptInIsolatedWorld(
-          std::u16string(kFillWangdiantongSellerAccount) + u"(" +
+          std::u16string(kFillWangdiantongCredentials) + u"(" +
               base::UTF8ToUTF16(*argument) + u")",
           {}, ISOLATED_WORLD_ID_BRAVE_INTERNAL);
     }
