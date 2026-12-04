@@ -1,0 +1,144 @@
+{
+  "language": "zh-CN",
+  "title": "ecom-cli 配套 Skill · 万相台商品分日报表",
+  "summary": "让 Agent 按用户提供的日期，从指定店铺读取万相台商品数据明细。",
+  "revision": 9,
+  "status": "DELIVERED",
+  "input": "Ecom 店铺账号，单日或包含起止日的日期范围。",
+  "output": "按日期分组的商品及推广计划明细，包含平台指标、返回总行数与分页凭据。",
+  "steps": [
+    {
+      "name": "确定店铺与日期",
+      "input": "店铺名称或容器 ID，单日或起止日期。",
+      "work": "匹配商品数据明细并明确查询范围。",
+      "handoff": "指定的店铺容器和日期范围。",
+      "method": "在操作选择时加载万相台商品报表参考，匹配页面全路径或明确简称，由 CLI 校验日历日期。",
+      "evidence": "已确认的后台页面和日期控件。",
+      "decision": "沿用用户指定的店铺和日期。",
+      "exception": "缺少店铺或日期时补齐输入。",
+      "acceptance": "页面、店铺和日期均可核对。"
+    },
+    {
+      "name": "读取商品分日明细",
+      "input": "目标店铺和日期范围。",
+      "work": "读取各日商品、推广计划的明细。",
+      "handoff": "平台明细行及各分页回执。",
+      "method": "调用 alimama item-report，维度固定为商品、计划、时间。复用浏览器原生会话和签名路由，按总行数顺序翻页。",
+      "evidence": "商家浏览器已观测商品报表明细、固定维度和翻页请求。",
+      "decision": "使用页面基准的末次点击归因、15 天累计数据和全部计划。",
+      "exception": "登录或验证由相应店铺容器处理后，恢复原范围。",
+      "acceptance": "返回行的日期和两个业务 ID 可核对，读齐平台报告的行数。"
+    },
+    {
+      "name": "核对并交付结果",
+      "input": "各日明细、平台字段和分页回执。",
+      "work": "按日交付资料并说明时间范围及行数。",
+      "handoff": "用户可读取或继续分析的分日明细。",
+      "method": "按日期读取分组，保留平台原始金额、比率和缺项口径。",
+      "evidence": "页面样本可按日期、商品 ID 和计划 ID 核对。",
+      "decision": "日期缺行时如实说明平台无返回行，保留零值与缺项的区别。",
+      "exception": "业务失败或分页不齐时报告具体原因并等待条件恢复。",
+      "acceptance": "日期、总行数、样例指标和平台明细相符。"
+    }
+  ],
+  "knowledgeDesign": {
+    "mode": "hybrid",
+    "profile": "shareable",
+    "wikiAccess": "not-requested",
+    "entry": "references/index.md",
+    "strategyFiles": [
+      "references/topics/alimama-item-report.md"
+    ]
+  },
+  "openDecisions": [],
+  "scope": "在现有 ecom-cli Skill 操作选择处新增一个按需入口，补充页面、命令、日期、分页、指标及会话契约参考，并更新现有方案记录。继续使用当前通用宿主适配与原生受控传输。",
+  "verification": "检查配套文档链接、日期示例、输出字段、格式和可移植性。对照已确认页面，在 macOS Ecom Dev 核验单日、多日、翻页和前台标签状态。",
+  "template": {
+    "name": "skill-flow-explainer",
+    "version": "0.1.2",
+    "sha256": "7e7b17c3b83dd8c05e9ea1a0bc15f6f4ed427649c1aebd7313862b6d9db7a72f"
+  },
+  "changeHistory": [
+    {
+      "revision": 1,
+      "kind": "baseline",
+      "date": "2026-12-01",
+      "change": "补齐商品经营投产比的四步 CLI 取数流程和首份规划台账。",
+      "reason": "让 Agent 能固定目标店铺、按用户指定范围获取完整明细，并核对临时报表清理。",
+      "validation": "macOS Ecom Dev 已用真实店铺完成最近七天全商品取数。解码明细总行数与平台一致，已确认报表删除。完整 CLI 测试通过。",
+      "skillVersion": "0.6.8"
+    },
+    {
+      "revision": 2,
+      "kind": "updated",
+      "date": "2026-12-01",
+      "change": "新增商品整体四步取数、统计粒度和终端口径，并沿用商品经营投产比的原生报表链路。",
+      "reason": "让 Agent 能用同一个 Ecom Skill 按确定口径获取完整的商品运营明细。",
+      "validation": "macOS Ecom Dev 通过最近七天全商品汇总，以及分周、分月、区间汇总、PC 和无线端样本。完整文件行数与平台一致，所有临时报表均已回查删除。",
+      "skillVersion": "0.6.9"
+    },
+    {
+      "revision": 3,
+      "kind": "updated",
+      "date": "2026-12-01",
+      "change": "为千牛取数前登录增加可恢复的窗口聚焦失败分支。",
+      "reason": "Agent 需要根据操作回执判断下一步，并在登录恢复后续跑原查询。",
+      "validation": "CLI 模拟验证暂时性聚焦错误恢复、三次失败后未点击和提交状态不明的处理。真实环境验收单独记录。",
+      "skillVersion": "0.6.9"
+    },
+    {
+      "revision": 4,
+      "kind": "updated",
+      "date": "2026-12-01",
+      "change": "千牛登录由 Ecom 填写凭据，CLI 在固定页面等待 500 毫秒，并在确认未送达时有限重试。",
+      "reason": "按浏览器和平台各自的回执判断何时恢复原取数任务。",
+      "validation": "CLI 回归覆盖等待和有限重试。macOS Ecom Dev 实测千牛登录后恢复商品报表取数。",
+      "skillVersion": "0.6.9"
+    },
+    {
+      "revision": 5,
+      "kind": "updated",
+      "date": "2026-12-01",
+      "change": "接入商品下 15 张报表，分别按实时目录确认报表、日期、终端与筛选，通过四步 CLI 流程交付。",
+      "reason": "保留各表的完整字段和统计口径，让 Agent 可按页面名称直接找到对应能力。",
+      "validation": "macOS Ecom Dev 通过七天全商品实测。15 张表均返回真实明细，临时报表均回读确认已删除。验证覆盖旧版流量三级来源和退款时间口径。",
+      "skillVersion": "0.6.9"
+    },
+    {
+      "revision": 6,
+      "kind": "updated",
+      "date": "2026-12-02",
+      "change": "增加从公共 npm 首次安装 Ecom 浏览器的命令和 Agent 入口。",
+      "reason": "用户可在自己的 Agent 里完成浏览器首次安装，无需访问下载站。",
+      "validation": "Apple Silicon macOS 从公开 npm 下载、校验及隔离落盘，系统待放行时回报待打开。Windows x64 主机通过公开 npm 取回 5 个分片并重组原生安装器，既有安装保持原样。Windows 空机首次安装仍待实机核验。",
+      "skillVersion": "0.7.0"
+    },
+    {
+      "revision": 7,
+      "kind": "updated",
+      "date": "2026-12-03",
+      "change": "商品素材优先沿用原店商品列表提供的原始链接。",
+      "reason": "使用店铺名称和商品 ID 准确定位，覆盖全站标题搜索未命中的商品。",
+      "validation": "macOS 正式版完成实际商品验证，详情图、主图、视频及 SKU 图片均已获取，采集标签关闭。",
+      "skillVersion": "0.7.0"
+    },
+    {
+      "revision": 8,
+      "kind": "updated",
+      "date": "2026-12-03",
+      "change": "用首条商品落地页的 mi_id 拼接指定商品链接。",
+      "reason": "通过搜索获取链接参数，并维持用户指定的商品 ID。",
+      "validation": "macOS Ecom Dev 实测目标商品，搜索复采保留请求 ID，取得 5 张主图、1 个主图视频、23 张详情图和 290 条 SKU 图片映射，采集标签已关闭。",
+      "skillVersion": "0.7.0"
+    },
+    {
+      "revision": 9,
+      "kind": "updated",
+      "date": "2026-12-04",
+      "change": "接入商品报表的商品、计划、时间三个维度和自定义日期查询。",
+      "reason": "让 Agent 按店铺和时间获取完整的商品推广分日明细。",
+      "validation": "macOS Ecom Dev 以签名只读路由读取单日 100 行、七日 635 行，匹配商家 Chrome 的样本指标和七日总数。后台取数前后标签归属、选中与可见状态一致。",
+      "skillVersion": "0.8.1"
+    }
+  ]
+}

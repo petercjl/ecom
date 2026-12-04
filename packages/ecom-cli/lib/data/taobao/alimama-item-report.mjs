@@ -1,13 +1,39 @@
+import {randomInt} from 'node:crypto';
 import {setTimeout as pause} from 'node:timers/promises';
 import {fail} from '../../common.mjs';
-import {discover, readMailbox, resolveContainer} from '../../browser/session.mjs';
-import {dataRouteSchema, readDataRoute} from '../managed-routes.mjs';
 
-const operation = 'data.alimama-item-report';
+export const alimamaReportOperation = 'alimama.report';
+const productReport = {
+  bizCode:'universalBP',
+  fromRealTime:false,
+  source:'baseReport',
+  from:'pcBaseReport',
+  byPage:true,
+  totalTag:true,
+  needCountAccelerate:true,
+  rptType:'item_promotion',
+  pageSize:40,
+  havingList:[],
+  unifyType:'zhai',
+  effectEqual:15,
+  splitType:'day',
+  subPromotionTypes:['ITEM'],
+  queryFieldIn:[
+    'adPv', 'click', 'charge', 'ctr', 'ecpc', 'alipayInshopAmt', 'alipayInshopNum',
+    'cvr', 'cartInshopNum', 'itemColInshopNum', 'shopColDirNum', 'colNum', 'itemColInshopCost',
+  ],
+  queryDomains:['promotion', 'campaign', 'date'],
+};
 const isDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
   new Date(value).toJSON()?.slice(0, 10) === value;
 
-export function alimamaReportPeriod(options) {
+export function alimamaRegisteredReportPeriod(options) {
+  if (!['date', 'start-date', 'end-date'].some(flag => Object.hasOwn(options, flag))) return;
+  if (options.operation !== alimamaReportOperation || Object.hasOwn(options, 'params-json') ||
+      options['recover-login']) {
+    throw fail('INVALID_ARGUMENT',
+      'Date flags select the product detail mode of alimama.report and cannot be combined with --params-json or --recover-login');
+  }
   const single = Object.hasOwn(options, 'date');
   const hasRange = Object.hasOwn(options, 'start-date') || Object.hasOwn(options, 'end-date');
   const startDate = single ? options.date : options['start-date'];
@@ -20,33 +46,29 @@ export function alimamaReportPeriod(options) {
   return {startDate, endDate, timezone:'Asia/Shanghai', grain:'day'};
 }
 
-export async function alimamaItemReport(options, deps = {}) {
-  const period = alimamaReportPeriod(options);
-  const connection = (deps.discover ?? discover)(options);
-  const listed = await (deps.list ?? readMailbox)(connection);
-  const container = resolveContainer(listed.containers, options.container);
-  const pageSize = dataRouteSchema(operation).operation.body.pageSize;
-  const read = deps.read ?? readDataRoute;
+export async function readAlimamaRegisteredItemReport(period, read, deps = {}) {
   const wait = deps.wait ?? pause;
+  const jitter = deps.randomInt ?? randomInt;
+  const {pageSize} = productReport;
   const days = new Map();
   const identities = new Set();
   const operationIds = [];
   let result, rowCount;
   const readPage = async offset => {
     const selected = await read({
-      ...options,
-      container:container.id,
-      operation,
-      'params-json':JSON.stringify({
-        startTime:period.startDate, endTime:period.endDate, offset,
-        byPageWithoutCount:offset > 0,
-      }),
-    }, {discover:() => connection});
+      ...productReport,
+      startTime:period.startDate, endTime:period.endDate, offset,
+      byPageWithoutCount:offset > 0,
+    });
+    if (selected.data?.info?.ok !== true || !Array.isArray(selected.data.data?.list)) {
+      throw fail('BUSINESS_RESPONSE_INVALID', 'Alimama did not return a successful report page',
+        {operationId:selected.operationId, executed:true});
+    }
     operationIds.push(selected.operationId);
     return selected;
   };
   for (let offset = 0; offset === 0 || offset < rowCount; offset += pageSize) {
-    if (offset > 0) await wait(1000);
+    if (offset > 0) await wait(jitter(1000, 2001));
     result = await readPage(offset);
     let report = result.data.data;
     if (offset === 0) rowCount = report.count;
@@ -57,7 +79,7 @@ export async function alimamaItemReport(options, deps = {}) {
     }
     const expected = Math.min(pageSize, rowCount - offset);
     if (report.list.length !== expected) {
-      await wait(2000);
+      await wait(jitter(2000, 3001));
       result = await readPage(offset);
       report = result.data.data;
     }

@@ -573,52 +573,6 @@
       "browserEffects": "Reads the shop page in a browser-owned background context without creating tabs",
       "authorization": "Read the official My Products page in the selected Taobao or Tmall container."
     },
-    "alimama item-report": {
-      "description": "万相台 AI 无界 → 报表 → 商品报表 → 商品数据明细。固定商品、计划、时间三个维度，按天读取完整明细。",
-      "aliases": [
-        "万相台商品报表",
-        "万相台商品数据明细",
-        "万相台商品分日报表"
-      ],
-      "options": {
-        "--container": {
-          "type": "string",
-          "required": true
-        },
-        "--date": {
-          "type": "string",
-          "description": "Single date, YYYY-MM-DD"
-        },
-        "--start-date": {
-          "type": "string",
-          "description": "Inclusive start date, YYYY-MM-DD; requires --end-date"
-        },
-        "--end-date": {
-          "type": "string",
-          "description": "Inclusive end date, YYYY-MM-DD; requires --start-date"
-        },
-        "--profile": {
-          "type": "string"
-        },
-        "--instance": {
-          "type": "string"
-        },
-        "--json": {
-          "type": "boolean"
-        }
-      },
-      "requires": {
-        "signedDataReadProtocol": 1
-      },
-      "sideEffects": "none",
-      "authorization": "Read the report through the selected Taobao shop container, using browser-managed Alimama authentication.",
-      "output": {
-        "period": "Inclusive Shanghai calendar dates, daily grain",
-        "data.rowCount": "Total report detail rows",
-        "data.days": "Date-ordered groups with all platform fields per product and campaign row",
-        "pagination": "Page size and browser operation IDs"
-      }
-    },
     "pinduoduo product-overview": {
       "description": "Read the eight displayed 商品概况 metrics and matching trend for an exact Shanghai date or inclusive range.",
       "options": {
@@ -1400,6 +1354,18 @@
         "--params-json": {
           "type": "string"
         },
+        "--date": {
+          "type": "string",
+          "description": "Select Alimama daily item detail with --operation alimama.report and a single YYYY-MM-DD date."
+        },
+        "--start-date": {
+          "type": "string",
+          "description": "Select Alimama daily item detail with an inclusive YYYY-MM-DD start date and --end-date."
+        },
+        "--end-date": {
+          "type": "string",
+          "description": "Inclusive YYYY-MM-DD end date for Alimama daily item detail."
+        },
         "--recover-login": {
           "type": "boolean",
           "description": "Authorize a pre-read session check and at most one desktop sign-in for a Shengyicanmou read in the pinned Taobao container."
@@ -1414,7 +1380,7 @@
         "container": "stable id and current label",
         "httpStatus": 200,
         "businessStatus": "success after business-envelope checks",
-        "data": "native-redacted source response",
+        "data": "Native-redacted source response, or date groups and row count for Alimama daily item detail",
         "registryHash": "compiled browser/CLI catalog identity",
         "loginRecovery": "Optional desktop operation ID, status and click disposition when recovery ran"
       },
@@ -1424,6 +1390,7 @@
         "nativeOperationTimeoutMs": 50000,
         "clientTimeoutMs": 75000,
         "automaticRetries": false,
+        "alimamaPageLengthRechecks": 1,
         "recoverLoginReadRetries": 1,
         "methods": "Fixed catalog GET/POST reads; arbitrary method/path/body forbidden",
         "accountBinding": "Current Ecom persistent container, no separate CLI store configuration"

@@ -1,62 +1,78 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {main, parse} from '../lib/cli.mjs';
-import {alimamaItemReport} from '../lib/data/taobao/alimama-item-report.mjs';
+import {runRead} from '../lib/data/taobao/sycm.mjs';
 
-const selector = {container:'Test Taobao'};
+const target = {id:'fixed-taobao', name:'Test Taobao'};
+const options = {operation:'alimama.report', container:target.name};
 const period = {'start-date':'2026-11-27', 'end-date':'2026-11-28'};
-const target = {id:'fixed-taobao', name:selector.container};
 const sample = (id, date) => ({promotionId:id, campaignId:53, thedate:date, charge:0});
 const page = (count, list) => ({info:{ok:true}, data:{count, list}});
 
 function reportFixture(pages) {
-  const connection = {};
-  const offsets = [];
-  const waits = [];
+  const connection = {endpoint:{businessReadProtocol:1, businessRouteProtocol:1}};
+  const events = [];
+  let attempts = 0;
   return {
-    offsets,
-    waits,
+    events,
     discover:() => connection,
-    list:async found => {
-      assert.equal(found, connection);
+    list:async selected => {
+      assert.equal(selected, connection);
       return {containers:[target]};
     },
-    wait:async duration => waits.push(duration),
-    read:async (options, deps) => {
-      assert.equal(deps.discover(), connection);
+    randomInt:(min, max) => {
+      events.push(['jitter', min, max]);
+      return min + 437;
+    },
+    wait:async duration => events.push(['wait', duration]),
+    registeredRequest:async (selected, options, operation, params, hash, route) => {
+      assert.equal(selected, connection);
       assert.equal(options.container, target.id);
-      assert.equal(options.operation, 'data.alimama-item-report');
-      const params = JSON.parse(options['params-json']);
+      assert.equal(operation, 'alimama.report');
+      assert.equal(route.path, '/report/query.json');
+      assert.equal(route.method, 'POST');
+      assert.equal(hash, undefined);
       assert.equal(params.byPageWithoutCount, params.offset > 0);
-      offsets.push(params.offset);
-      return {instance:{id:'test-instance'}, container:target, operationId:String(offsets.length),
-        data:pages.shift()};
+      assert.equal(params.rptType, 'item_promotion');
+      assert.deepEqual(params.queryDomains, ['promotion', 'campaign', 'date']);
+      assert.equal(params.splitType, 'day');
+      assert.equal(params.pageSize, 40);
+      assert.equal(params.startTime, options.date ?? options['start-date']);
+      assert.equal(params.endTime, options.date ?? options['end-date']);
+      events.push(['read', params.offset]);
+      const response = pages.shift();
+      if (response instanceof Error) throw response;
+      return {instance:{id:'test-instance'}, container:target, operationId:String(++attempts), data:response};
     },
   };
 }
 
-test('CLI discovers the fixed report and accepts only a complete range or one date', async () => {
-  const args = ['alimama', 'item-report', '--container', target.name];
-  assert.equal(parse([...args, '--date', '2026-12-03']).command, 'alimama item-report');
+test('registered report advertises the fixed product mode and accepts only a complete range or one date', async () => {
+  const args = ['sycm', 'run', '--operation', 'alimama.report', '--container', target.name];
+  assert.equal(parse([...args, '--date', '2026-12-03']).command, 'sycm run');
   for (const flags of [
     ['--date', '2026-02-30'],
     ['--start-date', '2026-12-03'],
     ['--start-date', '2026-12-03', '--end-date', '2026-12-02'],
     ['--date', '2026-12-03', '--end-date', '2026-12-03'],
     ['--date', '2026-12-03', '--params-json', '{}'],
+    ['--date', '2026-12-03', '--recover-login'],
   ]) assert.throws(() => parse([...args, ...flags]), {code:'INVALID_ARGUMENT'});
-  const {operation} = await main(['data', 'schema', '--operation', 'data.alimama-item-report']);
-  assert.deepEqual(operation.body.queryDomains, ['promotion', 'campaign', 'date']);
-  assert.equal(operation.body.splitType, 'day');
+  const {operation} = await main(['sycm', 'schema', '--operation', 'alimama.report']);
+  assert.deepEqual(operation.pageQuery.dimensions, ['product','campaign','date']);
+  assert.equal(operation.pageQuery.grain, 'day');
 });
 
-test('multi-date report retries one incomplete page and returns daily groups with all row fields', async () => {
+test('daily product mode reads all pages with bounded random waits and preserves every field', async () => {
   const recent = Array.from({length:40}, (_, idx) => sample(idx + 1, period['end-date']));
-  const older = sample(1, period['start-date']);
+  const older = {...sample(1, period['start-date']), promotionName:'Test item', click:5};
   const fixture = reportFixture([page(41, recent), page(0, []), page(0, [older])]);
-  const report = await alimamaItemReport({...selector, ...period}, fixture);
-  assert.deepEqual(fixture.offsets, [0, 40, 40]);
-  assert.deepEqual(fixture.waits, [1000, 2000]);
+  const report = await runRead({...options, ...period}, fixture);
+  assert.deepEqual(fixture.events, [
+    ['read', 0], ['jitter', 1000, 2001], ['wait', 1437], ['read', 40],
+    ['jitter', 2000, 3001], ['wait', 2437], ['read', 40],
+  ]);
+  assert.equal(report.operation, 'alimama.report');
   assert.equal(report.pagination.pageCount, 2);
   assert.deepEqual(report.pagination.operationIds, ['1', '2', '3']);
   assert.deepEqual(report.data, {rowCount:41, days:[
@@ -65,16 +81,36 @@ test('multi-date report retries one incomplete page and returns daily groups wit
   ]});
 });
 
-test('report rejects persistent truncation and out-of-period rows, but accepts an empty result', async () => {
-  const options = {...selector, date:'2026-12-03'};
-  await assert.rejects(alimamaItemReport(options, reportFixture([page(1, []), page(1, [])])),
+test('daily product mode rejects persistent truncation, duplicate IDs and out-of-period rows', async () => {
+  const single = {...options, date:'2026-12-03'};
+  await assert.rejects(runRead(single, reportFixture([page(1, []), page(1, [])])),
     {code:'BUSINESS_RESPONSE_INVALID', operationId:'2'});
-  await assert.rejects(alimamaItemReport(options, reportFixture([page(1, [sample(1, '2026-12-02')])])),
+  await assert.rejects(runRead(single, reportFixture([page(1, [sample(1, '2026-12-02')])])),
     {code:'BUSINESS_RESPONSE_INVALID'});
-  const repeated = sample(1, options.date);
-  await assert.rejects(alimamaItemReport(options, reportFixture([page(2, [repeated, repeated])])),
+  const repeated = sample(1, single.date);
+  await assert.rejects(runRead(single, reportFixture([page(2, [repeated, repeated])])),
     {code:'BUSINESS_RESPONSE_INVALID', message:'Alimama returned a duplicate product and campaign row for 2026-12-03'});
-  const empty = await alimamaItemReport(options, reportFixture([page(0, [])]));
+  const empty = await runRead(single, reportFixture([page(0, [])]));
   assert.deepEqual(empty.data, {rowCount:0, days:[]});
   assert.equal(empty.pagination.pageCount, 1);
+});
+
+test('rate limit stops subsequent pages and generic Alimama queries preserve their contract', async () => {
+  const recent = Array.from({length:40}, (_, idx) => sample(idx + 1, period['end-date']));
+  const limit = Object.assign(new Error('Rate limited'), {code:'REQUEST_FAILED', httpStatus:429});
+  const fixture = reportFixture([page(41, recent), limit]);
+  await assert.rejects(runRead({...options, ...period}, fixture), {httpStatus:429});
+  assert.deepEqual(fixture.events.map(event => event[0]), ['read', 'jitter', 'wait', 'read']);
+
+  const summary = {rptType:'area', queryDomains:['province']};
+  const result = await runRead({...options, 'params-json':JSON.stringify(summary)}, {
+    discover:() => ({endpoint:{businessReadProtocol:1, businessRouteProtocol:1}}),
+    registeredRequest:async (_connection, _options, operation, params) => {
+      assert.equal(operation, 'alimama.report');
+      assert.deepEqual(params, summary);
+      return {data:page(0, [])};
+    },
+  });
+  assert.equal(result.businessStatus, 'success');
+  assert.deepEqual(result.data, page(0, []));
 });
