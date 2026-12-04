@@ -25,6 +25,7 @@
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/supports_user_data.h"
+#include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
@@ -2294,9 +2295,10 @@ class ShopSettingsHandler final : public content::WebUIMessageHandler {
       result.Set("hasPassword", encrypted && !encrypted->empty());
       auto* crypto = g_browser_process->os_crypt_async();
       if (crypto && origin && encrypted) {
-        crypto->GetInstance(base::BindOnce(
+        // The password-store fallback can request the encryptor again.
+        crypto->GetInstance(base::BindPostTaskToCurrentDefault(base::BindOnce(
             &ShopSettingsHandler::ReadCredentialUsername, weak_.GetWeakPtr(),
-            std::move(reply), id, *encrypted, std::move(result)));
+            std::move(reply), id, *encrypted, std::move(result))));
       } else {
         ResolveJavascriptCallback(reply, base::Value(std::move(result)));
       }
@@ -2339,9 +2341,10 @@ class ShopSettingsHandler final : public content::WebUIMessageHandler {
       ResolveJavascriptCallback(reply, base::Value(Error("INVALID_CREDENTIALS")));
       return;
     }
-    crypto->GetInstance(base::BindOnce(
+    // Password-store initialization also requests the encryptor.
+    crypto->GetInstance(base::BindPostTaskToCurrentDefault(base::BindOnce(
         &ShopSettingsHandler::SaveCredentials, weak_.GetWeakPtr(),
-        std::move(reply), id, origin, std::move(*payload)));
+        std::move(reply), id, origin, std::move(*payload))));
   }
 
   void ReadCredentialUsername(
