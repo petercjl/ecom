@@ -70,6 +70,8 @@ Use `task snapshot` to find a named control, then use its latest `snapshotId` an
 
 `task handoff` shows the bound tab and blocks agent snapshot, click, fill and close commands. Wait for the user to return control before `task resume`, then capture a fresh snapshot. Use `task status` to inspect uncertain outcomes. `task close` requests normal tab closure. Confirm closure with `task status`. The task protocol runs without CDP.
 
+On a browser with `shopTaskPanelProtocol: 1`, the **Agent tasks** page in Account Manager shows active and recently completed tasks. Use `task list` to read the same states. Use `task handoff --defer` to request takeover in the panel without activating the tab. The panel can take over and return control using the same native task state as the CLI. Use `task finish` after verifying the requested result. A completed task remains in the current browser session's history and its open tab can be reviewed or closed. `task close` alone requests closure and does not mark a task completed.
+
 ### Shengyicanmou product report source identity
 
 `sycm item-overall`, `sycm item-roi`, and `sycm item-report --dataset` share the same source identity contract.

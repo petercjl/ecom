@@ -20,6 +20,8 @@ def main():
                            ('manager.js', 'Js'), ('model.js', 'Model'),
                            ('memory.html', 'MemoryHtml'), ('memory.js', 'MemoryJs'),
                            ('memory.css', 'MemoryCss'),
+                           ('tasks.html', 'TasksHtml'), ('tasks.js', 'TasksJs'),
+                           ('tasks.css', 'TasksCss'),
                            ('routing.html', 'RoutingHtml'), ('routing.js', 'RoutingJs'),
                            ('routing.css', 'RoutingCss'), ('routing-model.js', 'RoutingModel'),
                            ('product-status.html', 'ProductStatusHtml'),

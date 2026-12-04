@@ -1,0 +1,153 @@
+// Copyright 2026 Ecom Authors. MPL-2.0.
+import './strings.m.js'
+import {sendWithPromise} from 'chrome://resources/js/cr.js'
+import {loadTimeData} from 'chrome://resources/js/load_time_data.js'
+
+const zh = loadTimeData.getString('locale').startsWith('zh')
+document.documentElement.lang = zh ? 'zh-CN' : 'en'
+const t = (cn, en) => zh ? cn : en
+const $ = id => document.getElementById(id)
+const labels = {
+  back: t('返回账号管理', 'Back to accounts'),
+  heading: t('Agent 任务', 'Agent tasks'),
+  refresh: t('刷新', 'Refresh'),
+  'shop-heading': t('店铺', 'Shop'),
+  'tab-heading': t('标签页', 'Tab'),
+  'state-heading': t('状态', 'Status'),
+  'actions-heading': t('操作', 'Actions'),
+  empty: t('当前没有 Agent 任务', 'No Agent tasks yet'),
+}
+for (const [id, label] of Object.entries(labels)) $(id).textContent = label
+document.title = `Ecom · ${labels.heading}`
+
+const states = {
+  running: t('运行中', 'Running'),
+  waiting: t('待接管', 'Waiting for takeover'),
+  human: t('人工接管中', 'User in control'),
+  completed: t('已完成', 'Completed'),
+}
+const order = ['waiting', 'human', 'running', 'completed']
+const errors = {
+  TASK_BUSY: t('当前动作正在执行，稍后即可接管。', 'Wait for the current action to finish.'),
+  TASK_STATE_CHANGED: t('任务状态已变化，已刷新列表。', 'The task state changed. The list was refreshed.'),
+  TASK_NOT_FOUND: t('任务标签已关闭。', 'The task tab has closed.'),
+  TASK_TAB_UNAVAILABLE: t('找不到任务标签。', 'The task tab is unavailable.'),
+  CONTAINERS_UNAVAILABLE: t('当前浏览器未启用账号容器。', 'Account containers are unavailable.'),
+}
+const command = request => sendWithPromise('ecomShopTaskPanelCommand', JSON.stringify(request))
+const node = (tag, text) => {
+  const element = document.createElement(tag)
+  if (text !== undefined) element.textContent = text
+  return element
+}
+
+let current = []
+let actionPending = false
+let refreshPending = false
+let loaded = false
+let pollError = false
+
+function message(text, error = false) {
+  $('status').textContent = text
+  $('status').classList.toggle('error', error)
+}
+
+function render() {
+  const focused = document.activeElement?.dataset
+  let focusReplacement
+  const rows = current.map(task => {
+    const row = node('tr')
+    row.dataset.taskId = task.taskId
+    row.dataset.state = task.panelState
+    const shop = node('td', task.shopName)
+    const tab = node('td')
+    const title = node('bdi', task.tabTitle)
+    const detail = node('small', `#${task.tabId}${task.tabOpen ? '' : t(' · 已关闭', ' · Closed')}`)
+    detail.className = 'task-tab-id'
+    tab.append(title, detail)
+    const state = node('td')
+    const badge = node('span', states[task.panelState])
+    badge.className = 'task-state ' + task.panelState
+    state.append(badge)
+    const actions = node('td')
+    function addAction(action, text, disabled) {
+      const button = node('button', text)
+      button.type = 'button'
+      button.dataset.action = action
+      button.dataset.taskId = task.taskId
+      button.disabled = disabled
+      button.addEventListener('click', () => act(task, action))
+      if (focused?.taskId === task.taskId && focused.action === action) focusReplacement = button
+      actions.append(button)
+    }
+    if (task.tabOpen) {
+      addAction('show', t('查看标签', 'Show tab'), false)
+    }
+    if (task.panelState === 'human') {
+      addAction('resume', t('交回控制', 'Return control'), task.busy)
+    } else if (task.tabOpen && task.panelState !== 'completed') {
+      addAction('handoff', t('接管', 'Take over'), task.busy)
+    }
+    row.append(shop, tab, state, actions)
+    return row
+  })
+  $('tasks').replaceChildren(...rows)
+  if (focusReplacement && !focusReplacement.disabled) focusReplacement.focus()
+  $('empty').hidden = !loaded || rows.length > 0
+}
+
+async function refresh() {
+  if (refreshPending) return
+  refreshPending = true
+  try {
+    const result = await command({method: 'task.list'})
+    if (!result.ok) throw new Error(result.error?.code)
+    const tasks = result.tasks.sort((a, b) =>
+      order.indexOf(a.panelState) - order.indexOf(b.panelState) || b.updatedAt - a.updatedAt)
+    if (!loaded || JSON.stringify(tasks) !== JSON.stringify(current)) {
+      current = tasks
+      loaded = true
+      render()
+    }
+    if (pollError) message('')
+    pollError = false
+  } catch (error) {
+    pollError = true
+    message(errors[error.message] ?? t('暂时无法读取任务。', 'Tasks could not be loaded.'), true)
+  } finally {
+    refreshPending = false
+  }
+}
+
+async function act(task, action) {
+  if (actionPending) return
+  actionPending = true
+  let notice = ''
+  let failed = false
+  try {
+    const result = await command({
+      method: 'task.' + action,
+      taskId: task.taskId,
+      expectedState: task.panelState,
+    })
+    if (!result.ok) throw new Error(result.error?.code)
+    if (action === 'handoff' && !result.tabActivated) throw new Error('TASK_TAB_UNAVAILABLE')
+    if (action === 'resume') notice = t('控制权已交回 Agent。', 'Control returned to the Agent.')
+  } catch (error) {
+    failed = true
+    notice = errors[error.message] ?? t('操作未完成，请刷新任务状态。', 'The action did not complete. Refresh the task status.')
+  } finally {
+    actionPending = false
+    await refresh()
+    if (notice) message(notice, failed)
+  }
+}
+
+$('refresh').addEventListener('click', refresh)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refresh()
+})
+setInterval(() => {
+  if (!document.hidden && !actionPending) refresh()
+}, 1500)
+refresh()

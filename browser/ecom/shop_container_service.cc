@@ -33,6 +33,7 @@
 #include "base/values.h"
 #include "brave/browser/ecom/business_read_service.h"
 #include "brave/browser/ecom/container_password_store.h"
+#include "brave/browser/ecom/memory_actions.h"
 #include "brave/browser/ecom/shop_identity_parser.h"
 #include "brave/browser/ecom/shop_check_schedule.h"
 #include "brave/browser/ecom/shop_manager_ui.h"
@@ -61,6 +62,7 @@
 #include "components/password_manager/core/browser/password_store/password_store_interface.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
+#include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_handle.h"
@@ -631,6 +633,7 @@ class ShopService final : public base::SupportsUserData::Data,
     pump_timer_.Stop();
     weak_.InvalidateWeakPtrs();
     loaders_.clear();
+    tasks_.clear();
     profile_->RemoveObserver(this);
     profile_ = nullptr;
   }
@@ -1055,6 +1058,11 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     const auto method = Field(request, "method");
+    PruneClosedTasks();
+    if (method == "task.list") {
+      std::move(reply).Run(ListTasks());
+      return;
+    }
     const auto id = Field(request, "taskId");
     if (!base::Uuid::ParseLowercase(id).is_valid()) {
       std::move(reply).Run(TaskError("INVALID_ARGUMENT"));
@@ -1065,52 +1073,83 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     auto found = tasks_.find(id);
-    if (found == tasks_.end() || !found->second.page) {
-      if (found != tasks_.end()) {
-        tasks_.erase(found);
-      }
+    if (found == tasks_.end()) {
       std::move(reply).Run(TaskError("TASK_NOT_FOUND"));
       return;
     }
     auto& task = found->second;
-    if (containers::GetContainerIdForWebContents(task.page.get()) !=
-        task.container_id) {
+    if (task.page && !TaskTabMatches(task)) {
       std::move(reply).Run(TaskError("TASK_CONTAINER_MISMATCH"));
+      return;
+    }
+    const auto* expected = request.FindString("expectedState");
+    if (expected && *expected != PanelState(task)) {
+      std::move(reply).Run(TaskError("TASK_STATE_CHANGED"));
       return;
     }
     if (method == "task.status") {
       std::move(reply).Run(TaskReceipt(id, task));
       return;
     }
+    if (method == "task.show") {
+      if (!task.page || !ShowTaskTab(task.page.get())) {
+        std::move(reply).Run(TaskError("TASK_TAB_UNAVAILABLE"));
+        return;
+      }
+      std::move(reply).Run(TaskReceipt(id, task).Set("tabActivated", true));
+      return;
+    }
     if (task.busy) {
       std::move(reply).Run(TaskError("TASK_BUSY"));
       return;
     }
-    if (method == "task.handoff") {
-      task.human = true;
+    const bool completed = task.control == TaskControl::kCompleted;
+    if (method == "task.close" && task.page &&
+        (completed || task.control == TaskControl::kAgent)) {
+      auto receipt = TaskReceipt(id, task).Set("state", "close-requested");
       task.snapshot_id.clear();
-      const bool shown = ShowTaskTab(task.page.get());
+      task.page->ClosePage();
+      std::move(reply).Run(std::move(receipt));
+      return;
+    }
+    if (completed) {
+      std::move(reply).Run(method == "task.finish" ? TaskReceipt(id, task)
+                                                   : TaskError("TASK_COMPLETED"));
+      return;
+    }
+    if (method == "task.handoff") {
+      const bool defer = request.FindBool("deferActivation").value_or(false);
+      if (task.control != TaskControl::kHuman) {
+        SetTaskControl(task, TaskControl::kWaiting);
+      }
+      task.snapshot_id.clear();
+      const bool shown = !defer && ShowTaskTab(task.page.get());
+      if (shown) {
+        SetTaskControl(task, TaskControl::kHuman);
+      }
       std::move(reply).Run(TaskReceipt(id, task).Set("tabActivated", shown));
       return;
     }
     if (method == "task.resume") {
-      if (!task.human) {
+      if (task.control == TaskControl::kAgent) {
         std::move(reply).Run(TaskError("TASK_HANDOFF_REQUIRED"));
         return;
       }
-      task.human = false;
+      SetTaskControl(task, TaskControl::kAgent);
       std::move(reply).Run(TaskReceipt(id, task));
       return;
     }
-    if (task.human) {
+    if (task.control != TaskControl::kAgent) {
       std::move(reply).Run(TaskError("TASK_HUMAN_CONTROL"));
       return;
     }
-    if (method == "task.close") {
-      auto receipt = TaskReceipt(id, task).Set("state", "close-requested");
-      auto page = task.page;
+    if (method == "task.finish") {
+      task.finished_title = TaskTabTitle(task);
       task.snapshot_id.clear();
-      page->ClosePage();
+      SetTaskControl(task, TaskControl::kCompleted);
+      task.keep_awake.RunAndReset();
+      auto receipt = TaskReceipt(id, task);
+      TrimCompletedTasks();
       std::move(reply).Run(std::move(receipt));
       return;
     }
@@ -1123,24 +1162,107 @@ class ShopService final : public base::SupportsUserData::Data,
   }
 
  private:
+  enum class TaskControl { kAgent, kWaiting, kHuman, kCompleted };
+
   struct PageTask {
     base::WeakPtr<content::WebContents> page;
     std::string container_id;
+    std::string shop_name;
     GURL initial_url;
+    std::string target_id;
+    int tab_id;
+    base::ScopedClosureRunner keep_awake;
+    base::Time updated_at = base::Time::Now();
+    std::string finished_title;
     std::string snapshot_id;
-    bool human = false;
+    TaskControl control = TaskControl::kAgent;
     bool busy = false;
   };
 
+  const char* PanelState(const PageTask& task) {
+    switch (task.control) {
+      case TaskControl::kAgent:
+        return "running";
+      case TaskControl::kWaiting:
+        return "waiting";
+      case TaskControl::kHuman:
+        return "human";
+      case TaskControl::kCompleted:
+        return "completed";
+    }
+  }
+
+  void SetTaskControl(PageTask& task, TaskControl control) {
+    task.control = control;
+    task.updated_at = base::Time::Now();
+  }
+
+  bool TaskTabMatches(const PageTask& task) {
+    return task.page && containers::GetContainerIdForWebContents(task.page.get()) ==
+                            task.container_id;
+  }
+
+  std::string TaskTabTitle(const PageTask& task) {
+    if (task.control == TaskControl::kCompleted) {
+      return task.finished_title;
+    }
+    if (!task.page) {
+      return task.initial_url.host();
+    }
+    const auto& title = task.page->GetTitle();
+    return title.empty() ? task.initial_url.host()
+                         : base::UTF16ToUTF8(title.substr(0, 256));
+  }
+
   base::DictValue TaskReceipt(const std::string& id, const PageTask& task) {
+    const auto container =
+        containers::GetContainerFromPrefs(*profile_->GetPrefs(), task.container_id);
     return base::DictValue()
         .Set("ok", true)
         .Set("taskId", id)
         .Set("containerId", task.container_id)
-        .Set("targetId", content::DevToolsAgentHost::GetOrCreateFor(
-                             task.page.get())->GetId())
-        .Set("state", task.human ? "human" : "agent")
+        .Set("shopName", container ? container->name : task.shop_name)
+        .Set("targetId", task.target_id)
+        .Set("tabId", task.tab_id)
+        .Set("tabTitle", TaskTabTitle(task))
+        .Set("tabOpen", TaskTabMatches(task))
+        .Set("updatedAt",
+             task.updated_at.InMillisecondsFSinceUnixEpochIgnoringNull())
+        .Set("panelState", PanelState(task))
+        .Set("state", task.control == TaskControl::kCompleted ? "completed"
+                      : task.control == TaskControl::kAgent ? "agent" : "human")
         .Set("busy", task.busy);
+  }
+
+  void PruneClosedTasks() {
+    std::erase_if(tasks_, [](const auto& entry) {
+      return !entry.second.page && entry.second.control != TaskControl::kCompleted;
+    });
+  }
+
+  void TrimCompletedTasks() {
+    const auto oldest = std::ranges::min_element(tasks_, [](const auto& left,
+                                                          const auto& right) {
+      return std::pair(left.second.control != TaskControl::kCompleted,
+                       left.second.updated_at) <
+             std::pair(right.second.control != TaskControl::kCompleted,
+                       right.second.updated_at);
+    });
+    if (std::ranges::count_if(tasks_, [](const auto& item) {
+          return item.second.control == TaskControl::kCompleted;
+        }) > 32) {
+      tasks_.erase(oldest);
+    }
+  }
+
+  base::DictValue ListTasks() {
+    auto list = base::ListValue();
+    for (const auto& [id, task] : tasks_) {
+      if (TaskTabMatches(task) || task.control == TaskControl::kCompleted) {
+        list.Append(TaskReceipt(id, task));
+      }
+    }
+    return base::DictValue().Set("ok", true).Set("tasks", std::move(list));
   }
 
   bool ShowTaskTab(content::WebContents* page) {
@@ -1174,19 +1296,21 @@ class ShopService final : public base::SupportsUserData::Data,
         url.has_username() || url.has_password() || url.spec().size() > 8192) {
       return TaskError("INVALID_TASK_URL");
     }
-    if (!containers::GetContainerFromPrefs(*profile_->GetPrefs(), container_id)) {
+    const auto container =
+        containers::GetContainerFromPrefs(*profile_->GetPrefs(), container_id);
+    if (!container) {
       return TaskError("CONTAINER_NOT_FOUND");
     }
-    std::erase_if(tasks_, [](const auto& entry) { return !entry.second.page; });
     if (const auto existing = tasks_.find(id); existing != tasks_.end()) {
       auto& task = existing->second;
       return task.container_id == container_id && task.initial_url == url &&
-                     containers::GetContainerIdForWebContents(task.page.get()) ==
-                         container_id
+                     (TaskTabMatches(task) || task.control == TaskControl::kCompleted)
                  ? TaskReceipt(id, task)
                  : TaskError("TASK_ID_CONFLICT");
     }
-    if (tasks_.size() >= 32) {
+    if (std::ranges::count_if(tasks_, [](const auto& item) {
+          return item.second.control != TaskControl::kCompleted;
+        }) >= 32) {
       return TaskError("TASK_LIMIT_REACHED");
     }
     const auto routing = ResolveUrlRouting(profile_, url, container_id);
@@ -1200,7 +1324,14 @@ class ShopService final : public base::SupportsUserData::Data,
     if (!page) {
       return TaskError(std::move(error));
     }
-    auto it = tasks_.emplace(id, PageTask{page, container_id, url, {}}).first;
+    auto it = tasks_.emplace(
+        id, PageTask{.page = page,
+                     .container_id = container_id,
+                     .shop_name = container->name,
+                     .initial_url = url,
+                     .target_id = content::DevToolsAgentHost::GetOrCreateFor(page.get())->GetId(),
+                     .tab_id = tabs::TabInterface::GetFromContents(page.get())->GetHandle().raw_value(),
+                     .keep_awake = ProtectMemoryPageTask(page.get())}).first;
     page->GetController().LoadURL(url, content::Referrer(),
                                   ui::PAGE_TRANSITION_FROM_API, {});
     return TaskReceipt(id, it->second);
@@ -1256,19 +1387,20 @@ class ShopService final : public base::SupportsUserData::Data,
         base::UTF8ToUTF16(std::string(kShopTaskScript) + "(" +
                           base::WriteJson(args).value_or("{}") + ")"),
         base::BindOnce(&ShopService::TaskScriptDone, weak_.GetWeakPtr(), id,
-                       frame->GetWeakDocumentPtr(), snapshot, snapshot_id,
+                       task.target_id, frame->GetWeakDocumentPtr(), snapshot, snapshot_id,
                        std::move(reply)),
         ISOLATED_WORLD_ID_CHROME_INTERNAL);
   }
 
   void TaskScriptDone(const std::string& id,
+                      const std::string& target_id,
                       content::WeakDocumentPtr document,
                       bool snapshot,
                       const std::string& snapshot_id,
                       TaskReply reply,
                       base::Value value) {
     auto found = tasks_.find(id);
-    if (found == tasks_.end()) {
+    if (found == tasks_.end() || found->second.target_id != target_id) {
       std::move(reply).Run(TaskError("TASK_NOT_FOUND", !snapshot));
       return;
     }

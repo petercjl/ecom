@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ecom · Agent 任务</title>
+    <link rel="stylesheet" href="manager.css">
+    <link rel="stylesheet" href="tasks.css">
+    <script type="module" src="tasks.js"></script>
+  </head>
+  <body>
+    <main class="task-panel">
+      <a class="task-back" id="back" href="./">返回账号管理</a>
+      <header class="page-header">
+        <h1 id="heading">Agent 任务</h1>
+        <button id="refresh" type="button">刷新</button>
+      </header>
+      <p id="status" role="status" aria-live="polite"></p>
+      <section class="workspace" aria-labelledby="heading">
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col" id="shop-heading">店铺</th>
+                <th scope="col" id="tab-heading">标签页</th>
+                <th scope="col" id="state-heading">状态</th>
+                <th scope="col" id="actions-heading">操作</th>
+              </tr>
+            </thead>
+            <tbody id="tasks"></tbody>
+          </table>
+        </div>
+        <p id="empty" hidden></p>
+      </section>
+    </main>
+  </body>
+</html>

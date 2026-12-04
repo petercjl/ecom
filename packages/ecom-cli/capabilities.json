@@ -156,9 +156,15 @@
         "taskId": "UUID of the browser-owned task",
         "containerId": "Native bound container UUID",
         "targetId": "Native WebContents debug target identifier for diagnosis",
-        "state": "agent, human, or close-requested",
+        "state": "agent, human, completed or close-requested",
         "busy": "Whether a native page command is in flight",
-        "instance": "Authenticated Ecom instance identity"
+        "instance": "Authenticated Ecom instance identity",
+        "shopName": "Name of the bound store container",
+        "tabId": "Native tab handle",
+        "tabTitle": "Title of the bound tab",
+        "tabOpen": "Whether the bound tab remains open",
+        "panelState": "running, waiting, human or completed",
+        "updatedAt": "State change time in epoch milliseconds"
       }
     },
     "task status": {
@@ -187,9 +193,15 @@
         "taskId": "UUID of the browser-owned task",
         "containerId": "Native bound container UUID",
         "targetId": "Native WebContents debug target identifier for diagnosis",
-        "state": "agent, human, or close-requested",
+        "state": "agent, human, completed or close-requested",
         "busy": "Whether a native page command is in flight",
-        "instance": "Authenticated Ecom instance identity"
+        "instance": "Authenticated Ecom instance identity",
+        "shopName": "Name of the bound store container",
+        "tabId": "Native tab handle",
+        "tabTitle": "Title of the bound tab",
+        "tabOpen": "Whether the bound tab remains open",
+        "panelState": "running, waiting, human or completed",
+        "updatedAt": "State change time in epoch milliseconds"
       }
     },
     "task snapshot": {
@@ -218,11 +230,17 @@
         "taskId": "UUID of the browser-owned task",
         "containerId": "Native bound container UUID",
         "targetId": "Native WebContents debug target identifier for diagnosis",
-        "state": "agent, human, or close-requested",
+        "state": "agent, human, completed or close-requested",
         "busy": "Whether a native page command is in flight",
         "instance": "Authenticated Ecom instance identity",
         "snapshotId": "Single-use snapshot UUID",
-        "result": "Title, named elements with numeric refs and supported actions, and truncation flag"
+        "result": "Title, named elements with numeric refs and supported actions, and truncation flag",
+        "shopName": "Name of the bound store container",
+        "tabId": "Native tab handle",
+        "tabTitle": "Title of the bound tab",
+        "tabOpen": "Whether the bound tab remains open",
+        "panelState": "running, waiting, human or completed",
+        "updatedAt": "State change time in epoch milliseconds"
       }
     },
     "task click": {
@@ -259,10 +277,16 @@
         "taskId": "UUID of the browser-owned task",
         "containerId": "Native bound container UUID",
         "targetId": "Native WebContents debug target identifier for diagnosis",
-        "state": "agent, human, or close-requested",
+        "state": "agent, human, completed or close-requested",
         "busy": "Whether a native page command is in flight",
         "instance": "Authenticated Ecom instance identity",
-        "result": "Action outcome. Verify the resulting page or business record separately"
+        "result": "Action outcome. Verify the resulting page or business record separately",
+        "shopName": "Name of the bound store container",
+        "tabId": "Native tab handle",
+        "tabTitle": "Title of the bound tab",
+        "tabOpen": "Whether the bound tab remains open",
+        "panelState": "running, waiting, human or completed",
+        "updatedAt": "State change time in epoch milliseconds"
       }
     },
     "task fill": {
@@ -304,10 +328,16 @@
         "taskId": "UUID of the browser-owned task",
         "containerId": "Native bound container UUID",
         "targetId": "Native WebContents debug target identifier for diagnosis",
-        "state": "agent, human, or close-requested",
+        "state": "agent, human, completed or close-requested",
         "busy": "Whether a native page command is in flight",
         "instance": "Authenticated Ecom instance identity",
-        "result": "Action outcome. Verify the resulting page or business record separately"
+        "result": "Action outcome. Verify the resulting page or business record separately",
+        "shopName": "Name of the bound store container",
+        "tabId": "Native tab handle",
+        "tabTitle": "Title of the bound tab",
+        "tabOpen": "Whether the bound tab remains open",
+        "panelState": "running, waiting, human or completed",
+        "updatedAt": "State change time in epoch milliseconds"
       }
     },
     "task handoff": {
@@ -325,6 +355,10 @@
         },
         "--json": {
           "type": "boolean"
+        },
+        "--defer": {
+          "type": "boolean",
+          "description": "Publish a takeover request on panel-enabled builds and keep the tab in the background"
         }
       },
       "sideEffects": "local-write",
@@ -336,10 +370,16 @@
         "taskId": "UUID of the browser-owned task",
         "containerId": "Native bound container UUID",
         "targetId": "Native WebContents debug target identifier for diagnosis",
-        "state": "agent, human, or close-requested",
+        "state": "agent, human, completed or close-requested",
         "busy": "Whether a native page command is in flight",
         "instance": "Authenticated Ecom instance identity",
-        "tabActivated": "Whether the bound tab was shown"
+        "tabActivated": "Whether the bound tab was shown",
+        "shopName": "Name of the bound store container",
+        "tabId": "Native tab handle",
+        "tabTitle": "Title of the bound tab",
+        "tabOpen": "Whether the bound tab remains open",
+        "panelState": "running, waiting, human or completed",
+        "updatedAt": "State change time in epoch milliseconds"
       }
     },
     "task resume": {
@@ -368,9 +408,15 @@
         "taskId": "UUID of the browser-owned task",
         "containerId": "Native bound container UUID",
         "targetId": "Native WebContents debug target identifier for diagnosis",
-        "state": "agent, human, or close-requested",
+        "state": "agent, human, completed or close-requested",
         "busy": "Whether a native page command is in flight",
-        "instance": "Authenticated Ecom instance identity"
+        "instance": "Authenticated Ecom instance identity",
+        "shopName": "Name of the bound store container",
+        "tabId": "Native tab handle",
+        "tabTitle": "Title of the bound tab",
+        "tabOpen": "Whether the bound tab remains open",
+        "panelState": "running, waiting, human or completed",
+        "updatedAt": "State change time in epoch milliseconds"
       }
     },
     "task close": {
@@ -399,9 +445,116 @@
         "taskId": "UUID of the browser-owned task",
         "containerId": "Native bound container UUID",
         "targetId": "Native WebContents debug target identifier for diagnosis",
-        "state": "agent, human, or close-requested",
+        "state": "agent, human, completed or close-requested",
         "busy": "Whether a native page command is in flight",
+        "instance": "Authenticated Ecom instance identity",
+        "shopName": "Name of the bound store container",
+        "tabId": "Native tab handle",
+        "tabTitle": "Title of the bound tab",
+        "tabOpen": "Whether the bound tab remains open",
+        "panelState": "running, waiting, human or completed",
+        "updatedAt": "State change time in epoch milliseconds"
+      }
+    },
+    "task list": {
+      "description": "List active and recently completed tasks in the current browser session",
+      "options": {
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Inspect shop tasks in the selected Ecom instance",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "shopTaskPanelProtocol": 1
+      },
+      "output": {
+        "tasks": "Task receipts with shop name, native tab ID, title, tab availability and panel state",
         "instance": "Authenticated Ecom instance identity"
+      }
+    },
+    "task show": {
+      "description": "Activate the task tab without changing task control",
+      "options": {
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Show a task tab in the selected Ecom instance",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "shopTaskPanelProtocol": 1
+      },
+      "output": {
+        "taskId": "UUID of the browser-owned task",
+        "containerId": "Native bound container UUID",
+        "targetId": "Native WebContents debug target identifier for diagnosis",
+        "state": "agent, human, completed or close-requested",
+        "busy": "Whether a native page command is in flight",
+        "instance": "Authenticated Ecom instance identity",
+        "shopName": "Name of the bound store container",
+        "tabId": "Native tab handle",
+        "tabTitle": "Title of the bound tab",
+        "tabOpen": "Whether the bound tab remains open",
+        "panelState": "running, waiting, human or completed",
+        "updatedAt": "State change time in epoch milliseconds",
+        "tabActivated": "Whether the task tab was shown"
+      }
+    },
+    "task finish": {
+      "description": "Mark a verified agent-controlled task complete and keep its tab available for review",
+      "options": {
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Mark the task complete after verifying the requested result",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "shopTaskPanelProtocol": 1
+      },
+      "output": {
+        "taskId": "UUID of the browser-owned task",
+        "containerId": "Native bound container UUID",
+        "targetId": "Native WebContents debug target identifier for diagnosis",
+        "state": "agent, human, completed or close-requested",
+        "busy": "Whether a native page command is in flight",
+        "instance": "Authenticated Ecom instance identity",
+        "shopName": "Name of the bound store container",
+        "tabId": "Native tab handle",
+        "tabTitle": "Title of the bound tab",
+        "tabOpen": "Whether the bound tab remains open",
+        "panelState": "running, waiting, human or completed",
+        "updatedAt": "State change time in epoch milliseconds"
       }
     },
     "shops open": {

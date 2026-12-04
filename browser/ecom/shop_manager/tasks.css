@@ -1,0 +1,66 @@
+/* Copyright 2026 Ecom Authors. MPL-2.0. */
+.task-panel {
+  max-width: 1056px;
+  margin-inline: auto;
+  min-width: 0;
+}
+.task-panel .page-header {
+  margin-top: 12px;
+  margin-bottom: 12px;
+}
+.task-panel #status {
+  min-height: 1.4em;
+  color: var(--muted);
+}
+.task-panel #status.error {
+  color: var(--danger);
+}
+.task-panel table {
+  min-width: 608px;
+}
+.task-panel td:first-child {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.task-panel td:nth-child(2) {
+  width: 44%;
+  overflow-wrap: anywhere;
+}
+.task-tab-id {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.task-state {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 8px;
+  white-space: nowrap;
+  background: var(--input);
+}
+.task-state.running {
+  color: var(--accent);
+  background: var(--wash);
+}
+.task-state.waiting {
+  color: light-dark(#825200, #ffcd80);
+  background: light-dark(#fff2db, #45351c);
+}
+.task-state.human {
+  color: light-dark(#275889, #a1ccf5);
+  background: light-dark(#e6f1fb, #233a51);
+}
+.task-panel td:last-child {
+  width: 1%;
+  white-space: nowrap;
+}
+.task-panel td:last-child button + button {
+  margin-inline-start: 6px;
+}
+.task-panel #empty {
+  margin: 0;
+  padding: 24px 18px;
+  color: var(--muted);
+  text-align: center;
+}

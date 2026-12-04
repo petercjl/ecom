@@ -19,6 +19,7 @@ import {
 } from './model.js'
 
 const zh = {
+  agentTasks: 'Agent 任务',
   browserEnvironment: '浏览器环境配置',
   browserAppearance: '浏览器外观设置',
   moreSettings: '更多设置',
@@ -130,6 +131,7 @@ const zh = {
   BUSY: '该容器正在核验，请等待完成。',
 }
 const en = {
+  agentTasks: 'Agent tasks',
   browserEnvironment: 'Browser environment',
   browserAppearance: 'Browser appearance',
   moreSettings: 'More settings',

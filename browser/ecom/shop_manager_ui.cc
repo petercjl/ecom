@@ -81,8 +81,37 @@ class MemoryHandler final : public content::WebUIMessageHandler {
         base::BindRepeating(&MemoryHandler::Command, base::Unretained(this)));
     web_ui()->RegisterMessageCallback("ecomRoutingCommand",
         base::BindRepeating(&MemoryHandler::Routing, base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        "ecomShopTaskPanelCommand",
+        base::BindRepeating(&MemoryHandler::TaskPanelCommand,
+                            base::Unretained(this)));
   }
  private:
+  void TaskPanelCommand(const base::ListValue& args) {
+    if (args.size() != 2 || !args[0].is_string() || !args[1].is_string() ||
+        args[1].GetString().size() > 2048 ||
+        web_ui()->GetWebContents()->GetLastCommittedURL().path_piece() !=
+            "/tasks.html") {
+      return;
+    }
+    auto request =
+        base::JSONReader::ReadDict(args[1].GetString(), base::JSON_PARSE_RFC);
+    const auto* method = request ? request->FindString("method") : nullptr;
+    AllowJavascript();
+    if (!method || (*method != "task.list" && *method != "task.show" &&
+                    *method != "task.handoff" && *method != "task.resume")) {
+      Done(args[0].Clone(), base::DictValue()
+                                .Set("ok", false)
+                                .Set("error", base::DictValue().Set(
+                                                  "code", "UNSUPPORTED_COMMAND")));
+      return;
+    }
+    request->Remove("deferActivation");
+    RunShopTaskCommand(Profile::FromWebUI(web_ui()), *request,
+                       base::BindOnce(&MemoryHandler::Done, weak_.GetWeakPtr(),
+                                      args[0].Clone()));
+  }
+
   void ProductNavigationPending(const base::ListValue& args) {
     if (args.size() != 1 || !args[0].is_string()) {
       return;
@@ -182,6 +211,7 @@ ShopManagerUI::ShopManagerUI(content::WebUI* web_ui)
         return path.empty() || path == "index.html" || path == "manager.css" ||
                path == "manager.js" || path == "model.js" ||
                path == "memory.html" || path == "memory.js" || path == "memory.css" ||
+               path == "tasks.html" || path == "tasks.js" || path == "tasks.css" ||
                path == "routing.html" || path == "routing.js" || path == "routing.css" || path == "routing-model.js" ||
                path == "product-status.html" || path == "product-status.js" ||
                path.starts_with("icons/");
@@ -214,6 +244,12 @@ ShopManagerUI::ShopManagerUI(content::WebUI* web_ui)
           data = kShopManagerMemoryJs;
         } else if (path == "memory.css") {
           data = kShopManagerMemoryCss;
+        } else if (path == "tasks.html") {
+          data = kShopManagerTasksHtml;
+        } else if (path == "tasks.js") {
+          data = kShopManagerTasksJs;
+        } else if (path == "tasks.css") {
+          data = kShopManagerTasksCss;
         } else if (path.starts_with("icons/")) {
           data = nullptr;
           for (int i = 0; i < 11; ++i) {
