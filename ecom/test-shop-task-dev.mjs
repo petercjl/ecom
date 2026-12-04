@@ -9,20 +9,23 @@ import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {callMailbox, discover} from '../packages/ecom-cli/lib/browser/session.mjs';
 
-const profile = process.argv[2];
-const skillRoot = process.argv[3];
+const [profile, ...args] = process.argv.slice(2);
+const verifyPanel = args.includes('--panel');
+const [skillRoot] = args.filter(value => value !== '--panel');
 if (!profile || !path.isAbsolute(profile) || (skillRoot && !path.isAbsolute(skillRoot))) {
   throw new Error('Specify an absolute Ecom Dev profile and optionally an absolute installed Skill directory');
 }
 const connection = discover({profile}, {allowFixedDevCdp:true});
 assert.equal(connection.channel, 'dev');
 assert.equal(connection.endpoint.shopTaskProtocol, 1);
+if (verifyPanel) assert.equal(connection.endpoint.shopTaskPanelProtocol, 1);
 const cli = skillRoot ? path.join(skillRoot, '.runtime', 'bin', 'ecom-cli.mjs')
   : fileURLToPath(new URL('../packages/ecom-cli/bin/ecom-cli.mjs', import.meta.url));
 const execute = promisify(execFile);
 const cookieName = 'ecom_task_' + randomUUID().replaceAll('-', '');
 const temporaryContainers = [];
 const tasks = new Set();
+let panel;
 
 const fixture = createServer((req, res) => {
   const seeded = req.url === '/seed';
@@ -86,6 +89,47 @@ async function eventually(action, codes) {
 
 const call = (task, method, params = {}) => run('cdp', 'call', '--cdp-target',
   task.targetId, '--cdp-method', method, '--params-json', JSON.stringify(params));
+const browserCall = (method, params) =>
+  run('cdp', 'call', '--cdp-method', method, '--params-json', JSON.stringify(params));
+async function evaluatePanel(expression) {
+  const {result} = await call(panel, 'Runtime.evaluate', {expression, returnByValue:true});
+  assert.ok(!result.exceptionDetails, 'Panel evaluation failed');
+  return result.result.value;
+}
+
+async function clickPanel(selector) {
+  await call(panel, 'Page.bringToFront');
+  const position = await eventually(async () => {
+    const point = await evaluatePanel(`(() => {
+      const button = document.querySelector(${JSON.stringify(selector)});
+      if (!button || button.disabled) return null;
+      button.scrollIntoView({block:'nearest', inline:'nearest'});
+      const rect = button.getBoundingClientRect();
+      return {x:rect.left + rect.width / 2, y:rect.top + rect.height / 2};
+    })()`);
+    if (!point) throw Object.assign(new Error('Waiting for panel control'), {code:'PANEL_LOADING'});
+    return point;
+  }, ['PANEL_LOADING', 'CDP_COMMAND_FAILED']);
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await call(panel, 'Input.dispatchMouseEvent', {type, ...position, button:'left', clickCount:1});
+}
+
+function panelRow(task, state) {
+  return eventually(async () => {
+    const row = await evaluatePanel(`(() => {
+      const row = document.querySelector('tr[data-task-id="${task.taskId}"]');
+      return row ? {state:row.dataset.state, cells:[...row.cells].map(cell => cell.textContent),
+        controls:[...row.querySelectorAll('button')].map(button => button.dataset.action)} : null;
+    })()`);
+    if (row?.state !== state)
+      throw Object.assign(new Error('Waiting for panel state: '+state), {code:'PANEL_LOADING'});
+    assert.equal(row.cells[0], task.shopName);
+    assert.ok(row.cells[1].includes('Ecom task fixture'));
+    assert.ok(row.cells[1].includes('#'+task.tabId));
+    return row;
+  }, ['PANEL_LOADING', 'CDP_COMMAND_FAILED']);
+}
+
 const snapshot = task => eventually(
   () => run('task', 'snapshot', '--task-id', task.taskId), ['TASK_PAGE_NOT_READY']);
 const find = (snap, name) => {
@@ -134,6 +178,19 @@ try {
   const secondSnapshot = await snapshot(second);
   find(secondSnapshot, 'Cookie: absent');
   assert.notEqual(first.targetId, second.targetId);
+  if (verifyPanel) {
+    const opened = await browserCall('Target.createTarget', {url:'chrome://shops/', background:true});
+    panel = opened.result;
+    await clickPanel('#tasks-nav');
+    await eventually(async () => {
+      if (!await evaluatePanel("location.pathname === '/tasks.html'"))
+        throw Object.assign(new Error('Waiting for the task panel route'), {code:'PANEL_LOADING'});
+    }, ['PANEL_LOADING', 'CDP_COMMAND_FAILED']);
+    await panelRow(first, 'running');
+    await panelRow(second, 'running');
+    const inventory = await run('task', 'list');
+    assert.ok(inventory.tasks.some(task => task.taskId === first.taskId && task.tabId === first.tabId));
+  }
   const beforeHandoff = await callMailbox(connection, {method:'memory.snapshot'}, 15000);
   const fixtureTabs = beforeHandoff.tabs.filter(tab => temporaryContainers.includes(tab.containerId));
   assert.equal(fixtureTabs.length, 2);
@@ -159,9 +216,21 @@ try {
   snap = await snapshot(first);
   find(snap, 'Applied: Agent value');
 
-  const human = await run('task', 'handoff', '--task-id', first.taskId);
-  assert.equal(human.state, 'human');
-  assert.equal(human.tabActivated, true);
+  if (verifyPanel) {
+    const waiting = await run('task', 'handoff', '--task-id', first.taskId, '--defer');
+    assert.equal(waiting.panelState, 'waiting');
+    assert.equal(waiting.tabActivated, false);
+    await assert.rejects(snapshot(first), {code:'TASK_HUMAN_CONTROL'});
+    await panelRow(first, 'waiting');
+    await clickPanel(`tr[data-task-id="${first.taskId}"] [data-action="handoff"]`);
+    const human = await panelRow(first, 'human');
+    assert.ok(human.controls.includes('resume'));
+    assert.equal((await run('task', 'status', '--task-id', first.taskId)).panelState, 'human');
+  } else {
+    const human = await run('task', 'handoff', '--task-id', first.taskId);
+    assert.equal(human.state, 'human');
+    assert.equal(human.tabActivated, true);
+  }
   const afterHandoff = await callMailbox(connection, {method:'memory.snapshot'}, 15000);
   assert.ok(afterHandoff.tabs.some(tab => tab.containerId === firstContainer && tab.selected));
   await assert.rejects(snapshot(first), {code:'TASK_HUMAN_CONTROL'});
@@ -174,13 +243,26 @@ try {
   // Use CDP only as the test driver for manual input, on this local fixture.
   await call(first, 'Runtime.evaluate', {expression:"document.querySelector('#note').focus(); document.querySelector('#note').select()"});
   await call(first, 'Input.insertText', {text:'Human value'});
-  const resumed = await run('task', 'resume', '--task-id', first.taskId);
+  if (verifyPanel) {
+    await clickPanel(`tr[data-task-id="${first.taskId}"] [data-action="resume"]`);
+    await panelRow(first, 'running');
+  }
+  const resumed = await run('task', verifyPanel ? 'status' : 'resume', '--task-id', first.taskId);
   assert.equal(resumed.state, 'agent');
   await assert.rejects(action(first, 'click', snap, find(snap, 'Apply note')),
     {code:'TASK_SNAPSHOT_STALE'});
   snap = await snapshot(first);
   await action(first, 'click', snap, find(snap, 'Apply note'));
   find(await snapshot(first), 'Applied: Human value');
+  if (verifyPanel) {
+    const completed = await run('task', 'finish', '--task-id', first.taskId);
+    assert.equal(completed.panelState, 'completed');
+    assert.equal(completed.tabOpen, true);
+    assert.deepEqual((await panelRow(first, 'completed')).controls, ['show']);
+    await assert.rejects(snapshot(first), {code:'TASK_COMPLETED'});
+    await panelRow(second, 'running');
+    console.log('Verified task panel entry, shop and tab identity, waiting, UI takeover and return, and completed state.');
+  }
   console.log('Verified separate container cookies, snapshot/fill/click, stale references, handoff, blocked agent actions and resume.');
 } catch (error) {
   failure = error;
@@ -192,11 +274,25 @@ try {
       if (status.state === 'human') await run('task', 'resume', '--task-id', taskId);
       await run('task', 'close', '--task-id', taskId);
       await eventually(async () => {
+        if (status.panelState === 'completed') {
+          const retained = await run('task', 'status', '--task-id', taskId);
+          assert.equal(retained.panelState, 'completed');
+          if (!retained.tabOpen) return;
+          throw Object.assign(new Error('Task still open'), {code:'FIXTURE_CLOSING'});
+        }
         await assert.rejects(run('task', 'status', '--task-id', taskId), {code:'TASK_NOT_FOUND'})
           .catch(() => { throw Object.assign(new Error('Task still open'), {code:'FIXTURE_CLOSING'}); });
       }, ['FIXTURE_CLOSING']);
     } catch (error) {
       if (error.code !== 'TASK_NOT_FOUND') cleanupErrors.push(error);
+    }
+  }
+  if (panel) {
+    try {
+      const closed = await browserCall('Target.closeTarget', {targetId:panel.targetId});
+      assert.equal(closed.result.success, true);
+    } catch (error) {
+      cleanupErrors.push(error);
     }
   }
   for (const containerId of temporaryContainers) {
