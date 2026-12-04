@@ -32,7 +32,7 @@ test('shop manager composes platform, state and identity search without changing
   assert.equal(rows[0].state,'ready');
 });
 test('platform categories cover built-in and custom shops while keeping unassigned accounts in all',()=>{
-  assert.deepEqual(Object.keys(platformNames),['taobao','douyin','pinduoduo','jd','xiaohongshu','custom']);
+  assert.deepEqual(Object.keys(platformNames),['taobao','douyin','pinduoduo','jd','xiaohongshu','wangdiantong','custom']);
   assert.equal(displayPlatform({platform:'custom',customPlatformName:'其他商城'}),'其他商城');
   assert.equal(displayPlatform({}),'平台待设置');
   const shops=[...rows,{id:'douyin-a',name:'同名店',platform:'douyin',state:'verification-unavailable'}];
@@ -62,6 +62,7 @@ test('saved homepage permits custom HTTPS paths and rejects credentials and priv
   assert.ok(homePresets.some(item=>item.id==='qianniu'));
   assert.equal(homeLabel('https://sycm.taobao.com/portal/home.htm'),'生意参谋');
   assert.equal(homeLabel('https://example.com/custom'),'example.com');
+  assert.equal(homeLabel('https://login.huice.com/'),'旺店通');
   assert.deepEqual(shopRequest('open',{id:'buyer',platform:'taobao',accountType:'buyer'},'home'),{method:'shops.open',containerId:'buyer',service:'home'});
 });
 test('identity confirmation uses the current verified candidate, never the display name',()=>{

@@ -185,6 +185,8 @@ struct PlatformDefinition {
 };
 constexpr char kDouyinLoginUrl[] =
     "https://fxg.jinritemai.com/login/common?channel=zhaoshang";
+constexpr char kWangdiantongLoginUrl[] = "https://login.huice.com/";
+constexpr char kWangdiantongPlatform[] = "wangdiantong";
 constexpr char16_t kSelectDouyinEmailLogin[] = uR"JS((() => {
   const onLoginPage = () => location.origin === 'https://fxg.jinritemai.com' &&
       location.pathname === '/login/common';
@@ -231,39 +233,143 @@ constexpr char16_t kSelectDouyinEmailLogin[] = uR"JS((() => {
   selectEmail();
 })())JS";
 
-// Scope the selection to this explicit container homepage navigation.
-class DouyinEmailLoginSelection
-    : public content::NavigationHandleUserData<DouyinEmailLoginSelection>,
+constexpr char16_t kFillWangdiantongSellerAccount[] = uR"JS((sellerAccount => {
+  const observer = new MutationObserver(fill);
+  const timeout = setTimeout(stop, 10000);
+  const listeners = new AbortController();
+  const options = {capture: true, signal: listeners.signal};
+
+  function stop() {
+    clearTimeout(timeout);
+    observer.disconnect();
+    listeners.abort();
+  }
+
+  function fill() {
+    if (location.origin !== 'https://login.huice.com' || location.pathname !== '/') {
+      stop();
+      return;
+    }
+    const seller = document.querySelector('input[name="merchantId"]');
+    if (!seller?.getClientRects().length || seller.disabled || seller.readOnly) return;
+    stop();
+    if (seller.value) return;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setValue.call(seller, sellerAccount);
+    seller.dispatchEvent(new Event('input', {bubbles: true}));
+  }
+
+  window.addEventListener('pagehide', stop, options);
+  document.addEventListener('input', event => {
+    if (event.isTrusted && event.target.matches?.('input[name="merchantId"]')) stop();
+  }, options);
+  observer.observe(document, {childList: true, subtree: true});
+  fill();
+}))JS";
+
+// Scope preparation to an explicit container homepage navigation.
+class ShopHomepageLoginSetup
+    : public content::NavigationHandleUserData<ShopHomepageLoginSetup>,
       public content::WebContentsObserver {
  private:
-  friend class content::NavigationHandleUserData<DouyinEmailLoginSelection>;
-  explicit DouyinEmailLoginSelection(content::NavigationHandle& navigation)
+  friend class content::NavigationHandleUserData<ShopHomepageLoginSetup>;
+  ShopHomepageLoginSetup(content::NavigationHandle& navigation,
+                        std::string container_id)
       : content::WebContentsObserver(navigation.GetWebContents()),
-        navigation_id_(navigation.GetNavigationId()) {}
+        navigation_id_(navigation.GetNavigationId()),
+        login_url_(navigation.GetURL()),
+        container_id_(std::move(container_id)) {}
 
   void DidFinishNavigation(content::NavigationHandle* navigation) override {
     if (navigation->GetNavigationId() != navigation_id_ ||
         !navigation->IsInPrimaryMainFrame() || !navigation->HasCommitted() ||
         navigation->IsErrorPage() ||
-        navigation->GetURL() != GURL(kDouyinLoginUrl)) {
+        navigation->GetURL() != login_url_) {
       return;
     }
-    navigation->GetRenderFrameHost()->ExecuteJavaScriptInIsolatedWorld(
-        kSelectDouyinEmailLogin, {}, ISOLATED_WORLD_ID_BRAVE_INTERNAL);
+    auto* frame = navigation->GetRenderFrameHost();
+    if (login_url_ == GURL(kDouyinLoginUrl)) {
+      frame->ExecuteJavaScriptInIsolatedWorld(
+          kSelectDouyinEmailLogin, {}, ISOLATED_WORLD_ID_BRAVE_INTERNAL);
+      return;
+    }
+    auto* contents = navigation->GetWebContents();
+    auto* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
+    const auto* shop = profile->GetPrefs()
+                           ->GetDict(containers::prefs::kShopContainers)
+                           .FindDict(container_id_);
+    const auto* encrypted =
+        shop ? shop->FindString("encryptedCredentials") : nullptr;
+    auto* crypto = g_browser_process->os_crypt_async();
+    if (encrypted && crypto) {
+      crypto->GetInstance(base::BindOnce(
+          &ShopHomepageLoginSetup::FillSellerAccount, frame->GetWeakDocumentPtr(),
+          container_id_, *encrypted));
+    }
+  }
+
+  static void FillSellerAccount(
+      content::WeakDocumentPtr document,
+      std::string container_id,
+      std::string encrypted,
+      scoped_refptr<os_crypt_async::Encryptor> encryptor) {
+    auto* frame = document.AsRenderFrameHostIfValid();
+    if (!frame || !frame->IsInPrimaryMainFrame() ||
+        frame->GetLastCommittedURL() != GURL(kWangdiantongLoginUrl)) {
+      return;
+    }
+    auto* contents = content::WebContents::FromRenderFrameHost(frame);
+    if (containers::GetContainerIdForWebContents(contents) != container_id) {
+      return;
+    }
+    const auto* shop = Profile::FromBrowserContext(contents->GetBrowserContext())
+                           ->GetPrefs()
+                           ->GetDict(containers::prefs::kShopContainers)
+                           .FindDict(container_id);
+    const auto origin = url::Origin::Create(GURL(kWangdiantongLoginUrl)).Serialize();
+    if (!shop || Field(*shop, "platform") != kWangdiantongPlatform ||
+        Field(*shop, "credentialOrigin") != origin ||
+        Field(*shop, "encryptedCredentials") != encrypted) {
+      return;
+    }
+    std::string ciphertext;
+    std::string plaintext;
+    if (!encryptor || !base::Base64Decode(encrypted, &ciphertext) ||
+        !encryptor->DecryptString(ciphertext, &plaintext)) {
+      return;
+    }
+    auto data = base::JSONReader::ReadDict(plaintext, base::JSON_PARSE_RFC);
+    if (!data || Field(*data, "containerId") != container_id ||
+        Field(*data, "origin") != origin) {
+      return;
+    }
+    const auto* seller = data->FindString("sellerAccount");
+    if (!seller || seller->empty()) {
+      return;
+    }
+    if (auto argument = base::WriteJson(*seller)) {
+      frame->ExecuteJavaScriptInIsolatedWorld(
+          std::u16string(kFillWangdiantongSellerAccount) + u"(" +
+              base::UTF8ToUTF16(*argument) + u")",
+          {}, ISOLATED_WORLD_ID_BRAVE_INTERNAL);
+    }
   }
 
   const int64_t navigation_id_;
+  const GURL login_url_;
+  const std::string container_id_;
   NAVIGATION_HANDLE_USER_DATA_KEY_DECL();
 };
 
-NAVIGATION_HANDLE_USER_DATA_KEY_IMPL(DouyinEmailLoginSelection);
+NAVIGATION_HANDLE_USER_DATA_KEY_IMPL(ShopHomepageLoginSetup);
 
-constexpr std::array<PlatformDefinition, 6> kPlatforms = {{
+constexpr std::array<PlatformDefinition, 7> kPlatforms = {{
     {"taobao", "淘宝 / 天猫", "https://sycm.taobao.com/portal/home.htm"},
     {"douyin", "抖音", kDouyinLoginUrl},
     {"pinduoduo", "拼多多", kPinduoduoMerchantOrigin},
     {"jd", "京东", "https://shop.jd.com/jdm/home"},
     {"xiaohongshu", "小红书", "https://ark.xiaohongshu.com/"},
+    {kWangdiantongPlatform, "旺店通", kWangdiantongLoginUrl},
     {"custom", "自定义", ""},
 }};
 const PlatformDefinition* Platform(const std::string& id) {
@@ -2137,7 +2243,7 @@ class ShopSettingsHandler final : public content::WebUIMessageHandler {
 
  private:
   void HandleCredentials(const base::ListValue& args) {
-    if (args.size() != 5 ||
+    if ((args.size() != 5 && args.size() != 6) ||
         !std::all_of(args.begin(), args.end(),
                      [](const base::Value& value) { return value.is_string(); })) {
       return;
@@ -2155,8 +2261,10 @@ class ShopSettingsHandler final : public content::WebUIMessageHandler {
     const auto* shop = profile->GetPrefs()
                            ->GetDict(containers::prefs::kShopContainers)
                            .FindDict(id);
+    auto seller_account = args.size() == 6 ? args[5].GetString() : std::string();
+    base::TrimWhitespaceASCII(seller_account, base::TRIM_ALL, &seller_account);
     if (args[2].GetString().empty() && args[3].GetString().empty() &&
-        args[4].GetString().empty()) {
+        args[4].GetString().empty() && seller_account.empty()) {
       const auto* origin = shop ? shop->FindString("credentialOrigin") : nullptr;
       auto result = base::DictValue().Set("ok", true).Set(
           "origin", origin ? *origin : "");
@@ -2176,9 +2284,20 @@ class ShopSettingsHandler final : public content::WebUIMessageHandler {
     const auto& site = args[2].GetString();
     const auto& username = args[3].GetString();
     const auto& password = args[4].GetString();
+    const bool wangdiantong =
+        shop && Field(*shop, "platform") == kWangdiantongPlatform;
     if (site.size() > 2048 || !SafeEntry(site) || username.empty() ||
         username.size() > 1024 || password.empty() || password.size() > 4096) {
       ResolveJavascriptCallback(reply, base::Value(Error("INVALID_CREDENTIALS")));
+      return;
+    }
+    const auto origin = url::Origin::Create(GURL(site)).Serialize();
+    if ((wangdiantong &&
+         (seller_account.empty() || seller_account.size() > 1024 ||
+          origin != url::Origin::Create(GURL(kWangdiantongLoginUrl)).Serialize())) ||
+        (!wangdiantong && !seller_account.empty())) {
+      ResolveJavascriptCallback(
+          reply, base::Value(Error("INVALID_WANGDIANTONG_CREDENTIALS")));
       return;
     }
     auto* crypto = g_browser_process->os_crypt_async();
@@ -2186,12 +2305,15 @@ class ShopSettingsHandler final : public content::WebUIMessageHandler {
       ResolveJavascriptCallback(reply, base::Value(Error("ENCRYPTION_UNAVAILABLE")));
       return;
     }
-    const auto origin = url::Origin::Create(GURL(site)).Serialize();
-    auto payload = base::WriteJson(base::DictValue()
-                                       .Set("containerId", id)
-                                       .Set("origin", origin)
-                                       .Set("username", username)
-                                       .Set("password", password));
+    auto credentials = base::DictValue()
+                           .Set("containerId", id)
+                           .Set("origin", origin)
+                           .Set("username", username)
+                           .Set("password", password);
+    if (wangdiantong) {
+      credentials.Set("sellerAccount", seller_account);
+    }
+    auto payload = base::WriteJson(credentials);
     if (!payload) {
       ResolveJavascriptCallback(reply, base::Value(Error("INVALID_CREDENTIALS")));
       return;
@@ -2220,10 +2342,15 @@ class ShopSettingsHandler final : public content::WebUIMessageHandler {
         base::Base64Decode(encrypted, &ciphertext) &&
         encryptor->DecryptString(ciphertext, &plaintext)) {
       auto data = base::JSONReader::ReadDict(plaintext, base::JSON_PARSE_RFC);
-      if (data && data->FindString("containerId") &&
-          *data->FindString("containerId") == id) {
+      if (data && Field(*data, "containerId") == id &&
+          Field(*data, "origin") == Field(result, "origin")) {
         if (const auto* username = data->FindString("username")) {
           result.Set("username", *username);
+        }
+        if (Field(*shop, "platform") == kWangdiantongPlatform) {
+          if (const auto* seller = data->FindString("sellerAccount")) {
+            result.Set("sellerAccount", *seller);
+          }
         }
       }
     }
@@ -2326,6 +2453,7 @@ bool IsMerchantShopContainer(Profile* profile, std::string_view container_id) {
                          ->GetDict(containers::prefs::kShopContainers)
                          .FindDict(container_id);
   return shop && Platform(Field(*shop, "platform")) &&
+         Field(*shop, "platform") != kWangdiantongPlatform &&
          !UsesBuyerVerification(*shop) &&
          GetXiaohongshuSurface(*shop) != XiaohongshuSurface::kFront;
 }
@@ -2351,7 +2479,9 @@ GURL GetShopHomepage(Profile* profile, const std::string& container_id) {
 }
 
 void MaybeSelectShopHomepageLogin(content::NavigationHandle* navigation) {
-  if (!navigation || navigation->GetURL() != GURL(kDouyinLoginUrl) ||
+  if (!navigation ||
+      (navigation->GetURL() != GURL(kDouyinLoginUrl) &&
+       navigation->GetURL() != GURL(kWangdiantongLoginUrl)) ||
       !base::FeatureList::IsEnabled(containers::features::kContainers)) {
     return;
   }
@@ -2365,9 +2495,14 @@ void MaybeSelectShopHomepageLogin(content::NavigationHandle* navigation) {
   const auto* shop = profile->GetPrefs()
                          ->GetDict(containers::prefs::kShopContainers)
                          .FindDict(id);
-  if (shop && Field(*shop, "platform") == "douyin" &&
-      HomeUrl(*shop) == kDouyinLoginUrl) {
-    DouyinEmailLoginSelection::CreateForNavigationHandle(*navigation);
+  if (!shop || GURL(HomeUrl(*shop)) != navigation->GetURL()) {
+    return;
+  }
+  const auto platform = Field(*shop, "platform");
+  if ((platform == "douyin" && navigation->GetURL() == GURL(kDouyinLoginUrl)) ||
+      (platform == kWangdiantongPlatform &&
+       navigation->GetURL() == GURL(kWangdiantongLoginUrl))) {
+    ShopHomepageLoginSetup::CreateForNavigationHandle(*navigation, id);
   }
 }
 

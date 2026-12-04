@@ -90,6 +90,7 @@ export const homePresets = [
     names: ['小红书', 'Xiaohongshu'],
     url: 'https://ark.xiaohongshu.com/',
   },
+  { id: 'wangdiantong', names: ['旺店通', 'Wangdiantong'], url: 'https://login.huice.com/' },
 ]
 export function normalizeHomeUrl(value) {
   let url
@@ -190,6 +191,7 @@ export const platformNames = {
   pinduoduo: ['拼多多', 'Pinduoduo'],
   jd: ['京东', 'JD'],
   xiaohongshu: ['小红书', 'Xiaohongshu'],
+  wangdiantong: ['旺店通', 'Wangdiantong'],
   custom: ['自定义', 'Custom'],
 }
 export function displayPlatform(row, chinese = true) {

@@ -222,7 +222,10 @@
             <label><span data-text="shopName"></span>
               <input id="shop-name" maxlength="60" required autocomplete="off" data-placeholder="namePlaceholder">
             </label>
-            <label><span data-text="credentialUsername"></span>
+            <label id="create-seller-account-field" hidden><span data-text="credentialSellerAccount"></span>
+              <input id="create-credential-seller-account" maxlength="256" autocomplete="off">
+            </label>
+            <label><span id="create-credential-username-label" data-text="credentialUsername"></span>
               <input id="create-credential-username" maxlength="256" autocomplete="off">
             </label>
             <label><span data-text="credentialPassword"></span>
@@ -397,7 +400,10 @@
             autocomplete="off"
         /></label>
           <p class="dialog-intro" data-text="credentialHint"></p>
-          <label><span data-text="credentialUsername"></span>
+          <label id="edit-seller-account-field" hidden><span data-text="credentialSellerAccount"></span>
+            <input id="credential-seller-account" maxlength="256" autocomplete="off">
+          </label>
+          <label><span id="edit-credential-username-label" data-text="credentialUsername"></span>
             <input id="credential-username" autocomplete="off" maxlength="256">
           </label>
           <label><span data-text="credentialPassword"></span>
