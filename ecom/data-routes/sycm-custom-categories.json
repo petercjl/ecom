@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "purpose": "ecom-data-read",
+  "id": "data.sycm-custom-categories",
+  "description": "生意参谋商品排行的自定义类目",
+  "sideEffect": "none",
+  "platform": "taobao",
+  "origin": "https://sycm.taobao.com",
+  "path": "/cc/common/category/getDefCate.json",
+  "method": "GET",
+  "auth": "sycm-meta",
+  "expiresAt": 1827878400,
+  "query": {},
+  "body": {},
+  "fields": {},
+  "response": [
+    {"path": ["code"], "equals": 0},
+    {"path": ["data"], "type": "array"}
+  ]
+}
