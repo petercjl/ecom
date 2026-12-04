@@ -61,11 +61,14 @@
 #include "components/prefs/scoped_user_pref_update.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_handle.h"
+#include "content/public/browser/navigation_handle_user_data.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/storage_partition_config.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_observer.h"
 #include "content/public/browser/web_ui.h"
 #include "content/public/browser/web_ui_message_handler.h"
 #include "content/public/browser/weak_document_ptr.h"
@@ -182,6 +185,79 @@ struct PlatformDefinition {
 };
 constexpr char kDouyinLoginUrl[] =
     "https://fxg.jinritemai.com/login/common?channel=zhaoshang";
+constexpr char16_t kSelectDouyinEmailLogin[] = uR"JS((() => {
+  const onLoginPage = () => location.origin === 'https://fxg.jinritemai.com' &&
+      location.pathname === '/login/common';
+  if (!onLoginPage()) return;
+
+  const listeners = new AbortController();
+  const observer = new MutationObserver(selectEmail);
+  const timeout = setTimeout(stop, 10000);
+
+  function stop() {
+    clearTimeout(timeout);
+    observer.disconnect();
+    listeners.abort();
+  }
+
+  function selectEmail() {
+    if (!onLoginPage()) {
+      stop();
+      return;
+    }
+    const email = document.querySelector('.account-center-switch-button.email');
+    if (!email || email.textContent.trim() !== '邮箱登录' ||
+        !email.getClientRects().length) return;
+    const alreadySelected = email.querySelector('.bar.active');
+    const phoneSelected = email.parentElement?.querySelector(
+        '.account-center-switch-button.mobile .bar.active');
+    if (alreadySelected || phoneSelected) {
+      stop();
+      if (!alreadySelected) email.click();
+    }
+  }
+
+  const options = {capture: true, signal: listeners.signal};
+  const onUserInput = event => {
+    if (event.isTrusted) stop();
+  };
+  window.addEventListener('pagehide', stop, options);
+  document.addEventListener('pointerdown', onUserInput, options);
+  document.addEventListener('keydown', onUserInput, options);
+  observer.observe(document, {
+    childList: true, subtree: true, attributes: true,
+    attributeFilter: ['class', 'style', 'hidden'],
+  });
+  selectEmail();
+})())JS";
+
+// Scope the selection to the navigation initiated by the container's Open action.
+class DouyinEmailLoginSelection
+    : public content::NavigationHandleUserData<DouyinEmailLoginSelection>,
+      public content::WebContentsObserver {
+ private:
+  friend class content::NavigationHandleUserData<DouyinEmailLoginSelection>;
+  explicit DouyinEmailLoginSelection(content::NavigationHandle& navigation)
+      : content::WebContentsObserver(navigation.GetWebContents()),
+        navigation_id_(navigation.GetNavigationId()) {}
+
+  void DidFinishNavigation(content::NavigationHandle* navigation) override {
+    if (navigation->GetNavigationId() != navigation_id_ ||
+        !navigation->IsInPrimaryMainFrame() || !navigation->HasCommitted() ||
+        navigation->IsErrorPage() ||
+        navigation->GetURL() != GURL(kDouyinLoginUrl)) {
+      return;
+    }
+    navigation->GetRenderFrameHost()->ExecuteJavaScriptInIsolatedWorld(
+        kSelectDouyinEmailLogin, {}, ISOLATED_WORLD_ID_BRAVE_INTERNAL);
+  }
+
+  const int64_t navigation_id_;
+  NAVIGATION_HANDLE_USER_DATA_KEY_DECL();
+};
+
+NAVIGATION_HANDLE_USER_DATA_KEY_IMPL(DouyinEmailLoginSelection);
+
 constexpr std::array<PlatformDefinition, 6> kPlatforms = {{
     {"taobao", "淘宝 / 天猫", "https://sycm.taobao.com/portal/home.htm"},
     {"douyin", "抖音", kDouyinLoginUrl},
@@ -775,12 +851,15 @@ class ShopService final : public base::SupportsUserData::Data,
                                : WindowOpenDisposition::NEW_FOREGROUND_TAB;
       params.storage_partition_config = content::StoragePartitionConfig::Create(
           profile_, containers::kContainersStoragePartitionDomain, id, false);
-      Navigate(&params);
+      auto navigation = Navigate(&params);
       if (!params.navigated_or_inserted_contents ||
           containers::GetContainerIdForWebContents(
               params.navigated_or_inserted_contents) != id) {
         Send(std::move(callback), Error("CONTAINER_NAVIGATION_FAILED"));
         return;
+      }
+      if (navigation && platform_id == "douyin" && url == kDouyinLoginUrl) {
+        DouyinEmailLoginSelection::CreateForNavigationHandle(*navigation);
       }
       Send(std::move(callback), base::DictValue()
                                     .Set("ok", true)
