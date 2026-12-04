@@ -46,6 +46,7 @@
 #include "brave/components/speedreader/common/buildflags/buildflags.h"
 #include "brave/components/tor/buildflags/buildflags.h"
 #include "brave/components/url_sanitizer/core/browser/url_sanitizer_service.h"
+#include "build/build_config.h"
 #include "chrome/browser/bookmarks/bookmark_html_writer.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
@@ -118,6 +119,10 @@
 
 #if BUILDFLAG(ENABLE_CONTAINERS)
 #include "brave/browser/containers/containers_service_factory.h"
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+#include "brave/browser/ecom/shop_container_service.h"
+#include "chrome/browser/ui/webui/ntp/new_tab_ui.h"
+#endif
 #include "brave/browser/ui/tabs/public/brave_tab_features.h"
 #include "brave/browser/ui/views/page_action/partitioned_storage_page_action_controller.h"
 #include "brave/components/containers/content/browser/storage_partition_utils.h"
@@ -1188,7 +1193,12 @@ void OpenUrlInContainer(BrowserWindowInterface* bwi,
       bwi->GetProfile(), containers::kContainersStoragePartitionDomain,
       container->id, bwi->GetProfile()->IsOffTheRecord());
 
-  Navigate(&params);
+  auto navigation = Navigate(&params);
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  if (!is_link && NewTabUI::IsNewTab(url)) {
+    ecom::MaybeSelectShopHomepageLogin(navigation.get());
+  }
+#endif
 }
 
 void OpenTabUrlsWithoutContainer(BrowserWindowInterface* bwi,

@@ -10,6 +10,7 @@
 class GURL;
 class Profile;
 namespace content {
+class NavigationHandle;
 class WebUIMessageHandler;
 }
 namespace ecom {
@@ -17,6 +18,7 @@ bool IsTaobaoBuyerContainer(Profile* profile, std::string_view container_id);
 bool IsTaobaoMerchantContainer(Profile* profile, std::string_view container_id);
 bool IsMerchantShopContainer(Profile* profile, std::string_view container_id);
 GURL GetShopHomepage(Profile* profile, const std::string& container_id);
+void MaybeSelectShopHomepageLogin(content::NavigationHandle* navigation);
 // Both trusted settings UI and authenticated native CLI use this contract.
 void RunShopCommand(Profile* profile,
                     std::string request,

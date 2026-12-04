@@ -76,7 +76,11 @@ const char* NewTabShowsNavigationThrottle::GetNameForLogging() {
 
 void NewTabShowsNavigationThrottle::LoadNewTabOptionsURL() {
   auto* web_contents = navigation_handle()->GetWebContents();
-  web_contents->GetController().LoadURL(
-      new_tab_options_url_, content::Referrer(),
-      ui::PAGE_TRANSITION_AUTO_TOPLEVEL, std::string());
+  const GURL target = new_tab_options_url_;
+  auto navigation = web_contents->GetController().LoadURL(
+      target, content::Referrer(), ui::PAGE_TRANSITION_AUTO_TOPLEVEL,
+      std::string());
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  ecom::MaybeSelectShopHomepageLogin(navigation.get());
+#endif
 }

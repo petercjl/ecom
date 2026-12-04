@@ -231,7 +231,7 @@ constexpr char16_t kSelectDouyinEmailLogin[] = uR"JS((() => {
   selectEmail();
 })())JS";
 
-// Scope the selection to the navigation initiated by the container's Open action.
+// Scope the selection to this explicit container homepage navigation.
 class DouyinEmailLoginSelection
     : public content::NavigationHandleUserData<DouyinEmailLoginSelection>,
       public content::WebContentsObserver {
@@ -858,9 +858,7 @@ class ShopService final : public base::SupportsUserData::Data,
         Send(std::move(callback), Error("CONTAINER_NAVIGATION_FAILED"));
         return;
       }
-      if (navigation && platform_id == "douyin" && url == kDouyinLoginUrl) {
-        DouyinEmailLoginSelection::CreateForNavigationHandle(*navigation);
-      }
+      MaybeSelectShopHomepageLogin(navigation.get());
       Send(std::move(callback), base::DictValue()
                                     .Set("ok", true)
                                     .Set("containerId", id)
@@ -2350,6 +2348,27 @@ GURL GetShopHomepage(Profile* profile, const std::string& container_id) {
                          .FindDict(container_id);
   const auto homepage = shop ? HomeUrl(*shop) : std::string();
   return SafeEntry(homepage) ? GURL(homepage) : GURL();
+}
+
+void MaybeSelectShopHomepageLogin(content::NavigationHandle* navigation) {
+  if (!navigation || navigation->GetURL() != GURL(kDouyinLoginUrl) ||
+      !base::FeatureList::IsEnabled(containers::features::kContainers)) {
+    return;
+  }
+  auto* contents = navigation->GetWebContents();
+  auto* profile = Profile::FromBrowserContext(contents->GetBrowserContext());
+  if (!profile->IsRegularProfile() ||
+      !profile->GetPrefs()->FindPreference(containers::prefs::kShopContainers)) {
+    return;
+  }
+  const auto id = containers::GetContainerIdForWebContents(contents);
+  const auto* shop = profile->GetPrefs()
+                         ->GetDict(containers::prefs::kShopContainers)
+                         .FindDict(id);
+  if (shop && Field(*shop, "platform") == "douyin" &&
+      HomeUrl(*shop) == kDouyinLoginUrl) {
+    DouyinEmailLoginSelection::CreateForNavigationHandle(*navigation);
+  }
 }
 
 void RunShopCommand(Profile* profile, std::string request, Reply callback) {
