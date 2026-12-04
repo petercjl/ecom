@@ -77,3 +77,51 @@ export async function cdpCommand(command, options) {
     socket.close();
   }
 }
+
+export async function withCdpTarget(url, onEvent, action) {
+  const socket = new WebSocket(url);
+  const pending = new Map();
+  let sequence = 0;
+  const request = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++sequence;
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(fail('CDP_TIMEOUT', 'Timed out waiting for the bound CDP tab'));
+    }, 5000);
+    pending.set(id, {resolve, reject, timer});
+    try {
+      socket.send(JSON.stringify({id, method, params}));
+    } catch {
+      clearTimeout(timer);
+      pending.delete(id);
+      reject(fail('CDP_DISCONNECTED', 'The bound CDP tab disconnected'));
+    }
+  });
+  socket.addEventListener('message', ({data}) => {
+    const message = JSON.parse(data);
+    if (!message.id) { onEvent(message, request); return; }
+    const response = pending.get(message.id);
+    if (!response) return;
+    pending.delete(message.id);
+    clearTimeout(response.timer);
+    if (message.error) response.reject(fail('CDP_COMMAND_FAILED', 'The bound tab rejected a CDP command'));
+    else response.resolve(message.result);
+  });
+  socket.addEventListener('close', () => {
+    for (const response of pending.values()) {
+      clearTimeout(response.timer);
+      response.reject(fail('CDP_DISCONNECTED', 'The bound CDP tab disconnected'));
+    }
+    pending.clear();
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(fail('CDP_TIMEOUT', 'Unable to attach to the bound CDP tab')), 5000);
+      socket.addEventListener('open', () => { clearTimeout(timer); resolve(); }, {once:true});
+      socket.addEventListener('error', () => { clearTimeout(timer); reject(fail('CDP_DISCONNECTED', 'Unable to attach to the bound CDP tab')); }, {once:true});
+    });
+    return await action(request);
+  } finally {
+    socket.close();
+  }
+}

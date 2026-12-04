@@ -11,7 +11,7 @@ export const dataRoutePublicKey = crypto.createPublicKey({
   format: 'der',
   type: 'spki',
 });
-const routeDir = fileURLToPath(new URL('./routes/', import.meta.url));
+const dataDir = fileURLToPath(new URL('./', import.meta.url));
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const routeId = /^data\.[a-z0-9.-]{1,95}$/;
 const int32 = value => Number.isInteger(value) && value >= -2147483648 && value <= 2147483647;
@@ -86,20 +86,38 @@ function loadEnvelope(file) {
   return {envelope, definition:validateDataDefinition(definition)};
 }
 
-function routeFor(id) {
+function routeFiles() {
+  const files = new Map();
+  for (const entry of fs.readdirSync(dataDir,{withFileTypes:true})) {
+    if (!entry.isDirectory()) continue;
+    const dir = path.join(dataDir,entry.name,'routes');
+    if (!fs.existsSync(dir)) continue;
+    for (const name of fs.readdirSync(dir)) {
+      if (!name.endsWith('.json')) continue;
+      const id = name.slice(0,-5);
+      if (files.has(id)) throw fail('DATA_ROUTE_INVALID','Duplicate route ID: ' + id);
+      files.set(id,{file:path.join(dir,name),platform:entry.name});
+    }
+  }
+  return files;
+}
+
+function routeFor(id, files = routeFiles()) {
   if (typeof id !== 'string' || !routeId.test(id)) {
     throw fail('UNKNOWN_OPERATION', 'Select an operation from data routes');
   }
-  const file = path.join(routeDir, id + '.json');
-  if (!fs.existsSync(file)) throw fail('UNKNOWN_OPERATION', 'Select an operation from data routes');
-  const route = loadEnvelope(file);
-  if (route.definition.id !== id) throw fail('DATA_ROUTE_INVALID', 'Route ID differs from its catalog entry');
+  const entry = files.get(id);
+  if (!entry) throw fail('UNKNOWN_OPERATION', 'Select an operation from data routes');
+  const route = loadEnvelope(entry.file);
+  if (route.definition.id !== id || route.definition.platform !== entry.platform) {
+    throw fail('DATA_ROUTE_INVALID', 'Route ID or platform differs from its catalog entry');
+  }
   return route;
 }
 
 export function dataRoutes() {
-  const operations = fs.readdirSync(routeDir).filter(name => name.endsWith('.json')).sort()
-    .map(name => routeFor(name.slice(0, -5)).definition);
+  const files = routeFiles();
+  const operations = [...files.keys()].sort().map(id => routeFor(id,files).definition);
   return {ok:true, schemaVersion:1, operations};
 }
 

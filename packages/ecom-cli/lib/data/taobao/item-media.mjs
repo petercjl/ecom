@@ -1,7 +1,7 @@
 import path from 'node:path';
 import {setTimeout as pause} from 'node:timers/promises';
 import {callMailbox, discover, readMailbox, resolveContainer} from '../../browser/session.mjs';
-import {cdpCommand} from '../../browser/cdp.mjs';
+import {cdpCommand,withCdpTarget as withTarget} from '../../browser/cdp.mjs';
 import {exists, fail, writeNew} from '../../common.mjs';
 
 const detailPath = '/h5/mtop.taobao.detail.getdesc/7.0/';
@@ -177,54 +177,6 @@ function pageState(itemId) {
     videos: Array.isArray(videos) ? videos.map(v => typeof v === 'string' ? v :
       pick(v,['url','videoUrl','videoPlayUrl','playUrl','videoThumbnailURL','coverUrl','videoCover','cover','picUrl'])) : null,
   };
-}
-
-async function withTarget(url, onEvent, action) {
-  const socket = new WebSocket(url);
-  const pending = new Map();
-  let sequence = 0;
-  const request = (method, params = {}) => new Promise((resolve, reject) => {
-    const id = ++sequence;
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(fail('CDP_TIMEOUT', 'Timed out waiting for the bound CDP tab'));
-    }, 5000);
-    pending.set(id, {resolve, reject, timer});
-    try {
-      socket.send(JSON.stringify({id, method, params}));
-    } catch {
-      clearTimeout(timer);
-      pending.delete(id);
-      reject(fail('CDP_DISCONNECTED', 'The bound CDP tab disconnected'));
-    }
-  });
-  socket.addEventListener('message', ({data}) => {
-    const message = JSON.parse(data);
-    if (!message.id) { onEvent(message, request); return; }
-    const response = pending.get(message.id);
-    if (!response) return;
-    pending.delete(message.id);
-    clearTimeout(response.timer);
-    if (message.error) response.reject(fail('CDP_COMMAND_FAILED', 'The bound tab rejected a CDP command'));
-    else response.resolve(message.result);
-  });
-  socket.addEventListener('close', () => {
-    for (const response of pending.values()) {
-      clearTimeout(response.timer);
-      response.reject(fail('CDP_DISCONNECTED', 'The bound CDP tab disconnected'));
-    }
-    pending.clear();
-  });
-  try {
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(fail('CDP_TIMEOUT', 'Unable to attach to the bound CDP tab')), 5000);
-      socket.addEventListener('open', () => { clearTimeout(timer); resolve(); }, {once:true});
-      socket.addEventListener('error', () => { clearTimeout(timer); reject(fail('CDP_DISCONNECTED', 'Unable to attach to the bound CDP tab')); }, {once:true});
-    });
-    return await action(request);
-  } finally {
-    socket.close();
-  }
 }
 
 function matchingDescription(request, itemId) {

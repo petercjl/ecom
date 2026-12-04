@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "purpose": "ecom-data-read",
+  "id": "data.pinduoduo-product-overview-hourly",
+  "description": "拼多多商家后台商品数据－商品概况单日分时趋势",
+  "sideEffect": "none",
+  "platform": "pinduoduo",
+  "origin": "https://mms.pinduoduo.com",
+  "path": "/sydney/api/goodsDataShow/queryGoodsDataDayTrendForMms",
+  "method": "POST",
+  "auth": "browser-cookie",
+  "expiresAt": 1827878400,
+  "query": {},
+  "body": {},
+  "fields": {"statDate": {"in": "body", "type": "string"}},
+  "response": [
+    {"path": ["success"], "equals": true},
+    {"path": ["errorCode"], "equals": 1000000},
+    {"path": ["result"], "type": "array"}
+  ]
+}

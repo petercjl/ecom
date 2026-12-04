@@ -532,6 +532,22 @@
         "OPERATION_TIMEOUT"
       ]
     },
+    "pinduoduo product-overview": {
+      "description": "Read the eight displayed 商品概况 metrics and matching trend for an exact Shanghai date or inclusive range.",
+      "options": {
+        "--container": {"type": "string", "required": true},
+        "--date": {"type": "string"},
+        "--start-date": {"type": "string"},
+        "--end-date": {"type": "string"},
+        "--profile": {"type": "string"},
+        "--instance": {"type": "string"},
+        "--json": {"type": "boolean"}
+      },
+      "requires": {"browser": "Ecom Dev with its configured local CDP endpoint and native tab snapshots", "ocr": "Tesseract with English data"},
+      "sideEffects": "read",
+      "browserEffects": "Creates and closes a temporary foreground tab",
+      "authorization": "Open and close a new tab in the selected Pinduoduo container and use the merchant page's date filters. Read the displayed cards and the page's normal trend response."
+    },
     "data routes": {
       "description": "List signed read definitions shipped by the CLI.",
       "options": {"--json": {"type": "boolean"}},
