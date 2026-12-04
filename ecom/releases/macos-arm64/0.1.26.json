@@ -29,7 +29,7 @@
   "codesignVerified": true,
   "nativeSmokeTest": true,
   "updateRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "integrity": "sha512-kGrEmARLOnpNoVtZksVCVDXiCrT5m4W4HD7dBJoZ6BGNeeBrZc5rf4WducZf8PkE2OFUOVcpHLIBPXf7EPBSzA==",
   "tarballBytes": 132841974,
   "devValidation": {
