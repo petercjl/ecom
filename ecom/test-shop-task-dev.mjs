@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -9,13 +10,15 @@ import {promisify} from 'node:util';
 import {callMailbox, discover} from '../packages/ecom-cli/lib/browser/session.mjs';
 
 const profile = process.argv[2];
-if (!profile || !path.isAbsolute(profile)) {
-  throw new Error('Specify the absolute path to a running Ecom Dev profile');
+const skillRoot = process.argv[3];
+if (!profile || !path.isAbsolute(profile) || (skillRoot && !path.isAbsolute(skillRoot))) {
+  throw new Error('Specify an absolute Ecom Dev profile and optionally an absolute installed Skill directory');
 }
 const connection = discover({profile}, {allowFixedDevCdp:true});
 assert.equal(connection.channel, 'dev');
 assert.equal(connection.endpoint.shopTaskProtocol, 1);
-const cli = fileURLToPath(new URL('../packages/ecom-cli/bin/ecom-cli.mjs', import.meta.url));
+const cli = skillRoot ? path.join(skillRoot, '.runtime', 'bin', 'ecom-cli.mjs')
+  : fileURLToPath(new URL('../packages/ecom-cli/bin/ecom-cli.mjs', import.meta.url));
 const execute = promisify(execFile);
 const cookieName = 'ecom_task_' + randomUUID().replaceAll('-', '');
 const temporaryContainers = [];
@@ -42,7 +45,8 @@ const fixture = createServer((req, res) => {
 
 async function run(...args) {
   try {
-    const {stdout} = await execute(process.execPath, [cli, ...args, '--profile', profile, '--json']);
+    const targetOptions = ['task', 'cdp'].includes(args[0]) ? ['--profile', profile] : [];
+    const {stdout} = await execute(process.execPath, [cli, ...args, ...targetOptions, '--json']);
     return JSON.parse(stdout);
   } catch (error) {
     if (!error.stdout) throw error;
@@ -91,6 +95,19 @@ const find = (snap, name) => {
 };
 const action = (task, name, snap, ref, ...extra) => run('task', name,
   '--task-id', task.taskId, '--snapshot-id', snap.snapshotId, '--ref', ref, ...extra);
+
+if (skillRoot) {
+  const skill = await readFile(path.join(skillRoot, 'SKILL.md'), 'utf8');
+  assert.ok(skill.includes('references/topics/shop-tasks.md'));
+  await readFile(path.join(skillRoot, 'references/topics/shop-tasks.md'), 'utf8');
+  const version = await run('version');
+  assert.equal(version.package, '@lumyne/ecom-cli');
+  const capabilities = await run('capabilities');
+  for (const command of ['open', 'status', 'snapshot', 'click', 'fill', 'handoff', 'resume', 'close']) {
+    assert.equal(capabilities.commandContracts['task ' + command].requires.shopTaskProtocol, 1);
+  }
+  console.log('Using the installed Skill runtime for all task commands.');
+}
 
 await new Promise((resolve, reject) => fixture.once('error', reject).listen(0, '127.0.0.1', resolve));
 const origin = 'http://127.0.0.1:' + fixture.address().port;
