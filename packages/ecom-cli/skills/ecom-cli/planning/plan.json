@@ -1,44 +1,44 @@
 {
   "language": "zh-CN",
-  "title": "ecom-cli 配套 Skill · 店铺网页任务",
-  "summary": "让当前 Agent 在指定店铺容器中完成常规网页操作，并在需要用户输入时交接标签。",
-  "revision": 11,
+  "title": "ecom-cli 配套 Skill · 任务面板接管与完成",
+  "summary": "让店铺网页任务在 Agent 与 Ecom 面板之间同步接管、恢复和完成状态。",
+  "revision": 12,
   "status": "DELIVERED",
-  "input": "目标店铺、网页地址和用户授权的网页操作。",
-  "output": "绑定的任务 ID、操作回读结果，或待用户接管的标签。",
+  "input": "指定店铺容器、已授权的网页任务、支持任务面板的 Ecom 实例。",
+  "output": "同一任务的店铺与标签身份、面板状态以及可核对的网页结果。",
   "steps": [
     {
-      "name": "打开指定店铺的任务标签",
-      "input": "店铺容器、目标地址与兼容的 Ecom 实例。",
-      "work": "创建后台任务标签，确认返回的容器 ID。",
-      "handoff": "保存实例身份与任务 ID，供页面操作使用。",
-      "method": "加载店铺网页任务参考，用 CLI schema 核对 shopTaskProtocol，再调用 task open 并固定任务 ID。",
-      "evidence": "当前 CLI 声明 task open、status 和容器响应字段。",
-      "decision": "容器名称重复时按稳定 ID 选择。",
-      "exception": "目标选择不明确、URL 规则冲突或响应未知时，暂停页面操作，先核对任务状态。",
-      "acceptance": "返回的实例、任务和容器与用户意图一致。"
+      "name": "启动任务并核对面板",
+      "input": "指定店铺、网页地址和已授权的操作。",
+      "work": "打开后台任务标签，在账号管理的 Agent 任务面板核对店铺、标签和运行中状态。",
+      "handoff": "沿用同一个实例、容器和任务 ID。",
+      "method": "按需加载店铺网页任务参考，探测 task list 的 shopTaskPanelProtocol，并通过 task status 和面板核对运行中、店铺及标签 ID。",
+      "evidence": "CLI 能力目录与 Ecom Dev 原生任务面板验收。",
+      "decision": "只有浏览器支持任务面板且身份与用户要求相符时，才使用本流程。",
+      "exception": "实例或容器不明确时先确认；能力缺失时报告所需浏览器版本。",
+      "acceptance": "待执行任务与面板中的运行中行对应同一店铺与标签。"
     },
     {
-      "name": "观察页面并执行授权动作",
-      "input": "任务 ID 和一个当前待执行动作。",
-      "work": "从快照定位控件，逐次填写或点击，读取页面结果。",
-      "handoff": "得到业务结果，或识别出需要人处理的步骤。",
-      "method": "每次按最新 snapshotId 和 ref 调用 fill 或 click，再重新快照验证；输入只用普通文本字段。",
-      "evidence": "当前 CLI 声明快照、点击和填表的单次动作及回读契约。",
-      "decision": "以页面或业务记录的现状作为完成依据。",
-      "exception": "引用过期时重新观察，结果未知时先回读，发现验证码或敏感输入时进入接管。",
-      "acceptance": "结果页面显示预期状态，操作归属仍是同一店铺。"
+      "name": "请求接管并等待用户交回",
+      "input": "同一任务遇到需要用户处理的登录、验证或其他人工步骤。",
+      "work": "面板转为待接管；用户点击接管，处理后在面板点击交回控制。",
+      "handoff": "Agent 核对回到运行中，重新取快照并继续原任务。",
+      "method": "用 task handoff --defer 请求接管。看到 waiting 或 human 都暂停 Agent 页面操作；收到用户交回控制后，检查 task status 已回到 running，再取新快照。",
+      "evidence": "面板和 CLI 读取同一浏览器原生状态，人工控制期间原生层拒绝页面操作。",
+      "decision": "由用户操作面板接管和交回，Agent 以原生状态确认交接。",
+      "exception": "用户未交回、状态未更新或任务标签已关闭时暂停并报告状态。",
+      "acceptance": "面板与 CLI 对应同一任务，依次反映待接管、人工接管中和运行中，恢复使用新快照。"
     },
     {
-      "name": "交给用户并从原标签恢复",
-      "input": "需要用户处理的任务标签与明确的待办事项。",
-      "work": "显示任务标签并暂停 Agent；用户处理完并交回后再继续。",
-      "handoff": "回到页面观察步骤，或按用户需要报告结果并关闭任务标签。",
-      "method": "调用 handoff，等待用户明确交回控制权，再调用 resume 并重新快照。",
-      "evidence": "原生任务协议在人工控制期间拒绝页面动作和关闭请求。",
-      "decision": "如实报告当前控制状态和待用户处理的内容。",
-      "exception": "用户未交回控制时保持等待；任务结束时按任务要求保留结果或确认标签已关闭。",
-      "acceptance": "恢复从同一任务开始，使用新的页面快照。"
+      "name": "回读结果并上报完成",
+      "input": "已继续执行的原任务和网页或业务回读结果。",
+      "work": "确认用户要求的结果，向面板上报已完成，供用户回看。",
+      "handoff": "返回验证结果与任务状态，按授权决定是否关闭标签。",
+      "method": "在结果回读成功后调用 task finish，用 task status 和面板确认 completed。若获授权关闭标签，回查 tabOpen=false 及保留的完成状态。",
+      "evidence": "原生 task finish 完成收据和会话内任务历史。",
+      "decision": "回读成功才上报完成。部分完成或结果未知时汇报实际状态。",
+      "exception": "上报响应未知时先查原任务状态，再决定是否重试。",
+      "acceptance": "Agent 与面板均显示已完成；保留的标签或关闭状态符合用户授权。"
     }
   ],
   "knowledgeDesign": {
@@ -51,8 +51,8 @@
     ]
   },
   "openDecisions": [],
-  "scope": "更新 canonical ecom-cli Skill 的入口、参考索引和店铺网页任务参考，使用现有通用 Agent 适配与 CLI 能力目录，维护配套规划台账。",
-  "verification": "核对可移植格式和能力字段，通过真实 CLI 用两个临时容器验证快照、交接和恢复，并检查配套文件的打包清单。",
+  "scope": "更新 canonical ecom-cli 的 SKILL.md、店铺网页任务参考、能力字段、索引和规划台账。复用现有原生协议和通用 Agent 适配。",
+  "verification": "用更新后的托管 Skill 入口打开 Ecom Dev 本地测试任务，对照 CLI 原生回执和面板的每次转换。验证接管期间的操作阻断、交回后页面回读、完成上报和临时资源清理。",
   "template": {
     "name": "skill-flow-explainer",
     "version": "0.1.2",
@@ -156,6 +156,15 @@
       "change": "在 ecom-cli 配套 Skill 增加店铺网页任务入口、执行参考和结构化结果字段。",
       "reason": "让 Agent 使用原生容器任务执行逐项页面操作，遇到需要用户输入的流程时可以接管并恢复。",
       "validation": "格式、可移植性与能力契约通过。对比原始版本确认三处既有业务查询路由校验提示相同。原生任务完整验收已有独立记录。",
+      "skillVersion": "0.8.1"
+    },
+    {
+      "revision": 12,
+      "kind": "updated",
+      "date": "2026-12-05",
+      "change": "店铺网页任务通过 Agent 任务面板请求接管、恢复控制并上报完成。",
+      "reason": "以同一浏览器任务的原生状态核对 Agent 与面板的接管、恢复和完成。",
+      "validation": "格式、可移植性和能力契约通过。三处既有查询路由的校验结果与更新前一致。面板与 CLI 的状态转换使用独立 Dev 用例验收。",
       "skillVersion": "0.8.1"
     }
   ]

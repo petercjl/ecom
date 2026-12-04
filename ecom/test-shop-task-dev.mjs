@@ -114,18 +114,26 @@ async function clickPanel(selector) {
     await call(panel, 'Input.dispatchMouseEvent', {type, ...position, button:'left', clickCount:1});
 }
 
-function panelRow(task, state) {
+function panelRow(task, state, tabOpen = true) {
   return eventually(async () => {
     const row = await evaluatePanel(`(() => {
       const row = document.querySelector('tr[data-task-id="${task.taskId}"]');
       return row ? {state:row.dataset.state, cells:[...row.cells].map(cell => cell.textContent),
         controls:[...row.querySelectorAll('button')].map(button => button.dataset.action)} : null;
     })()`);
-    if (row?.state !== state)
+    if (row?.state !== state || row.controls.includes('show') !== tabOpen)
       throw Object.assign(new Error('Waiting for panel state: '+state), {code:'PANEL_LOADING'});
     assert.equal(row.cells[0], task.shopName);
     assert.ok(row.cells[1].includes('Ecom task fixture'));
     assert.ok(row.cells[1].includes('#'+task.tabId));
+    const agent = await run('task', 'status', '--task-id', task.taskId);
+    assert.equal(agent.taskId, task.taskId);
+    assert.equal(agent.containerId, task.containerId);
+    assert.equal(agent.tabId, task.tabId);
+    assert.equal(agent.panelState, row.state);
+    assert.equal(agent.tabOpen, tabOpen);
+    const owner = {running:'agent', waiting:'human', human:'human', completed:'completed'};
+    assert.equal(agent.state, owner[row.state]);
     return row;
   }, ['PANEL_LOADING', 'CDP_COMMAND_FAILED']);
 }
@@ -150,6 +158,12 @@ if (skillRoot) {
   for (const command of ['open', 'status', 'snapshot', 'click', 'fill', 'handoff', 'resume', 'close']) {
     assert.equal(capabilities.commandContracts['task ' + command].requires.shopTaskProtocol, 1);
   }
+  if (verifyPanel) {
+    for (const command of ['list', 'finish']) {
+      assert.equal(capabilities.commandContracts['task ' + command].requires.shopTaskPanelProtocol, 1);
+    }
+    assert.equal(capabilities.commandContracts['task handoff'].options['--defer'].type, 'boolean');
+  }
   console.log('Using the installed Skill runtime for all task commands.');
 }
 
@@ -157,6 +171,7 @@ await new Promise((resolve, reject) => fixture.once('error', reject).listen(0, '
 const origin = 'http://127.0.0.1:' + fixture.address().port;
 let failure;
 try {
+  if (verifyPanel) assert.ok(Array.isArray((await run('task', 'list')).tasks));
   const firstContainer = await createContainer();
   const secondContainer = await createContainer();
   const first = await open(firstContainer, origin + '/seed');
@@ -283,6 +298,10 @@ try {
         await assert.rejects(run('task', 'status', '--task-id', taskId), {code:'TASK_NOT_FOUND'})
           .catch(() => { throw Object.assign(new Error('Task still open'), {code:'FIXTURE_CLOSING'}); });
       }, ['FIXTURE_CLOSING']);
+      if (verifyPanel && status.panelState === 'completed') {
+        const closedRow = await panelRow(status, 'completed', false);
+        assert.deepEqual(closedRow.controls, []);
+      }
     } catch (error) {
       if (error.code !== 'TASK_NOT_FOUND') cleanupErrors.push(error);
     }

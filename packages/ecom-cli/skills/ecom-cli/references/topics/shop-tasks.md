@@ -1,12 +1,12 @@
 # Shop web tasks
 
-Use this branch when the caller supplies a shop, a page and the webpage actions they authorize. Use the installed Skill's own CLI and an Ecom instance that supports `shopTaskProtocol: 1`. The native task channel works through the authenticated local mailbox. Its page actions cover supported controls in the top document on the starting origin.
+Use this branch when the caller supplies a shop, a page and the webpage actions they authorize. Use the installed Skill's own CLI and an Ecom instance that supports `shopTaskProtocol: 1` and `shopTaskPanelProtocol: 1` for the panel workflow. Its page actions cover supported controls in the top document on the starting origin.
 
 ## 1. Open the task in the selected shop
 
-1. Verify the installed runtime exposes `task open`, `task status` and the action commands in `capabilities --json`. The command contracts declare the required browser protocol. The runtime checks the live protocol when opening the task.
+1. In `capabilities --json`, verify that the installed runtime exposes `task open`, `task status`, `task list`, `task handoff --defer`, `task finish` and the page actions. Confirm panel protocol support through `task list` on the selected instance. If it returns `BROWSER_UPGRADE_REQUIRED`, explain that the panel workflow needs a compatible Ecom build.
 2. Use a stable container ID or unique exact name. Pin the selected Ecom Dev with `--profile PATH` or `--instance INSTANCE`. Generate a UUID before opening and keep it for reconciliation.
-3. Run `task open --instance INSTANCE --task-id TASK --container SHOP --url URL --json`. For an explicitly selected Dev profile, pass `--profile PATH` in place of `--instance INSTANCE`. Use the returned instance ID and task ID for later commands. Check `containerId` and `targetId`. The receipt establishes the browser container and task tab. Check the website's own account indicator if the intended website identity still needs verification.
+3. Run `task open --instance INSTANCE --task-id TASK --container SHOP --url URL --json`. For an explicitly selected Dev profile, pass `--profile PATH` in place of `--instance INSTANCE`. Keep the returned instance ID, task ID, container ID and native tab ID. **Account Manager → Agent tasks** displays the same shop and tab. Check `task status --instance INSTANCE --task-id TASK --json` for `panelState=running`. Check the website's own account indicator if the intended website identity still needs verification.
 
 For an uncertain open, inspect `task status` using the same instance and task ID. When retrying an open after reconciliation, reuse the exact task ID, container and URL. For `URL_CONTAINER_CONFLICT`, inspect the URL rule and resolve the intended account before opening a page. `BROWSER_UPGRADE_REQUIRED` calls for a compatible Ecom build.
 
@@ -27,8 +27,14 @@ From the latest snapshot, use the element's name, role and declared action to id
 - If an operation may have executed, keep its operation ID, inspect `task status` and verify the current page or business record before deciding whether to retry.
 - If navigation leaves the starting origin or a native dialog or trusted gesture is required, use the human handoff in step 3. Resume automated actions when the task is back on a supported page.
 
-## 3. Hand over and resume the same task
+## 3. Request panel takeover and wait for return
 
-1. Run `task handoff --instance INSTANCE --task-id TASK --json`. Confirm `state=human` and check `tabActivated`. Tell the user which task tab to use and what to complete. Leave credentials, one-time codes and other human-only inputs in the browser.
-2. While the task is under human control, use `task status` if needed. Wait for the user to explicitly return control before running `task resume --instance INSTANCE --task-id TASK --json`.
-3. Confirm `state=agent`, take a fresh snapshot and return to step 2. After verifying the requested result, report the result and task status. If closing the task tab is authorized, run `task close` in the agent-controlled state and check `task status` for `TASK_NOT_FOUND` to confirm closure.
+1. Run `task handoff --defer --instance INSTANCE --task-id TASK --json`. Expect `panelState=waiting` and `tabActivated=false`. Tell the user which shop and tab need attention, what to complete and where to click **Take over**. Credentials, one-time codes and other human-only inputs stay in the browser.
+2. The user's panel click selects the bound tab and changes `panelState` to `human`. While the task is waiting or under human control, use only task status for observation. The CLI's broader `state=human` covers both cases. Keep webpage actions paused and leave both panel buttons to the user.
+3. Ask the user to click **Return control** in the panel after finishing. Check the same task with `task status` for `panelState=running` and `state=agent`. When control has returned, take a fresh snapshot and go back to step 2. If the task still shows waiting or human, or its tab has closed, report the state and keep the workflow paused.
+
+## 4. Verify the result and report completion
+
+After reading back the requested page or business result, run `task finish --instance INSTANCE --task-id TASK --json`. Verify `panelState=completed` on the same task. The panel shows **Completed** and lets the user view the tab while it remains open. On an uncertain reply, read `task status` before deciding whether to repeat the completion request. Report any partial or unverified result with its actual status.
+
+If closing the completed task tab is authorized, run `task close` and verify `tabOpen=false` with `panelState=completed`. Closing an unfinished tab ends that tab's workflow. Completion is reported through `task finish`.

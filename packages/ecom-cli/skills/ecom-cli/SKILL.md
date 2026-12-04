@@ -30,7 +30,7 @@ When explicitly asked to use CDP, target the Ecom Dev profile started in CDP mod
 
 ## Shop web tasks
 
-For an authorized webpage workflow in a particular shop container, load [Shop web tasks](references/topics/shop-tasks.md) after probing the installed CLI. Pin the instance and container, then carry the same task ID through snapshot, action, handoff and resume. Keep user-controlled tasks paused until the user returns control. Report the page or business result you verified, the current task state and any requested cleanup.
+For an authorized webpage workflow in a particular shop container, load [Shop web tasks](references/topics/shop-tasks.md) after probing the installed CLI. Keep the same instance, container and task ID throughout. Use the Agent tasks panel for human takeover and return of control. Check the browser's task state before continuing, use a fresh snapshot after return, and report completion only after verifying the page or business result.
 
 ## Input → strategy → output
 
