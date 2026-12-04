@@ -1,6 +1,6 @@
 ---
 name: ecom-cli
-description: Install the Ecom browser from npm. Use Ecom for configurable URL-to-container opening rules, browser memory diagnostics and automatic idle sleep settings, on-demand startup restoration and background restore limits, protected tab sleep/wake, account container inspection, opening and signing in to a shop through the Ecom desktop, shop web tasks with page snapshots, clicking, filling and human handoff, registered Shengyicanmou reads and item performance or ROI reports, local mutation planning, authorized Qianniu login recovery, Xiaohongshu search and ordinary image note preparation or publication, native-session requests, or CLI and companion Skill maintenance. Business analysis and operating decisions belong to the caller.
+description: Install the Ecom browser from npm. Use Ecom for configurable URL-to-container opening rules, browser memory diagnostics and automatic idle sleep settings, on-demand startup restoration and background restore limits, protected tab sleep/wake, account container inspection, opening and signing in to a shop through the Ecom desktop, shop web tasks with page snapshots, clicking, filling, waiting for query results and human handoff, registered Shengyicanmou reads and item performance or ROI reports, local mutation planning, authorized Qianniu login recovery, Xiaohongshu search and ordinary image note preparation or publication, native-session requests, or CLI and companion Skill maintenance. Business analysis and operating decisions belong to the caller.
 ---
 
 # Ecom CLI
@@ -30,7 +30,7 @@ When explicitly asked to use CDP, target the Ecom Dev profile started in CDP mod
 
 ## Shop web tasks
 
-For an authorized webpage workflow in a particular shop container, load [Shop web tasks](references/topics/shop-tasks.md) after probing the installed CLI. Keep the same instance, container and task ID throughout. Use the Agent tasks panel for human takeover and return of control. Check the browser's task state before continuing, use a fresh snapshot after return, and report completion only after verifying the page or business result.
+For an authorized webpage workflow in a particular shop container, load [Shop web tasks](references/topics/shop-tasks.md) after probing the installed CLI. Keep the same instance, container and task ID throughout. For a filter or search that updates the current page, use the query branch to wait for a fresh result and read the outcome reflected in the Agent tasks panel. Use the panel for human takeover and return of control. Check the browser's task state before continuing, use a fresh snapshot after return, and report completion only after verifying the page or business result.
 
 ## Input → strategy → output
 

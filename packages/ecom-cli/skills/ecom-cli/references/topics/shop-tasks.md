@@ -27,11 +27,32 @@ From the latest snapshot, use the element's name, role and declared action to id
 - If an operation may have executed, keep its operation ID, inspect `task status` and verify the current page or business record before deciding whether to retry.
 - If navigation leaves the starting origin or a native dialog or trusted gesture is required, use the human handoff in step 3. Resume automated actions when the task is back on a supported page.
 
+### Run a query and wait for the result
+
+Use this branch when a filter or search updates the same document. The `task query` contract in `capabilities --json` requires `shopTaskQueryProtocol: 1` on the selected browser. `BROWSER_UPGRADE_REQUIRED` means that browser needs the query-waiting capability.
+
+Fill the requested filters, then take a fresh snapshot and select the query button. Use CSS selectors verified on the actual page for a fresh result, an explicit empty state and a login-required marker. Optionally include a visible loading marker. Send one `task query` call with the current snapshot ID and button ref. For example, with the selectors below verified on the selected page:
+
+```text
+task query --instance INSTANCE --task-id TASK --snapshot-id SNAPSHOT --ref REF --params-json '{"step":"Filter shop products","results":"#results","empty":"#empty","login":"#login-required","loading":"#loading","timeoutMs":10000}' --json
+```
+
+`step` is shown in the task panel. The browser records the visible result markers before clicking and waits for fresh evidence. The default wait is 10000 ms, and the supported range is 500–60000 ms. While the operation is running, `task status` reports the same `step` and `queryStatus=waiting` as the panel. If confirmation is still pending, observe the task rather than dispatching another click.
+
+| `result.outcome` | Panel and next action |
+| --- | --- |
+| `results` | **Query results detected.** Verify the new rows or record against the filters. Use the returned text as evidence for the selected result region and read further from the page if needed. |
+| `empty` | **No results.** Verify the explicit empty indication belongs to the current query, then report the empty result. |
+| `timeout` | **Query timed out.** Report that the result is unconfirmed. Inspect the current task and page before deciding whether to retry. Previously visible rows are evidence of the previous state. |
+| `login-required` | **Waiting for takeover / Sign-in required.** The browser already requested takeover without activating the tab. Wait for the user to take over and return control in the panel. Continue from step 3. |
+
+Check `queryStatus` against the returned outcome for the same task and tab. On `page-changed`, reconcile the current page and task before acting again. If a request returns no receipt, use the operation ID and `task status` to check what happened before repeating the query. Move to step 4 only after establishing the requested result.
+
 ## 3. Request panel takeover and wait for return
 
-1. Run `task handoff --defer --instance INSTANCE --task-id TASK --json`. Expect `panelState=waiting` and `tabActivated=false`. Tell the user which shop and tab need attention, what to complete and where to click **Take over**. Credentials, one-time codes and other human-only inputs stay in the browser.
+1. For a `login-required` query outcome, verify the existing `panelState=waiting`. For a separate manual step, run `task handoff --defer --instance INSTANCE --task-id TASK --json` and check `panelState=waiting` and `tabActivated=false`. Tell the user which shop and tab need attention, what to complete and where to click **Take over**. Credentials, one-time codes and other human-only inputs stay in the browser.
 2. The user's panel click selects the bound tab and changes `panelState` to `human`. While the task is waiting or under human control, use only task status for observation. The CLI's broader `state=human` covers both cases. Keep webpage actions paused and leave both panel buttons to the user.
-3. Ask the user to click **Return control** in the panel after finishing. Check the same task with `task status` for `panelState=running` and `state=agent`. When control has returned, take a fresh snapshot and go back to step 2. If the task still shows waiting or human, or its tab has closed, report the state and keep the workflow paused.
+3. Ask the user to click **Return control** in the panel after finishing. Check the same task with `task status` for `panelState=running` and `state=agent`. When control has returned, take a fresh snapshot and go back to step 2. If login interrupted a query, verify the page and filters, then run the query again with the new snapshot. If the task still shows waiting or human, or its tab has closed, report the state and keep the workflow paused.
 
 ## 4. Verify the result and report completion
 
