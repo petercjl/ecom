@@ -29,7 +29,7 @@ inline constexpr char kShopTaskScript[] = R"JS(
     getComputedStyle(element).visibility === 'visible';
   const clearQuery = id => {
     const query = globalThis[queryKey];
-    if (query?.id === id) {
+    if (query && query.id === id) {
       query.observer.disconnect();
       delete globalThis[queryKey];
     }
