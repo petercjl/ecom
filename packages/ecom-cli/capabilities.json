@@ -659,6 +659,28 @@
       "sideEffects": "none",
       "authorization": "Signed read using the selected store's Ecom session. Authentication stays inside the browser."
     },
+    "erp wangdiantong-orders": {
+      "description": "Read complete Wangdiantong orders for a specified shop and payment-date range and return separate orders and orderItems arrays.",
+      "options": {
+        "--container": {"type": "string", "required": true},
+        "--shop-name": {"type": "string", "description": "Exact ERP shop name or platform-prefixed ERP shop name; specify a name or ID."},
+        "--shop-id": {"type": "string", "description": "Exact ERP shop ID; specify a name or ID."},
+        "--start-date": {"type": "string", "required": true, "description": "Inclusive payment start date, YYYY-MM-DD in Asia/Shanghai."},
+        "--end-date": {"type": "string", "required": true, "description": "Inclusive payment end date, YYYY-MM-DD in Asia/Shanghai."},
+        "--profile": {"type": "string"},
+        "--instance": {"type": "string"},
+        "--json": {"type": "boolean"}
+      },
+      "requires": {"signedDataReadProtocol": 1},
+      "sideEffects": "none",
+      "authorization": "Read-only web queries in the selected Wangdiantong ERP container.",
+      "output": {
+        "format": "tables",
+        "data.orders": "Order rows keyed by tradeId.",
+        "data.orderItems": "Item rows joined by orderTradeId to orders.tradeId; itemIndex preserves line order.",
+        "coverage": "Verified page and row counts for each payment date."
+      }
+    },
     "sycm operations": {
       "options": {
         "--json": {

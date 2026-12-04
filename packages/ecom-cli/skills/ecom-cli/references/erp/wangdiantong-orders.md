@@ -4,6 +4,16 @@
 
 ## 调用
 
+查询指定 ERP 店铺完整日期范围时，使用双表命令。按原生会话的网页订单分页读取，逐日核对总数，仅输出匹配店铺的数据。提供店铺名称或 ERP 店铺 ID。同名匹配到多个店铺时，使用 ID 明确目标。
+
+```sh
+ecom-cli erp wangdiantong-orders --container ERP_CONTAINER --instance INSTANCE --shop-name '示例旗舰店' --start-date 2026-12-01 --end-date 2026-12-02 --json
+```
+
+`data.orders` 为订单表，`data.orderItems` 为商品明细表。通过 `orders[].tradeId = orderItems[].orderTradeId` 关联，`itemIndex` 是订单内的明细顺序。查询使用北京时间付款日期，首尾均包含。`coverage` 报告逐日扫描、匹配和总明细数量。若分页不完整，命令返回错误。成功时 `shop=null` 表示所查询时段内没有观察到这个店铺的订单。
+
+单页查询使用签名路由，订单和明细以嵌套格式返回。
+
 从 `data routes --json` 的 ERP 分类定位 `data.wangdiantong-orders`。用 `data schema --operation data.wangdiantong-orders --json` 查参数，固定实例与容器后查询：
 
 ```sh
