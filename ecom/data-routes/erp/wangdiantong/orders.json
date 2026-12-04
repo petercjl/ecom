@@ -1,0 +1,53 @@
+{
+  "version": 2,
+  "purpose": "ecom-data-read",
+  "id": "data.wangdiantong-orders",
+  "category": "erp",
+  "description": "旺店通 ERP 订单查询及随单成本（付款时间）",
+  "sideEffect": "none",
+  "platform": "wangdiantong",
+  "origin": "https://erp.huice.com",
+  "path": "/api/main/oms/tradeQuery/query",
+  "method": "POST",
+  "auth": "browser-cookie",
+  "expiresAt": 1827878400,
+  "query": {},
+  "body": {
+    "pageTab": "ALL_ORDER",
+    "calcTotalCount": true,
+    "logisticsStatusWaringFast": 0,
+    "containSkuSuiteType": 0,
+    "containSkuSuiteGoodsType": 0,
+    "excludeSkuSuiteType": 0,
+    "noSearchField": 0,
+    "noSearchType": 0,
+    "isIncludeAbnormal": true,
+    "containRemarkType": 3,
+    "containMessageType": 3,
+    "suiteSearchField": 0,
+    "suiteSearchType": 0,
+    "anchorSearchField": 0,
+    "anchorSearchType": 1,
+    "excludeAnchorSearchField": 0,
+    "excludeAnchorSearchType": 1,
+    "containRemarkFlag": 1,
+    "remarkFlagList": [],
+    "containSkuIdList": [],
+    "containSuiteIdList": [],
+    "manualExcludeSkuIdList": [],
+    "manualExcludeSuiteIdList": [],
+    "remarkContainMultiContent": true,
+    "abnormalIdFastList": []
+  },
+  "fields": {
+    "payTimeBegin": {"in": "body", "type": "string"},
+    "payTimeEnd": {"in": "body", "type": "string"},
+    "currentPage": {"in": "body", "type": "integer", "min": 1, "max": 2147483647, "default": 1},
+    "pageSize": {"in": "body", "type": "integer", "min": 1, "max": 200, "default": 50}
+  },
+  "response": [
+    {"path": ["success"], "equals": true},
+    {"path": ["errorCode"], "equals": 200},
+    {"path": ["data", "data"], "type": "array"}
+  ]
+}

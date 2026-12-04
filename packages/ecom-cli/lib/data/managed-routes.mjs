@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {fail} from '../common.mjs';
 import {discover, registeredReadInConnection} from '../browser/session.mjs';
 import {assertPublicParams, paramsObject} from './taobao/sycm.mjs';
+import {orderResult, validateOrderPeriod, wangdiantongOrders} from './erp/wangdiantong/orders.mjs';
 
 export const dataRoutePublicKey = crypto.createPublicKey({
   key: Buffer.from('MCowBQYDK2VwAyEA1IbI6NnQiW6h8g4xUmXNd/3yNGiifJTni18NnQS2/jA=', 'base64'),
@@ -88,15 +89,19 @@ function loadEnvelope(file) {
 
 function routeFiles() {
   const files = new Map();
-  for (const entry of fs.readdirSync(dataDir,{withFileTypes:true})) {
-    if (!entry.isDirectory()) continue;
-    const dir = path.join(dataDir,entry.name,'routes');
+  const platformDirectories = parent => fs.readdirSync(parent,{withFileTypes:true})
+    .filter(entry => entry.isDirectory()).map(entry => path.join(parent,entry.name));
+  const roots = platformDirectories(dataDir);
+  const erp = path.join(dataDir,'erp');
+  for (const platformDir of [...roots.filter(dir => dir !== erp), ...platformDirectories(erp)]) {
+    const platform = path.basename(platformDir);
+    const dir = path.join(platformDir,'routes');
     if (!fs.existsSync(dir)) continue;
     for (const name of fs.readdirSync(dir)) {
       if (!name.endsWith('.json')) continue;
       const id = name.slice(0,-5);
       if (files.has(id)) throw fail('DATA_ROUTE_INVALID','Duplicate route ID: ' + id);
-      files.set(id,{file:path.join(dir,name),platform:entry.name});
+      files.set(id,{file:path.join(dir,name),platform});
     }
   }
   return files;
@@ -141,6 +146,7 @@ export async function readDataRoute(options, deps = {}) {
       throw fail('INVALID_ARGUMENT', 'Missing value for ' + name);
     }
   }
+  if (definition.id === wangdiantongOrders) validateOrderPeriod(params);
   const connection = (deps.discover ?? discover)(options);
   const result = await (deps.request ?? registeredReadInConnection)(
     connection, options, definition.id, params, undefined, undefined, envelope);
@@ -151,5 +157,6 @@ export async function readDataRoute(options, deps = {}) {
         {operationId:result.operationId, executed:true});
     }
   }
-  return {...result, businessStatus:'success'};
+  const data = definition.id === wangdiantongOrders ? orderResult(result, params) : result.data;
+  return {...result, data, businessStatus:'success'};
 }

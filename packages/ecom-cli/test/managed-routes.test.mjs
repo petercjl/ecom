@@ -52,3 +52,30 @@ test('generic browser-session definitions do not depend on a native platform lis
   assert.throws(()=>validateDataDefinition({...generic,sideEffect:'write'}),{code:'DATA_ROUTE_INVALID'});
   assert.throws(()=>validateDataDefinition({...generic,query:{cookie:'invalid'}}),{code:'CREDENTIAL_INPUT_REJECTED'});
 });
+
+test('ERP order route validates times and preserves order and line cost separately', async () => {
+  const operation = 'data.wangdiantong-orders';
+  const route = (await main(['data','schema','--operation',operation])).operation;
+  assert.equal(route.category, 'erp');
+  assert.equal(route.platform, 'wangdiantong');
+  const period = {payTimeBegin:'2026-12-03 00:00:00',payTimeEnd:'2026-12-03 23:59:59'};
+  const query = {...options,operation,'params-json':JSON.stringify(period)};
+  const deps = {
+    discover:()=>({}),
+    request:async () => ({data:{success:true,errorCode:200,data:{
+      currentPage:1,pageSize:50,totalCount:1,totalPage:1,data:[{
+        tradeId:'sample',goodsCost:'0.00',refCostPrice:'14.46',receiverAddress:'private',
+        orderItemList:[{skuNum:3,goodsCost:'14.46',refCostPrice:'4.82',buyerPhone:'private'}],
+      }],
+    }}}),
+  };
+  const {data}=await readDataRoute(query,deps);
+  assert.equal(data.pagination.hasMore,false);
+  assert.equal(data.orders[0].goodsCost,'0.00');
+  assert.equal(data.orders[0].items[0].goodsCost,'14.46');
+  assert.equal(data.orders[0].items[0].refCostPrice,'4.82');
+  assert.ok(!JSON.stringify(data).includes('private'));
+  await assert.rejects(readDataRoute({
+    ...query,'params-json':JSON.stringify({...period,payTimeBegin:'2026-02-30 00:00:00'}),
+  },deps),{code:'INVALID_ARGUMENT'});
+});
