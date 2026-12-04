@@ -117,6 +117,10 @@ try {
   const secondSnapshot = await snapshot(second);
   find(secondSnapshot, 'Cookie: absent');
   assert.notEqual(first.targetId, second.targetId);
+  const beforeHandoff = await callMailbox(connection, {method:'memory.snapshot'}, 15000);
+  const fixtureTabs = beforeHandoff.tabs.filter(tab => temporaryContainers.includes(tab.containerId));
+  assert.equal(fixtureTabs.length, 2);
+  assert.ok(fixtureTabs.every(tab => !tab.selected));
   assert.ok(!snap.result.entries.some(entry =>
     ['Secret field', 'Fixture secret', 'One-time code'].includes(entry.name)));
   await assert.rejects(action(first, 'click', secondSnapshot, find(secondSnapshot, 'Apply note')),
@@ -141,6 +145,8 @@ try {
   const human = await run('task', 'handoff', '--task-id', first.taskId);
   assert.equal(human.state, 'human');
   assert.equal(human.tabActivated, true);
+  const afterHandoff = await callMailbox(connection, {method:'memory.snapshot'}, 15000);
+  assert.ok(afterHandoff.tabs.some(tab => tab.containerId === firstContainer && tab.selected));
   await assert.rejects(snapshot(first), {code:'TASK_HUMAN_CONTROL'});
   await assert.rejects(action(first, 'click', snap, find(snap, 'Apply note')),
     {code:'TASK_HUMAN_CONTROL'});
@@ -180,7 +186,8 @@ try {
     try {
       const {deletion} = await callMailbox(connection, {method:'shops.delete-preview', containerId});
       assert.equal(deletion.openTabs, 0);
-      await callMailbox(connection, {method:'shops.delete', containerId, confirmationId:deletion.confirmationId});
+      const restored = await callMailbox(connection, {method:'shops.delete', containerId, confirmationId:deletion.confirmationId});
+      assert.ok(restored.shops.every(shop => shop.id !== containerId));
     } catch (error) {
       cleanupErrors.push(error);
     }
