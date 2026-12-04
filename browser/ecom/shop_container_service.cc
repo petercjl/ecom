@@ -1207,10 +1207,10 @@ class ShopService final : public base::SupportsUserData::Data,
       return task.finished_title;
     }
     if (!task.page) {
-      return task.initial_url.host();
+      return std::string(task.initial_url.host());
     }
     const auto& title = task.page->GetTitle();
-    return title.empty() ? task.initial_url.host()
+    return title.empty() ? std::string(task.initial_url.host())
                          : base::UTF16ToUTF8(title.substr(0, 256));
   }
 
