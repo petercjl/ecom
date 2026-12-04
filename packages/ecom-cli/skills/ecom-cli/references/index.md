@@ -1,7 +1,7 @@
 # Ecom business reference index
 
 - [First install Ecom from npm](topics/browser-install.md) for an explicit browser installation request.
-- [Shop web tasks](topics/shop-tasks.md) for snapshots, page actions, query waiting, panel takeover and completion in a selected shop container.
+- [Shop web tasks](topics/shop-tasks.md) for snapshots, page actions, query waiting, toolbar reminders, tab location, panel takeover and return, and completion in a selected shop container.
 - [Fetch daily item ROI from Shengyicanmou](queries/sycm-item-roi.md) for specific products or all products.
 - [Fetch overall item performance from Shengyicanmou](queries/sycm-item-overall.md) for item traffic, orders, payment, refunds and conversion.
 - [Fetch other product tables from Shengyicanmou](queries/sycm-item-tables.md) for SKU, bundle, traffic, refund, and competing-shop reports.

@@ -30,7 +30,7 @@ When explicitly asked to use CDP, target the Ecom Dev profile started in CDP mod
 
 ## Shop web tasks
 
-For an authorized webpage workflow in a particular shop container, load [Shop web tasks](references/topics/shop-tasks.md) after probing the installed CLI. Keep the same instance, container and task ID throughout. For a filter or search that updates the current page, use the query branch to wait for a fresh result and read the outcome reflected in the Agent tasks panel. Use the panel for human takeover and return of control. Check the browser's task state before continuing, use a fresh snapshot after return, and report completion only after verifying the page or business result.
+For an authorized webpage workflow in a particular shop container, load [Shop web tasks](references/topics/shop-tasks.md) after probing the installed CLI. Keep the same instance, container, task and tab throughout. For a filter or search that updates the current page, use the query branch to wait for a fresh result and check the outcome in the Agent tasks panel. When the task needs human input, report the shop, step and action to take, then direct the user to **Agent tasks** in the Ecom toolbar. The panel can locate the task tab, transfer control to the user and return it to the Agent. Check the task state before continuing, use a fresh snapshot after return, and verify the page or business result before reporting completion.
 
 ## Input → strategy → output
 

@@ -1,0 +1,169 @@
+{
+  "language": "zh-CN",
+  "title": "ecom-cli 配套 Skill · 等待商品查询结果",
+  "summary": "在同一个店铺任务中发起网页查询，区分新结果、明确为空、超时和需要登录，并与任务面板对照。",
+  "revision": 13,
+  "status": "DELIVERED",
+  "input": "选定的店铺和页面、授权的筛选条件、当前快照里的查询控件，以及已核对的页面结果标记。",
+  "output": "同一任务的查询结果、面板步骤和状态，或需要用户接管的具体原因。",
+  "steps": [
+    {
+      "name": "在原店铺任务发起查询",
+      "input": "现有店铺任务、筛选条件、页面快照。",
+      "work": "填好筛选条件后识别查询按钮、新结果、空结果和登录提示。发起查询后，面板显示当前步骤和等待状态。",
+      "handoff": "保留实例、容器、任务和标签身份，等待该次查询回执。",
+      "method": "按需读取店铺网页任务参考。检查 task query 和浏览器查询协议，用最新 snapshotId 和 ref 发送一次查询。传入明确的结果、空结果和登录选择器，按页面需要提供加载标记和超时时间。",
+      "evidence": "已有 CLI 命令契约与 Ecom Dev 原生查询验收。",
+      "decision": "选择能区分本轮结果的页面标记，通过查询前基线判断是否出现新结果。",
+      "exception": "目标控件或结果标记不明确时先重新观察页面。发生页面导航或请求结果未知时，先核对原任务与页面。",
+      "acceptance": "CLI 与面板显示同一个任务、标签、筛选步骤和等待状态。"
+    },
+    {
+      "name": "核对结果并处理卡点",
+      "input": "本次查询返回的结果状态与面板状态。",
+      "work": "有结果时核对新数据，明确为空时报告空结果，超时时报告查询未确认，需要登录时请用户在面板接管。",
+      "handoff": "核对成功的结果可以上报完成。登录交回后，重新获取快照并回到第 1 步。",
+      "method": "对照 result.outcome、task status 的 queryStatus 与面板。读取 results 或 empty 对应的页面证据。timeout 时先回查，避免把旧数据当成本轮结果。login-required 已由浏览器设为待接管，等待用户在面板接管和交回，再重新查询。",
+      "evidence": "普通返回、空结果、超时保留旧数据和登录接管均已有 Dev 测试用例。",
+      "decision": "在核对用户要求的结果后才调用 task finish。",
+      "exception": "登录后的原任务仍处于人工控制、标签已关闭或结果继续未知时，保持暂停并如实报告。",
+      "acceptance": "Agent 的处理和面板显示一致；被接管的任务从原标签恢复，完成上报符合实际回读。"
+    }
+  ],
+  "knowledgeDesign": {
+    "mode": "hybrid",
+    "profile": "shareable",
+    "wikiAccess": "not-requested",
+    "entry": "references/index.md",
+    "strategyFiles": [
+      "references/topics/shop-tasks.md"
+    ]
+  },
+  "openDecisions": [],
+  "scope": "更新 canonical ecom-cli 的 SKILL.md、店铺网页任务参考、能力字段、参考索引和规划台账。沿用现有 CLI 与通用 Agent 适配。",
+  "verification": "从更新后的托管 Skill 入口运行 Ecom Dev 本地商品筛选。逐项核对正常返回、明确空结果、超时仍留有旧数据、登录接管与交回后的重新查询。对照 Agent 回执、面板状态和页面证据，并核对临时资源清理。",
+  "template": {
+    "name": "skill-flow-explainer",
+    "version": "0.1.2",
+    "sha256": "7e7b17c3b83dd8c05e9ea1a0bc15f6f4ed427649c1aebd7313862b6d9db7a72f"
+  },
+  "changeHistory": [
+    {
+      "revision": 1,
+      "kind": "baseline",
+      "date": "2026-12-01",
+      "change": "补齐商品经营投产比的四步 CLI 取数流程和首份规划台账。",
+      "reason": "让 Agent 能固定目标店铺、按用户指定范围获取完整明细，并核对临时报表清理。",
+      "validation": "macOS Ecom Dev 已用真实店铺完成最近七天全商品取数。解码明细总行数与平台一致，已确认报表删除。完整 CLI 测试通过。",
+      "skillVersion": "0.6.8"
+    },
+    {
+      "revision": 2,
+      "kind": "updated",
+      "date": "2026-12-01",
+      "change": "新增商品整体四步取数、统计粒度和终端口径，并沿用商品经营投产比的原生报表链路。",
+      "reason": "让 Agent 能用同一个 Ecom Skill 按确定口径获取完整的商品运营明细。",
+      "validation": "macOS Ecom Dev 通过最近七天全商品汇总，以及分周、分月、区间汇总、PC 和无线端样本。完整文件行数与平台一致，所有临时报表均已回查删除。",
+      "skillVersion": "0.6.9"
+    },
+    {
+      "revision": 3,
+      "kind": "updated",
+      "date": "2026-12-01",
+      "change": "为千牛取数前登录增加可恢复的窗口聚焦失败分支。",
+      "reason": "Agent 需要根据操作回执判断下一步，并在登录恢复后续跑原查询。",
+      "validation": "CLI 模拟验证暂时性聚焦错误恢复、三次失败后未点击和提交状态不明的处理。真实环境验收单独记录。",
+      "skillVersion": "0.6.9"
+    },
+    {
+      "revision": 4,
+      "kind": "updated",
+      "date": "2026-12-01",
+      "change": "千牛登录由 Ecom 填写凭据，CLI 在固定页面等待 500 毫秒，并在确认未送达时有限重试。",
+      "reason": "按浏览器和平台各自的回执判断何时恢复原取数任务。",
+      "validation": "CLI 回归覆盖等待和有限重试。macOS Ecom Dev 实测千牛登录后恢复商品报表取数。",
+      "skillVersion": "0.6.9"
+    },
+    {
+      "revision": 5,
+      "kind": "updated",
+      "date": "2026-12-01",
+      "change": "接入商品下 15 张报表，分别按实时目录确认报表、日期、终端与筛选，通过四步 CLI 流程交付。",
+      "reason": "保留各表的完整字段和统计口径，让 Agent 可按页面名称直接找到对应能力。",
+      "validation": "macOS Ecom Dev 通过七天全商品实测。15 张表均返回真实明细，临时报表均回读确认已删除。验证覆盖旧版流量三级来源和退款时间口径。",
+      "skillVersion": "0.6.9"
+    },
+    {
+      "revision": 6,
+      "kind": "updated",
+      "date": "2026-12-02",
+      "change": "增加从公共 npm 首次安装 Ecom 浏览器的命令和 Agent 入口。",
+      "reason": "用户可在自己的 Agent 里完成浏览器首次安装，无需访问下载站。",
+      "validation": "Apple Silicon macOS 从公开 npm 下载、校验及隔离落盘，系统待放行时回报待打开。Windows x64 主机通过公开 npm 取回 5 个分片并重组原生安装器，既有安装保持原样。Windows 空机首次安装仍待实机核验。",
+      "skillVersion": "0.7.0"
+    },
+    {
+      "revision": 7,
+      "kind": "updated",
+      "date": "2026-12-03",
+      "change": "商品素材优先沿用原店商品列表提供的原始链接。",
+      "reason": "使用店铺名称和商品 ID 准确定位，覆盖全站标题搜索未命中的商品。",
+      "validation": "macOS 正式版完成实际商品验证，详情图、主图、视频及 SKU 图片均已获取，采集标签关闭。",
+      "skillVersion": "0.7.0"
+    },
+    {
+      "revision": 8,
+      "kind": "updated",
+      "date": "2026-12-03",
+      "change": "用首条商品落地页的 mi_id 拼接指定商品链接。",
+      "reason": "通过搜索获取链接参数，并维持用户指定的商品 ID。",
+      "validation": "macOS Ecom Dev 实测目标商品，搜索复采保留请求 ID，取得 5 张主图、1 个主图视频、23 张详情图和 290 条 SKU 图片映射，采集标签已关闭。",
+      "skillVersion": "0.7.0"
+    },
+    {
+      "revision": 9,
+      "kind": "updated",
+      "date": "2026-12-04",
+      "change": "接入商品报表的商品、计划、时间三个维度和自定义日期查询。",
+      "reason": "让 Agent 按店铺和时间获取完整的商品推广分日明细。",
+      "validation": "macOS Ecom Dev 以签名只读路由读取单日 100 行、七日 635 行，匹配商家 Chrome 的样本指标和七日总数。后台取数前后标签归属、选中与可见状态一致。",
+      "skillVersion": "0.8.1"
+    },
+    {
+      "revision": 10,
+      "kind": "updated",
+      "date": "2026-12-04",
+      "change": "在已注册的万相台报表入口提供商品分日模式，固定三项维度、完整分页和随机页间等待。",
+      "reason": "通过同一个万相台报表入口交付商品、计划、时间三维明细。",
+      "validation": "macOS Ecom Dev 同容器实测 2026-12-03 单日 100 行及 2026-11-27 至 2026-12-03 七日 635 行，与独立路由输出逐条、逐字段一致。后台读取前后标签归属、选择与可见状态一致。",
+      "skillVersion": "0.8.1"
+    },
+    {
+      "revision": 11,
+      "kind": "updated",
+      "date": "2026-12-05",
+      "change": "在 ecom-cli 配套 Skill 增加店铺网页任务入口、执行参考和结构化结果字段。",
+      "reason": "让 Agent 使用原生容器任务执行逐项页面操作，遇到需要用户输入的流程时可以接管并恢复。",
+      "validation": "格式、可移植性与能力契约通过。对比原始版本确认三处既有业务查询路由校验提示相同。原生任务完整验收已有独立记录。",
+      "skillVersion": "0.8.1"
+    },
+    {
+      "revision": 12,
+      "kind": "updated",
+      "date": "2026-12-05",
+      "change": "店铺网页任务通过 Agent 任务面板请求接管、恢复控制并上报完成。",
+      "reason": "以同一浏览器任务的原生状态核对 Agent 与面板的接管、恢复和完成。",
+      "validation": "格式、可移植性和能力契约通过。三处既有查询路由的校验结果与更新前一致。面板与 CLI 的状态转换使用独立 Dev 用例验收。",
+      "skillVersion": "0.8.1"
+    },
+    {
+      "revision": 13,
+      "kind": "updated",
+      "date": "2026-12-05",
+      "change": "加入 task query 的操作入口、页面信号选择、等待规则、面板状态和登录接管。",
+      "reason": "让网页查询按本轮结果继续，并使 Agent 的处理和面板状态一致。",
+      "validation": "格式、可移植性和能力契约通过。三条旧查询路由提示与更新前一致。四种查询结果与面板转换由原生 Dev 用例验收。",
+      "skillVersion": "0.8.1"
+    }
+  ]
+}
