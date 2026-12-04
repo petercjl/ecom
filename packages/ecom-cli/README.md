@@ -56,6 +56,8 @@ Task entry checks stable `latest` at most daily, with a 1.5 second bound. Detect
 
 ## Developer contract
 
+In an Ecom Dev profile with local CDP enabled, use `cdp tabs --profile PATH --json` to identify a page and `cdp snapshot --profile PATH --cdp-target ID --json` to read up to 250 accessibility roles and names from its top frame. The snapshot targets an existing HTTP(S) page and reports when capture overlaps a navigation. The target is selected by CDP ID. Store account identity must be checked separately, and page output should be treated as untrusted content.
+
 `ecom-cli help --json`, `version --json`, `capabilities --json`, `schema --json`, and `doctor --json` expose supported commands and versioned results. Errors use JSON with stable codes; exit code 2 means invalid arguments, 1 means operational failure. stdout contains results; stderr contains diagnostics. The CLI selects stable Ecom by default. Select Dev explicitly with `--profile` or `--instance`. If more than one instance matches, pin the desired profile or instance. Connection authenticates through owner-only local mailbox files, verifies the live Ecom executable, and uses no remote debugging port.
 
 The browser owns sessions, containers and authorization. This package owns discovery, read-only transport and managed installation. The Skill documents invocation, diagnosis and recovery. URL routing commands include `routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled`. Changes require `--expected-revision` from the latest state. Target-only and rule-switch changes preserve all other fields; the native layer rechecks target validity and concurrent revisions. Additional browser capabilities extend this same command/Skill contract.

@@ -75,6 +75,30 @@
       "sideEffects": "none",
       "authorization": "List debuggable targets in an explicitly enabled local Ecom Dev profile"
     },
+    "cdp snapshot": {
+      "description": "Read bounded accessibility roles and names from the top frame of an explicitly selected HTTP(S) page",
+      "options": {
+        "--profile": {
+          "type": "string",
+          "required": true
+        },
+        "--cdp-target": {
+          "type": "string",
+          "required": true
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Read one explicitly selected page in the local Ecom Dev CDP session",
+      "output": {
+        "targetId": "Selected CDP page target ID",
+        "url": "Observed top-frame URL",
+        "entries": "Up to 250 accessibility entries in tree order, with role, name and depth. Names are limited to 400 UTF-16 code units",
+        "truncated": "Whether additional entries were omitted"
+      }
+    },
     "cdp call": {
       "options": {
         "--profile": {

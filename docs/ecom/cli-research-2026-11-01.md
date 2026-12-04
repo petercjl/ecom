@@ -6,6 +6,8 @@
 
 ## 当前交付与缺口
 
+2026-12-05 通用网页自动化增量：参考 [Ego Lite 公开 SDK](https://github.com/citrolabs/ego-lite/tree/1d6c2e61c99f445f97c5ab1e91b47ee86f207ff9) 的页面观察与任务交接设计。首项 `cdp snapshot` 复用 Ecom Dev 回环 CDP，按明确标签 ID 返回顶层网页的角色、名称和层级。macOS Dev 通过真实 CLI 和临时本地网页验证了标题、链接、按钮、文本框、250 条上限及错误目标处理。后续通用交互需要原生绑定实例、容器与任务标签，元素操作需要核验页面版本，再增加任务查看和人工接管。
+
 后台网页首批能力提供 `page read` 和 `media download`。指定容器内创建任务专用后台标签，读取正文与播放器信息，保存单一直接媒体到新文件。抖音标准作品链接按作品 ID 使用官方播放器。交互动作、媒体分段合并和 Windows 原生传输仍待验证。
 
 内存 P2 增量：`memory restore status|set` 与 GUI 共用重启按需恢复和后台恢复并发设置；`tabs wake` 支持待恢复页及有界队列，`memory operation` 回读恢复阶段。每窗口选中页直接加载，后台标签保留原容器与会话。启动、切换和后台取数的 macOS Dev 实测见 [P2 验收](memory-p2-validation-2026-11-06.md)；通用会话导入导出、应用生命周期 CLI 及 Windows 运行验收仍待接入。

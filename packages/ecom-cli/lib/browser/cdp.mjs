@@ -6,6 +6,9 @@ export async function cdpCommand(command, options) {
   if (!options.profile || !path.isAbsolute(options.profile)) {
     throw fail('INVALID_ARGUMENT', 'Specify the absolute Ecom Dev --profile path');
   }
+  const target = options['cdp-target'];
+  if (command === 'snapshot' && !/^[\da-f]{32}$/i.test(target ?? ''))
+    throw fail('INVALID_ARGUMENT', 'Select a page target ID from cdp tabs');
   let endpoint;
   try {
     const file = path.join(options.profile, 'DevToolsActivePort');
@@ -39,8 +42,13 @@ export async function cdpCommand(command, options) {
   }
   if (command === 'endpoint') return {ok: true, httpUrl, webSocketDebuggerUrl};
   if (command === 'tabs') return {ok: true, targets: await read('/json/list')};
+  if (command === 'snapshot') {
+    const targets = await read('/json/list');
+    if (!targets.some(entry => entry.id === target && entry.type === 'page'))
+      throw fail('CDP_PAGE_UNAVAILABLE', 'Select a live page from cdp tabs');
+    return pageSnapshot('ws://' + host + '/devtools/page/' + target, target);
+  }
   const method = options['cdp-method'];
-  const target = options['cdp-target'];
   if (!/^[A-Za-z]+\.[A-Za-z][A-Za-z0-9]*$/.test(method ?? '') ||
       (target && !/^[\da-f]+$/i.test(target))) {
     throw fail('INVALID_ARGUMENT', 'Specify a CDP Domain.method and optionally a target ID from cdp tabs');
@@ -76,6 +84,42 @@ export async function cdpCommand(command, options) {
   } finally {
     socket.close();
   }
+}
+
+async function pageSnapshot(url, targetId) {
+  return withCdpTarget(url, () => {}, async request => {
+    const before = (await request('Page.getFrameTree')).frameTree?.frame;
+    if (!before?.loaderId || !/^https?:\/\//i.test(before.url))
+      throw fail('CDP_PAGE_UNAVAILABLE', 'Select a loaded HTTP or HTTPS page');
+    const {nodes} = await request('Accessibility.getFullAXTree', {frameId:before.id});
+    const after = (await request('Page.getFrameTree')).frameTree?.frame;
+    if (after?.id !== before.id || after.loaderId !== before.loaderId || after.url !== before.url)
+      throw fail('CDP_PAGE_CHANGED', 'The page navigated during capture; inspect the target and retry');
+
+    const byId = new Map(nodes.map(node => [node.nodeId, node]));
+    const roots = nodes.filter(node => !byId.has(node.parentId)).reverse();
+    const pending = roots.map(node => ({node, depth:0}));
+    const entries = [];
+    while (pending.length) {
+      const {node, depth} = pending.pop();
+      const role = node.role?.value;
+      const rawName = node.name?.value;
+      const name = typeof rawName === 'string' ? rawName.trim().slice(0, 400) : '';
+      const include = !node.ignored && typeof role === 'string' && role !== 'InlineTextBox' &&
+        (name || !['generic', 'none'].includes(role));
+      if (include) {
+        if (entries.length === 250)
+          return {ok:true, targetId, url:before.url, entries, truncated:true};
+        entries.push({role, name, depth});
+      }
+      if (role === 'textbox' || role === 'searchbox') continue;
+      for (const id of (node.childIds ?? []).slice().reverse()) {
+        const child = byId.get(id);
+        if (child) pending.push({node:child, depth:include ? depth + 1 : depth});
+      }
+    }
+    return {ok:true, targetId, url:before.url, entries, truncated:false};
+  });
 }
 
 export async function withCdpTarget(url, onEvent, action) {
