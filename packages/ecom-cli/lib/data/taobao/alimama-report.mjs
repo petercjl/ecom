@@ -123,6 +123,25 @@ const reports = {
     },
     pageSize:20,
   },
+  coupon:{
+    name:'万相台-报表-权益报表-权益数据明细',
+    aliases:['万相台权益报表', '万相台权益数据明细', '万相台权益分日报表'],
+    dimensions:['adgroup', 'coupon', 'date', 'campaign'],
+    queryDomains:['adgroup', 'coupon', 'date', 'campaign'],
+    requiredIds:['adgroupId', 'couponTypeName', 'campaignId'],
+    rowKey:['adgroupId', 'couponTypeName', 'campaignId'],
+    filters:{
+      from:undefined,
+      bizCodeIn:['onebpSearch'],
+      needCountAccelerate:false,
+      queryFieldIn:[
+        'newImpressionUv', 'clickUv', 'newAlipayInshopUv', 'newCartInshopUv',
+        'newItemColInshopUv', 'newAlipayInshopAmt', 'newCtr', 'newCvr', 'newRoi',
+        'adPv', 'click', 'charge', 'ctr', 'ecpc',
+      ],
+    },
+    pageSize:20,
+  },
 };
 
 export const alimamaReportPageQueries = Object.fromEntries(

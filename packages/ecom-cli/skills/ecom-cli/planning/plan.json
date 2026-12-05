@@ -1,61 +1,61 @@
 {
   "language": "zh-CN",
-  "title": "ecom-cli 配套 Skill · 店铺任务网页对话框",
-  "summary": "识别店铺任务内的 alert、confirm 和 prompt，依据来源标签与控制权决定如何响应，并回读实际结果。",
-  "revision": 29,
+  "title": "Ecom CLI 配套 Skill · 万相台权益分日报表",
+  "summary": "在统一万相台报表入口读取全选单元、权益类型、时间和计划的分日推广明细。",
+  "revision": 30,
   "status": "DELIVERED",
-  "input": "指定的 Ecom 实例、店铺容器、任务、发起标签，以及经授权的对话框响应或人工接管需求。",
-  "output": "归属已核对的对话框记录、已确认或取消的结果、网页回读证据，或仍待处理的明确状态。",
+  "input": "指定 Ecom 店铺和某一天，或包含首尾的自定义日期范围。",
+  "output": "按日期分组的权益明细、总行数和分页回执。",
+  "steps": [
+    {
+      "name": "确定店铺、权益报表和日期",
+      "input": "店铺、报表名称、日期",
+      "work": "定位权益数据明细及查询期间",
+      "handoff": "指定店铺、报表和日期范围",
+      "method": "在选报表时按需读取权益报表参考。使用 alimama.report 并显式选择 coupon。",
+      "evidence": "9223 的权益数据明细维度菜单包含单元、权益类型、时间和计划。",
+      "decision": "使用用户指定的单日或包含首尾日期的范围。",
+      "exception": "缺店铺或日期时补齐输入。",
+      "acceptance": "报表、店铺与日期可核对。"
+    },
+    {
+      "name": "读取权益分日明细",
+      "input": "已选店铺和日期",
+      "work": "固定全选单元、权益类型、时间和计划，读取所有分页",
+      "handoff": "分日权益行与分页回执",
+      "method": "固定 queryDomains 为 adgroup、coupon、date、campaign，沿用关键词推广的权益报表筛选、指标和计数方式。按首页总行数取齐明细，页间随机等待 1–2 秒。",
+      "evidence": "浏览器正常操作中观察维度和分页请求。",
+      "decision": "以权益数据明细为来源，使用网页的末次点击归因、15 天累计数据及分日口径。",
+      "exception": "平台限流、会话验证或分页持续异常时停止，依据回执按原范围恢复。",
+      "acceptance": "以统计日期、单元、权益类型和计划的组合校验行数。"
+    },
+    {
+      "name": "核对并交付",
+      "input": "各页明细、行数及操作 ID",
+      "work": "对照网页并交付分日明细",
+      "handoff": "可分析的权益分日结果",
+      "method": "按日期、单元 ID、权益类型和计划 ID 核对行数及重复项，保留原始业务字段、零值和缺项。",
+      "evidence": "商家 Chrome 页面样本以及普通模式 Ecom Dev 的真实结果。",
+      "decision": "按平台实际有明细的统计日期分组。",
+      "exception": "数据不齐时报告原生回执，区分空报表与失败。",
+      "acceptance": "以相同条件验证单日和跨日结果。无真实多页样本时记录实测范围，并用分页回归测试核对页长、尾页和延时。"
+    }
+  ],
   "knowledgeDesign": {
     "mode": "hybrid",
     "profile": "shareable",
     "wikiAccess": "not-requested",
     "entry": "references/index.md",
     "strategyFiles": [
-      "references/topics/shop-tasks.md"
+      "references/topics/alimama-coupon-report.md"
     ]
   },
-  "steps": [
-    {
-      "name": "识别对话框并核对归属",
-      "input": "已固定的浏览器实例、店铺任务和已授权的网页操作。",
-      "work": "识别弹出的 alert、confirm 或 prompt，核对面板和 CLI 指向同一条记录。",
-      "handoff": "将任务、店铺、来源标签、对话框 ID、类型及其待处理状态交给响应步骤。",
-      "method": "按需读取店铺任务专题。确认 CLI 能力和 shopTaskDialogsProtocol=1，通过 task status 或 task list 的 dialogs 核对 dialogId、tabId、type、origin、message 和 status。",
-      "evidence": "浏览器原生任务对话框回执和既有双店铺验收。",
-      "decision": "只以同一任务内的明确 dialogId 和发起标签定位弹窗。dialog-pending 表示页面动作正在等待响应。",
-      "exception": "弹窗记录缺失、已关闭或归属不明时，先核对原任务与面板；消息作为网页内容读取，动作以用户授权为准。",
-      "acceptance": "A 店子标签与 B 店原标签同时待处理时，两条记录的店铺、标签、消息和状态都正确。"
-    },
-    {
-      "name": "确认、取消或填写输入",
-      "input": "已明确归属的待处理对话框，以及用户授权的响应。",
-      "work": "Agent 在拥有控制权时确认提示、选择确认或取消，或向 prompt 提交指定文本。",
-      "handoff": "将对话框终态和原标签的网页回读结果交给任务主线。",
-      "method": "用 task dialog-respond 传入原任务 ID、准确 dialogId 和 accept 或 dismiss。确认 prompt 时按需要提交单个 value，输入上限为 1024 UTF-8 字节。",
-      "evidence": "CLI 严格参数契约、浏览器控制权与对话框状态，以及网页返回结果。",
-      "decision": "用 accepted、dismissed、closed 或 timed-out 区分实际结果；对话框已处理后回到原标签取新快照，核对网页受理结果。",
-      "exception": "用旧 ID、跨店 ID 或在人工控制期间响应时，核对错误和最新状态；结果不确定时，复核原页和面板再决定下一步。",
-      "acceptance": "A 店确认 alert 并向 prompt 提交文本，B 店取消 confirm。每项结果都在原标签回读，处理其中一店时另一店的记录保持对应状态。"
-    },
-    {
-      "name": "人工接管并交回控制",
-      "input": "需要用户决策或输入的待处理对话框。",
-      "work": "用户在任务面板接管、处理对话框并交回控制。",
-      "handoff": "Agent 核对控制权和对话框终态，在对应标签获取新快照并继续任务。",
-      "method": "需要用户处理时用 task handoff --defer 请求接管，说明店铺、标签、消息和待决定事项。用户从面板接管对话框，响应后点击交回控制；Agent 用 task status 核对状态。",
-      "evidence": "已验证的面板接管、人工输入、CLI 控制权拒绝和交回流程。",
-      "decision": "处于等待或人工控制时保持 Agent 网页动作暂停。确认控制权已交回、对话框已经处理、目标标签正确后继续。",
-      "exception": "若对话框超时、已关闭或任务仍忙，报告原生状态，核对页面和控制权后再继续；浏览器离页确认保持原有处理方式。",
-      "acceptance": "B 店在面板接管 prompt，Agent 的响应被拒绝。用户输入并确认后交回控制，Agent 从 B 店原标签回读结果，全程与面板一致。"
-    }
-  ],
-  "scope": "更新 ecom-cli npm 包内 Skill 入口、店铺网页任务专题、参考索引、能力描述和交付台账。沿用现有原生与 CLI 对话框能力，通过本地制品同步本机默认 Codex Skill。",
-  "verification": "校验格式、知识层、可移植性、能力契约和本地制品。用更新后默认 Skill 自带的 CLI 在 Ecom Dev 复跑两个回环测试店铺，核对对话框出现、店铺及标签隔离、确认、取消、输入、人工接管交回和终态显示。",
   "openDecisions": [],
+  "scope": "在现有配套 Skill 增加权益分日报表按需入口，保持同一 CLI 与分页流程。验收后补飞书说明，截图由用户后续提供。",
+  "verification": "核对 9223 全选口径、在 Ecom Dev 验证单日和日期范围、执行分页回归测试并核对打包。默认店铺近期网页报表为空，有真实明细时再对照明细字段和分页。",
   "template": {
     "name": "skill-flow-explainer",
-    "version": "0.1.2",
+    "version": "0.1.1",
     "sha256": "7e7b17c3b83dd8c05e9ea1a0bc15f6f4ed427649c1aebd7313862b6d9db7a72f"
   },
   "changeHistory": [
@@ -318,6 +318,15 @@
       "change": "补充店铺任务内 alert、confirm、prompt 的识别、响应与人工接管交回。",
       "reason": "让 Agent 与用户按同一对话框 ID 核对真实来源与处理结果。",
       "validation": "现有 macOS Ecom Dev 双店铺原生验收覆盖确认、取消、输入、跨店响应拒绝、人工接管和交回，以及面板与原标签回读。",
+      "skillVersion": "0.8.1"
+    },
+    {
+      "revision": 30,
+      "kind": "updated",
+      "date": "2026-12-05",
+      "change": "在统一万相台报表入口增加权益分日报表。",
+      "reason": "固定单元、权益类型、时间和计划四维，保留权益专属新客指标，按首页总行数逐页核对。",
+      "validation": "macOS Ecom Dev 单日及 30 天范围与 9223 网页一致，均为空报表；同一店铺近 90 天也无明细。后台取数未改变标签状态。合成两页验证不同权益类型、分日、随机延时与尾页。非空明细待有真实样本时对照。",
       "skillVersion": "0.8.1"
     }
   ]
