@@ -96,6 +96,20 @@ const reports = {
     filters:{bizCodeIn:['onebpSearch']},
     pageSize:20,
   },
+  bidword:{
+    name:'万相台-报表-关键词报表-关键词数据明细',
+    aliases:['万相台关键词报表', '万相台关键词数据明细', '万相台关键词分日报表'],
+    dimensions:['word', 'date', 'campaign', 'adgroup'],
+    queryDomains:['word', 'date', 'campaign', 'adgroup'],
+    requiredIds:['bidwordId', 'campaignId', 'adgroupId'],
+    rowKey:['bidwordId', 'bidWordType', 'bidwordPkgId', 'campaignId', 'adgroupId'],
+    filters:{
+      bizCodeIn:['onebpSearch'],
+      isKeyWordNotContainChase:'true',
+      queryFieldIn:[...commonReport.queryFieldIn, 'avgRank'],
+    },
+    pageSize:100,
+  },
 };
 
 export const alimamaReportPageQueries = Object.fromEntries(

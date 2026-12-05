@@ -1989,7 +1989,7 @@
         },
         "--report": {
           "type": "string",
-          "enum": ["item_promotion", "crowd", "area", "campaign", "account", "creative", "adgroup"],
+          "enum": ["item_promotion", "crowd", "area", "campaign", "account", "creative", "adgroup", "bidword"],
           "description": "Select an Alimama daily detail report on --operation alimama.report. Dates alone select item_promotion."
         },
         "--date": {

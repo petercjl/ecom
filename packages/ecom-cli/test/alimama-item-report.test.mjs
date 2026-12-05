@@ -51,6 +51,11 @@ function reportFixture(pages, reportType = 'item_promotion') {
       } else if (reportType === 'adgroup') {
         assert.deepEqual(params.queryDomains, ['adgroup','date','campaign']);
         assert.deepEqual(params.bizCodeIn, ['onebpSearch']);
+      } else if (reportType === 'bidword') {
+        assert.deepEqual(params.queryDomains, ['word','date','campaign','adgroup']);
+        assert.deepEqual(params.bizCodeIn, ['onebpSearch']);
+        assert.equal(params.isKeyWordNotContainChase, 'true');
+        assert.ok(params.queryFieldIn.includes('avgRank'));
       } else if (reportType === 'campaign' || reportType === 'account') {
         assert.deepEqual(params.queryDomains, [reportType === 'account' ? 'scene' : 'campaign', 'date']);
         assert.equal(Object.hasOwn(params, 'subPromotionTypes'), false);
@@ -61,6 +66,7 @@ function reportFixture(pages, reportType = 'item_promotion') {
       }
       assert.equal(params.splitType, 'day');
       if (reportType === 'area') assert.ok([100,20].includes(params.pageSize));
+      else if (reportType === 'bidword') assert.equal(params.pageSize, 100);
       else assert.equal(params.pageSize, ['campaign', 'account', 'creative', 'adgroup'].includes(reportType) ? 20 : 40);
       requestedPageSizes.push(params.pageSize);
       if (reportType === 'area' && !options.date) {
@@ -96,11 +102,12 @@ test('registered report advertises the fixed product mode and accepts only a com
   assert.deepEqual(operation.pageQuery.dimensions, ['product','campaign','date']);
   assert.equal(operation.pageQuery.grain, 'day');
   assert.equal(parse([...args, '--report', 'crowd', '--date', '2026-12-03']).options.report, 'crowd');
-  assert.deepEqual(Object.keys(operation.pageQueries), ['item_promotion','crowd','area','campaign','account','creative','adgroup']);
+  assert.deepEqual(Object.keys(operation.pageQueries), ['item_promotion','crowd','area','campaign','account','creative','adgroup','bidword']);
   assert.deepEqual(operation.pageQueries.account.dimensions, ['scene','date']);
   assert.deepEqual(operation.pageQueries.creative.dimensions, ['creative','promotion','date','campaign']);
   assert.equal(operation.pageQueries.creative.paging.countEveryPage, true);
   assert.deepEqual(operation.pageQueries.adgroup.dimensions, ['adgroup','date','campaign']);
+  assert.deepEqual(operation.pageQueries.bidword.dimensions, ['word','date','campaign','adgroup']);
   assert.deepEqual(operation.pageQueries.crowd.dimensions, ['crowd','promotion','date','campaign','adgroup']);
 });
 
@@ -132,6 +139,23 @@ test('adgroup mode reads every keyword-promotion unit page and preserves its pla
   assert.deepEqual(report.data, {rowCount:22,days:[
     {date:older.thedate,rows:[older]},
     {date:period['end-date'],rows:[...recent,otherPlan]},
+  ]});
+});
+
+test('bidword mode reads the final page and preserves keyword and package rows with matching IDs', async () => {
+  const recent = Array.from({length:100}, (_, index) => ({
+    bidwordId:index+1,bidWordType:'word',bidwordPkgId:5,campaignId:53,adgroupId:17,
+    thedate:period['end-date'],avgRank:4,
+  }));
+  const older = {...recent[0],thedate:period['start-date']};
+  const wordPackage = {...recent[0],bidWordType:'wordPkg',avgRank:null};
+  const fixture = reportFixture([page(102,recent),page(0,[older,wordPackage])], 'bidword');
+  const report = await runRead({...options, report:'bidword', ...period}, fixture);
+  assert.deepEqual(fixture.events, [['read',0],['jitter',1000,2001],['wait',1437],['read',100]]);
+  assert.equal(report.pagination.pageCount, 2);
+  assert.deepEqual(report.data, {rowCount:102,days:[
+    {date:older.thedate,rows:[older]},
+    {date:period['end-date'],rows:[...recent,wordPackage]},
   ]});
 });
 
