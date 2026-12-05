@@ -50,6 +50,24 @@ void MaybeOverridePopupDisposition(NavigateParams* params) {
 
 void UpdateParams(NavigateParams* params) {
   UpdateBraveScheme(params);
+#if (BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)) && BUILDFLAG(ENABLE_CONTAINERS)
+  if (params->source_contents && params->contents_to_insert &&
+      (params->disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB ||
+       params->disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB ||
+       params->disposition == WindowOpenDisposition::NEW_POPUP ||
+       params->disposition == WindowOpenDisposition::NEW_WINDOW)) {
+    const auto task_popup = ecom::PrepareShopTaskPopup(
+        params->source_contents.get(), params->contents_to_insert.get(),
+        params->url);
+    if (task_popup != ecom::ShopTaskPopup::kUnmanaged) {
+      params->disposition = task_popup == ecom::ShopTaskPopup::kBackground
+                                ? WindowOpenDisposition::NEW_BACKGROUND_TAB
+                                : WindowOpenDisposition::IGNORE_ACTION;
+      params->window_action = NavigateParams::WindowAction::kNoAction;
+      return;
+    }
+  }
+#endif
   MaybeOverridePopupDisposition(params);
 #if (BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)) && BUILDFLAG(ENABLE_CONTAINERS)
   if (!params->browser || params->contents_to_insert ||

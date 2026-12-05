@@ -425,6 +425,7 @@
     "task handoff": {
       "description": "Stop agent control and show the task tab to the user",
       "options": {
+        "--tab": {"type": "string", "description": "Target one tab from the selected task on a multi-tab capable build"},
         "--task-id": {
           "type": "string",
           "required": true
@@ -504,6 +505,7 @@
     "task close": {
       "description": "Request normal closure of the agent-controlled task tab",
       "options": {
+        "--tab": {"type": "string", "description": "Target one tab from the selected task on a multi-tab capable build"},
         "--task-id": {
           "type": "string",
           "required": true
@@ -565,6 +567,7 @@
     "task show": {
       "description": "Activate the task tab without changing task control",
       "options": {
+        "--tab": {"type": "string", "description": "Target one tab from the selected task on a multi-tab capable build"},
         "--task-id": {
           "type": "string",
           "required": true
@@ -621,6 +624,25 @@
         "panelState": "failed",
         "state": "failed",
         "failureReason": "Accepted reason shown in the panel"
+      }
+    },
+    "task select": {
+      "description": "Select an existing tab as the target of subsequent native task actions without activating the tab",
+      "options": {
+        "--task-id": {"type": "string", "required": true},
+        "--tab": {"type": "string", "required": true},
+        "--profile": {"type": "string"},
+        "--instance": {"type": "string"},
+        "--json": {"type": "boolean"}
+      },
+      "requires": {"shopTaskProtocol": 1, "shopTaskTabsProtocol": 1},
+      "sideEffects": "local-write",
+      "authorization": "Select a tab already bound to the same browser task; obtain a fresh snapshot after switching",
+      "output": {
+        "taskId": "Browser-owned task UUID",
+        "containerId": "Bound shop container UUID",
+        "tabId": "Tab selected for subsequent task actions",
+        "tabs": "Live bound task tabs including their task selection state"
       }
     },
     "task finish": {

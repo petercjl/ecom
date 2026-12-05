@@ -12,6 +12,12 @@ export function taskPayload(command, options) {
   const taskId = options['task-id'] ?? (action === 'open' ? randomUUID() : '');
   if (!uuid.test(taskId)) throw fail('INVALID_ARGUMENT', 'Specify a task UUID');
   const payload = {method:`task.${action}`, taskId};
+  if (action === 'select' || options.tab !== undefined) {
+    const value = options.tab ?? '';
+    if (!/^\d+$/.test(value) || Number(value) > 2147483647)
+      throw fail('INVALID_ARGUMENT', 'Specify a native task tab ID from task status');
+    payload.tabId = Number(value);
+  }
   if (action === 'handoff' && options.defer) payload.deferActivation = true;
   if (action === 'fail') {
     let input;
@@ -99,6 +105,8 @@ export async function taskCommand(command, options) {
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build with native query waiting');
   if (payload.wait && connection.endpoint.shopTaskWaitProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build with native element waiting');
+  if (payload.tabId !== undefined && connection.endpoint.shopTaskTabsProtocol !== 1)
+    throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that supports multiple tabs in a task');
   if (command === 'task fail' && connection.endpoint.shopTaskFailureProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that can record failed tasks');
   if (['list', 'show', 'finish'].includes(command.slice(5)) || payload.deferActivation) {

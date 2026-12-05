@@ -82,6 +82,8 @@ If a task cannot continue, report the outcome with `task fail --task-id TASK --p
 
 On browsers with `shopTaskHistoryProtocol=1`, the latest 32 finished and failed tasks are kept in the local profile across a normal restart. Check `task list` or `task status` for `archived=true` on recovered records. These records have no live tab linked to them and do not enter the toolbar's takeover count. Open a new task if work needs to continue.
 
+For a browser with `shopTaskTabsProtocol=1`, an allowed webpage popup in a task becomes a background tab when Chromium assigns it to the same shop partition. Read `tabs` in `task status` for the current targets. `task select --task-id TASK --tab ID` changes the Agent's action target without showing the tab. Take a fresh snapshot after switching. `task show --task-id TASK --tab ID` locates the tab without transferring control. In the panel, choose the tab's locate or takeover action. After the user returns control, check the selected tab in `task status` before acting.
+
 ### Shengyicanmou product report source identity
 
 `sycm item-overall`, `sycm item-roi`, and `sycm item-report --dataset` share the same source identity contract.

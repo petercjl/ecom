@@ -146,14 +146,16 @@ function render() {
       state.append(nextAction)
     }
     const actions = node('td')
-    function addAction(action, text, disabled) {
+    function addAction(action, text, disabled, tabId) {
       const button = node('button', text)
       button.type = 'button'
       button.dataset.action = action
       button.dataset.taskId = task.taskId
+      if (tabId !== undefined) button.dataset.tabId = String(tabId)
       button.disabled = disabled
-      button.addEventListener('click', () => act(task, action))
-      if (focused?.taskId === task.taskId && focused.action === action) focusReplacement = button
+      button.addEventListener('click', () => act(task, action, tabId))
+      if (focused?.taskId === task.taskId && focused.action === action &&
+          focused.tabId === button.dataset.tabId) focusReplacement = button
       actions.append(button)
     }
     if (task.tabOpen) {
@@ -163,6 +165,18 @@ function render() {
       addAction('resume', t('交回控制', 'Return control'), task.busy)
     } else if (task.tabOpen && ['running', 'waiting'].includes(task.panelState)) {
       addAction('handoff', t('接管', 'Take over'), task.busy)
+    }
+    for (const member of task.tabs ?? []) {
+      if (member.selected) continue
+      const related = node('div')
+      related.className = 'task-tab-id'
+      const label = node('bdi', member.tabTitle || `#${member.tabId}`)
+      related.append(label)
+      tab.append(related)
+      addAction('show', t(`定位 #${member.tabId}`, `Locate #${member.tabId}`), false, member.tabId)
+      if (['running', 'waiting'].includes(task.panelState)) {
+        addAction('handoff', t(`接管 #${member.tabId}`, `Take over #${member.tabId}`), task.busy, member.tabId)
+      }
     }
     row.append(shop, tab, state, actions)
     return row
@@ -198,7 +212,7 @@ function refresh() {
   return refreshPending
 }
 
-async function act(task, action) {
+async function act(task, action, tabId) {
   if (actionPending) return
   actionPending = true
   let notice = ''
@@ -208,6 +222,7 @@ async function act(task, action) {
       method: 'task.' + action,
       taskId: task.taskId,
       expectedState: task.panelState,
+      ...(tabId === undefined ? {} : {tabId}),
     })
     if (!result.ok) throw new Error(result.error?.code)
     if (action === 'handoff' && !result.tabActivated) throw new Error('TASK_TAB_UNAVAILABLE')

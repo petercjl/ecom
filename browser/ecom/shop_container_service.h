@@ -14,6 +14,7 @@ class DictValue;
 }
 namespace content {
 class NavigationHandle;
+class WebContents;
 class WebUIMessageHandler;
 }
 namespace ecom {
@@ -31,6 +32,10 @@ void RunShopTaskCommand(Profile* profile,
                         const base::DictValue& request,
                         base::OnceCallback<void(base::DictValue)> callback);
 int GetShopTaskPendingTakeoverCount(Profile* profile);
+enum class ShopTaskPopup { kUnmanaged, kBackground, kBlocked };
+ShopTaskPopup PrepareShopTaskPopup(content::WebContents* source,
+                                   content::WebContents* popup,
+                                   const GURL& target_url);
 std::unique_ptr<content::WebUIMessageHandler> CreateShopSettingsHandler();
 }  // namespace ecom
 #endif
