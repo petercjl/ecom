@@ -8,11 +8,21 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
 export function taskPayload(command, options) {
   const action = command.slice(5);
-  if (action === 'list') return {method:'task.list'};
+  if (action === 'list') return {method:'task.list', includeFailed:true};
   const taskId = options['task-id'] ?? (action === 'open' ? randomUUID() : '');
   if (!uuid.test(taskId)) throw fail('INVALID_ARGUMENT', 'Specify a task UUID');
   const payload = {method:`task.${action}`, taskId};
   if (action === 'handoff' && options.defer) payload.deferActivation = true;
+  if (action === 'fail') {
+    let input;
+    try { input = JSON.parse(options['params-json']); } catch {}
+    if (!input || typeof input.reason !== 'string' || !input.reason.trim() ||
+        Object.keys(input).length !== 1 || Buffer.byteLength(input.reason) > 240 ||
+        /[\x00-\x1f\x7f]/.test(input.reason)) {
+      throw fail('INVALID_ARGUMENT', 'Specify a single-line, user-visible failure reason up to 240 bytes');
+    }
+    payload.reason = input.reason;
+  }
   if (action === 'open') {
     let url;
     try { url = new URL(options.url); } catch {}
@@ -89,6 +99,8 @@ export async function taskCommand(command, options) {
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build with native query waiting');
   if (payload.wait && connection.endpoint.shopTaskWaitProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build with native element waiting');
+  if (command === 'task fail' && connection.endpoint.shopTaskFailureProtocol !== 1)
+    throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that can record failed tasks');
   if (['list', 'show', 'finish'].includes(command.slice(5)) || payload.deferActivation) {
     if (connection.endpoint.shopTaskPanelProtocol !== 1)
       throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that supports the shop task panel');
@@ -102,7 +114,7 @@ export async function taskCommand(command, options) {
   if (command === 'task list') {
     if (!Array.isArray(result.tasks) || result.tasks.some(task =>
       !uuid.test(task?.taskId ?? '') || typeof task.containerId !== 'string' ||
-      !['running', 'waiting', 'human', 'completed'].includes(task.panelState))) {
+      !['running', 'waiting', 'human', 'failed', 'completed'].includes(task.panelState))) {
       throw fail('PROTOCOL_MISMATCH', 'Ecom returned an invalid task list',
         {operationId:result.operationId, executed:false});
     }

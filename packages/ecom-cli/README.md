@@ -78,6 +78,8 @@ Use `task wait` to observe a condition on the current task page without clicking
 
 `task click` and the click in `task query` check that the original snapshot control is visible, enabled and unobstructed at the click point. The structured errors `TASK_CLICK_NOT_VISIBLE`, `TASK_CLICK_DISABLED`, `TASK_CLICK_OBSCURED` or `TASK_ELEMENT_STALE` report a refused click with `executed=false`. The panel and `task status` show the latest click blocker. After resolving the blocker, take a fresh snapshot before deciding whether to click again.
 
+If a task cannot continue, report the outcome with `task fail --task-id TASK --params-json '{"reason":"The product filter was unavailable after checking the page"}' --json`. Supply a short non-sensitive reason. A successful receipt confirms the browser recorded `panelState=failed`. The panel keeps the reason and bound tab available to view. The failed task no longer accepts page actions or handoff. If the failure receipt is lost, check `task status` or repeat the request with the exact same reason. Recent finished and failed records are retained in the current browser session.
+
 ### Shengyicanmou product report source identity
 
 `sycm item-overall`, `sycm item-roi`, and `sycm item-report --dataset` share the same source identity contract.

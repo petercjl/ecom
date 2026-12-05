@@ -1060,7 +1060,7 @@ class ShopService final : public base::SupportsUserData::Data,
     const auto method = Field(request, "method");
     PruneClosedTasks();
     if (method == "task.list") {
-      std::move(reply).Run(ListTasks());
+      std::move(reply).Run(ListTasks(request.FindBool("includeFailed").value_or(false)));
       return;
     }
     const auto id = Field(request, "taskId");
@@ -1107,18 +1107,22 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(TaskError("TASK_BUSY"));
       return;
     }
-    const bool completed = task.control == TaskControl::kCompleted;
     if (method == "task.close" && task.page &&
-        (completed || task.control == TaskControl::kAgent)) {
+        (IsTerminal(task.control) || task.control == TaskControl::kAgent)) {
       auto receipt = TaskReceipt(id, task).Set("state", "close-requested");
       task.snapshot_id.clear();
       task.page->ClosePage();
       std::move(reply).Run(std::move(receipt));
       return;
     }
-    if (completed) {
-      std::move(reply).Run(method == "task.finish" ? TaskReceipt(id, task)
-                                                   : TaskError("TASK_COMPLETED"));
+    if (IsTerminal(task.control)) {
+      const bool completed = task.control == TaskControl::kCompleted;
+      const bool repeated = completed
+          ? method == "task.finish"
+          : method == "task.fail" && Field(request, "reason") == task.failure_reason;
+      std::move(reply).Run(repeated ? TaskReceipt(id, task)
+                                    : TaskError(completed ? "TASK_COMPLETED"
+                                                          : "TASK_FAILED"));
       return;
     }
     if (method == "task.handoff") {
@@ -1157,13 +1161,26 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(TaskError("TASK_HUMAN_CONTROL"));
       return;
     }
-    if (method == "task.finish") {
+    if (method == "task.finish" || method == "task.fail") {
+      const bool failed = method == "task.fail";
+      if (failed) {
+        const auto reason = Field(request, "reason");
+        if (reason.empty() || reason.size() > 240 ||
+            std::ranges::any_of(reason, [](unsigned char ch) {
+              return ch < 0x20 || ch == 0x7f;
+            }) ||
+            base::TrimWhitespaceASCII(reason, base::TRIM_ALL).empty()) {
+          std::move(reply).Run(TaskError("INVALID_TASK_FAILURE"));
+          return;
+        }
+        task.failure_reason = reason;
+      }
       task.finished_title = TaskTabTitle(task);
       task.snapshot_id.clear();
-      SetTaskControl(task, TaskControl::kCompleted);
+      SetTaskControl(task, failed ? TaskControl::kFailed : TaskControl::kCompleted);
       task.keep_awake.RunAndReset();
       auto receipt = TaskReceipt(id, task);
-      TrimCompletedTasks();
+      TrimTerminalTasks();
       std::move(reply).Run(std::move(receipt));
       return;
     }
@@ -1184,7 +1201,11 @@ class ShopService final : public base::SupportsUserData::Data,
   }
 
  private:
-  enum class TaskControl { kAgent, kWaiting, kHuman, kCompleted };
+  enum class TaskControl { kAgent, kWaiting, kHuman, kCompleted, kFailed };
+
+  static bool IsTerminal(TaskControl control) {
+    return control == TaskControl::kCompleted || control == TaskControl::kFailed;
+  }
 
   struct QueryWait {
     std::string id;
@@ -1205,6 +1226,7 @@ class ShopService final : public base::SupportsUserData::Data,
     base::ScopedClosureRunner keep_awake;
     base::Time updated_at = base::Time::Now();
     std::string finished_title;
+    std::string failure_reason;
     std::string snapshot_id;
     std::string query_step;
     std::string query_status;
@@ -1225,6 +1247,8 @@ class ShopService final : public base::SupportsUserData::Data,
         return "human";
       case TaskControl::kCompleted:
         return "completed";
+      case TaskControl::kFailed:
+        return "failed";
     }
   }
 
@@ -1239,7 +1263,7 @@ class ShopService final : public base::SupportsUserData::Data,
   }
 
   std::string TaskTabTitle(const PageTask& task) {
-    if (task.control == TaskControl::kCompleted) {
+    if (IsTerminal(task.control)) {
       return task.finished_title;
     }
     if (!task.page) {
@@ -1265,8 +1289,9 @@ class ShopService final : public base::SupportsUserData::Data,
         .Set("updatedAt",
              task.updated_at.InMillisecondsFSinceUnixEpochIgnoringNull())
         .Set("panelState", PanelState(task))
-        .Set("state", task.control == TaskControl::kCompleted ? "completed"
+        .Set("state", IsTerminal(task.control) ? PanelState(task)
                       : task.control == TaskControl::kAgent ? "agent" : "human")
+        .Set("failureReason", task.failure_reason)
         .Set("step", task.query_step)
         .Set("queryStatus", task.query_status)
         .Set("waitStatus", task.wait_status)
@@ -1277,29 +1302,31 @@ class ShopService final : public base::SupportsUserData::Data,
   void PruneClosedTasks() {
     std::erase_if(tasks_, [](const auto& entry) {
       return !entry.second.page && !entry.second.query &&
-             entry.second.control != TaskControl::kCompleted;
+             !IsTerminal(entry.second.control);
     });
   }
 
-  void TrimCompletedTasks() {
+  void TrimTerminalTasks() {
     const auto oldest = std::ranges::min_element(tasks_, [](const auto& left,
                                                           const auto& right) {
-      return std::pair(left.second.control != TaskControl::kCompleted,
-                       left.second.updated_at) <
-             std::pair(right.second.control != TaskControl::kCompleted,
-                       right.second.updated_at);
+      return std::pair(!IsTerminal(left.second.control), left.second.updated_at) <
+             std::pair(!IsTerminal(right.second.control), right.second.updated_at);
     });
     if (std::ranges::count_if(tasks_, [](const auto& item) {
-          return item.second.control == TaskControl::kCompleted;
+          return IsTerminal(item.second.control);
         }) > 32) {
       tasks_.erase(oldest);
     }
   }
 
-  base::DictValue ListTasks() {
+  base::DictValue ListTasks(bool include_failed) {
     auto list = base::ListValue();
     for (const auto& [id, task] : tasks_) {
-      if (TaskTabMatches(task) || task.control == TaskControl::kCompleted) {
+      // Older CLIs reject a task list containing an unknown panel state.
+      if (!include_failed && task.control == TaskControl::kFailed) {
+        continue;
+      }
+      if (TaskTabMatches(task) || IsTerminal(task.control)) {
         list.Append(TaskReceipt(id, task));
       }
     }
@@ -1345,12 +1372,12 @@ class ShopService final : public base::SupportsUserData::Data,
     if (const auto existing = tasks_.find(id); existing != tasks_.end()) {
       auto& task = existing->second;
       return task.container_id == container_id && task.initial_url == url &&
-                     (TaskTabMatches(task) || task.control == TaskControl::kCompleted)
+                     (TaskTabMatches(task) || IsTerminal(task.control))
                  ? TaskReceipt(id, task)
                  : TaskError("TASK_ID_CONFLICT");
     }
     if (std::ranges::count_if(tasks_, [](const auto& item) {
-          return item.second.control != TaskControl::kCompleted;
+          return !IsTerminal(item.second.control);
         }) >= 32) {
       return TaskError("TASK_LIMIT_REACHED");
     }

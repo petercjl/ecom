@@ -25,8 +25,9 @@ const states = {
   waiting: t('待接管', 'Waiting for takeover'),
   human: t('人工接管中', 'User in control'),
   completed: t('已完成', 'Completed'),
+  failed: t('已失败', 'Failed'),
 }
-const order = ['waiting', 'human', 'running', 'completed']
+const order = ['waiting', 'human', 'running', 'failed', 'completed']
 const queryStates = {
   waiting: t('等待页面查询结果', 'Waiting for query results'),
   results: t('已检测到查询结果', 'Query results detected'),
@@ -129,6 +130,11 @@ function render() {
       detail.dataset.clickStatus = task.clickStatus
       state.append(detail)
     }
+    if (task.panelState === 'failed') {
+      const failure = node('p', task.failureReason)
+      failure.className = 'task-failure-reason'
+      state.append(failure)
+    }
     if (waiting) {
       const instruction = task.queryStatus === 'login-required' || task.waitStatus === 'login-required'
         ? t('请在任务标签登录，完成后交回控制。', 'Sign in on the task tab, then return control.')
@@ -153,7 +159,7 @@ function render() {
     }
     if (task.panelState === 'human') {
       addAction('resume', t('交回控制', 'Return control'), task.busy)
-    } else if (task.tabOpen && task.panelState !== 'completed') {
+    } else if (task.tabOpen && ['running', 'waiting'].includes(task.panelState)) {
       addAction('handoff', t('接管', 'Take over'), task.busy)
     }
     row.append(shop, tab, state, actions)
@@ -166,7 +172,7 @@ function render() {
 
 async function loadTasks() {
   try {
-    const result = await command({method: 'task.list'})
+    const result = await command({method: 'task.list', includeFailed: true})
     if (!result.ok) throw new Error(result.error?.code)
     const tasks = result.tasks.sort((a, b) =>
       order.indexOf(a.panelState) - order.indexOf(b.panelState) || b.updatedAt - a.updatedAt)

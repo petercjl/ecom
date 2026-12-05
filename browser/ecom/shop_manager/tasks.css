@@ -55,6 +55,14 @@
   color: light-dark(#275889, #a1ccf5);
   background: light-dark(#e6f1fb, #233a51);
 }
+.task-state.failed {
+  color: var(--danger);
+  background: var(--input);
+}
+.task-failure-reason {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
 .task-panel td:last-child {
   width: 1%;
   white-space: nowrap;

@@ -601,6 +601,28 @@
         "tabActivated": "Whether the task tab was shown"
       }
     },
+    "task fail": {
+      "description": "End an agent-controlled task with a user-visible failure reason while leaving its tab available",
+      "options": {
+        "--task-id": {"type": "string", "required": true},
+        "--params-json": {"type": "string", "required": true},
+        "--profile": {"type": "string"},
+        "--instance": {"type": "string"},
+        "--json": {"type": "boolean"}
+      },
+      "requires": {"shopTaskProtocol": 1, "shopTaskFailureProtocol": 1},
+      "sideEffects": "local-write",
+      "authorization": "Record the final failure of the selected task, with a user-visible summary without secrets",
+      "input": {"paramsJson": {"reason": "One line of up to 240 UTF-8 bytes"}},
+      "output": {
+        "taskId": "Browser-owned task UUID",
+        "containerId": "Bound container UUID",
+        "tabId": "Native tab handle",
+        "panelState": "failed",
+        "state": "failed",
+        "failureReason": "Accepted reason shown in the panel"
+      }
+    },
     "task finish": {
       "description": "Mark a verified agent-controlled task complete and keep its tab available for review",
       "options": {
