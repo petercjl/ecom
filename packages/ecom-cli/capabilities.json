@@ -539,7 +539,7 @@
       }
     },
     "task list": {
-      "description": "List active and recently completed tasks in the current browser session",
+      "description": "List active tasks and recent completed or failed tasks, including history on compatible browsers",
       "options": {
         "--profile": {
           "type": "string"
@@ -558,7 +558,7 @@
         "shopTaskPanelProtocol": 1
       },
       "output": {
-        "tasks": "Task receipts with shop name, native tab ID, title, tab availability, panel state and latest monitored step",
+        "tasks": "Task receipts with shop name, tab identity and availability, panel state, and latest monitored step. Archived records have archived=true, tabOpen=false and tabId=null on browsers with shopTaskHistoryProtocol=1.",
         "instance": "Authenticated Ecom instance identity"
       }
     },

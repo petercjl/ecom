@@ -15,6 +15,9 @@ inline constexpr char kContainersEnabled[] = "brave.containers.enabled";
 // Local-only Ecom platform and verified shop metadata keyed by container ID.
 inline constexpr char kShopContainers[] = "ecom.shop_containers";
 
+// Local terminal shop task summaries. Live tab identities are session-bound.
+inline constexpr char kShopTaskHistory[] = "ecom.shop_task_history";
+
 // Syncable list of containers.
 inline constexpr char kContainersList[] = "brave.containers.list";
 

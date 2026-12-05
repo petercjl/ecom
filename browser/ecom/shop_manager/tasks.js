@@ -98,7 +98,9 @@ function render() {
     const shop = node('td', task.shopName)
     const tab = node('td')
     const title = node('bdi', task.tabTitle)
-    const detail = node('small', `#${task.tabId}${task.tabOpen ? '' : t(' · 已关闭', ' · Closed')}`)
+    const detail = node('small', task.archived
+      ? t('历史记录 · 原标签未关联', 'History · Original tab not linked')
+      : `#${task.tabId}${task.tabOpen ? '' : t(' · 已关闭', ' · Closed')}`)
     detail.className = 'task-tab-id'
     tab.append(title, detail)
     const state = node('td')

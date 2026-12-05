@@ -106,6 +106,7 @@ namespace {
 using Reply = base::OnceCallback<void(std::string)>;
 using TaskReply = base::OnceCallback<void(base::DictValue)>;
 constexpr char kServiceKey[] = "ecom.shop.service";
+constexpr size_t kTaskHistoryLimit = 32;
 constexpr char kHome[] = "https://sycm.taobao.com/portal/home.htm";
 constexpr char kPinduoduoMerchantOrigin[] = "https://mms.pinduoduo.com/";
 constexpr char kPinduoduoLoginApi[] =
@@ -617,6 +618,7 @@ class ShopService final : public base::SupportsUserData::Data,
   explicit ShopService(Profile* profile) : profile_(profile) {
     MigrateLegacyPlatformPresets();
     InvalidateLegacyBuyerChecks();
+    LoadTerminalHistory();
     profile_->AddObserver(this);
     timer_.Start(
         FROM_HERE, base::Seconds(15),
@@ -1181,6 +1183,7 @@ class ShopService final : public base::SupportsUserData::Data,
       task.keep_awake.RunAndReset();
       auto receipt = TaskReceipt(id, task);
       TrimTerminalTasks();
+      SaveTerminalHistory();
       std::move(reply).Run(std::move(receipt));
       return;
     }
@@ -1222,7 +1225,7 @@ class ShopService final : public base::SupportsUserData::Data,
     std::string shop_name;
     GURL initial_url;
     std::string target_id;
-    int tab_id;
+    int tab_id = -1;
     base::ScopedClosureRunner keep_awake;
     base::Time updated_at = base::Time::Now();
     std::string finished_title;
@@ -1235,6 +1238,7 @@ class ShopService final : public base::SupportsUserData::Data,
     std::unique_ptr<QueryWait> query;
     TaskControl control = TaskControl::kAgent;
     bool busy = false;
+    bool archived = false;
   };
 
   const char* PanelState(const PageTask& task) {
@@ -1283,9 +1287,10 @@ class ShopService final : public base::SupportsUserData::Data,
         .Set("containerId", task.container_id)
         .Set("shopName", container ? container->name : task.shop_name)
         .Set("targetId", task.target_id)
-        .Set("tabId", task.tab_id)
+        .Set("tabId", task.archived ? base::Value() : base::Value(task.tab_id))
         .Set("tabTitle", TaskTabTitle(task))
         .Set("tabOpen", TaskTabMatches(task))
+        .Set("archived", task.archived)
         .Set("updatedAt",
              task.updated_at.InMillisecondsFSinceUnixEpochIgnoringNull())
         .Set("panelState", PanelState(task))
@@ -1312,11 +1317,78 @@ class ShopService final : public base::SupportsUserData::Data,
       return std::pair(!IsTerminal(left.second.control), left.second.updated_at) <
              std::pair(!IsTerminal(right.second.control), right.second.updated_at);
     });
-    if (std::ranges::count_if(tasks_, [](const auto& item) {
-          return IsTerminal(item.second.control);
-        }) > 32) {
+    const auto count = std::ranges::count_if(tasks_, [](const auto& item) {
+      return IsTerminal(item.second.control);
+    });
+    if (static_cast<size_t>(count) > kTaskHistoryLimit) {
       tasks_.erase(oldest);
     }
+  }
+
+  void LoadTerminalHistory() {
+    const auto* prefs = profile_->GetPrefs();
+    if (!profile_->IsRegularProfile() ||
+        !prefs->FindPreference(containers::prefs::kShopTaskHistory)) {
+      return;
+    }
+    for (const auto& item : prefs->GetList(containers::prefs::kShopTaskHistory)) {
+      if (tasks_.size() == kTaskHistoryLimit) {
+        break;
+      }
+      const auto* record = item.GetIfDict();
+      if (!record) {
+        continue;
+      }
+      const auto id = Field(*record, "taskId");
+      const auto container_id = Field(*record, "containerId");
+      const auto state = Field(*record, "panelState");
+      const auto updated_at = record->FindDouble("updatedAt");
+      if (!base::Uuid::ParseLowercase(id).is_valid() || container_id.empty() ||
+          (state != "completed" && state != "failed") ||
+          !updated_at || *updated_at <= 0) {
+        continue;
+      }
+      PageTask task;
+      task.container_id = container_id;
+      task.shop_name = Field(*record, "shopName");
+      task.finished_title = Field(*record, "tabTitle");
+      task.query_step = Field(*record, "step");
+      task.query_status = Field(*record, "queryStatus");
+      task.wait_status = Field(*record, "waitStatus");
+      task.click_status = Field(*record, "clickStatus");
+      task.failure_reason = Field(*record, "failureReason");
+      task.updated_at = base::Time::FromMillisecondsSinceUnixEpoch(*updated_at);
+      task.control = state == "failed" ? TaskControl::kFailed : TaskControl::kCompleted;
+      task.archived = true;
+      tasks_.try_emplace(id, std::move(task));
+    }
+  }
+
+  void SaveTerminalHistory() {
+    auto* prefs = profile_->GetPrefs();
+    if (!prefs->FindPreference(containers::prefs::kShopTaskHistory)) {
+      return;
+    }
+    auto records = base::ListValue();
+    for (const auto& [id, task] : tasks_) {
+      if (!IsTerminal(task.control)) {
+        continue;
+      }
+      records.Append(base::DictValue()
+                         .Set("taskId", id)
+                         .Set("containerId", task.container_id)
+                         .Set("shopName", task.shop_name)
+                         .Set("tabTitle", task.finished_title)
+                         .Set("panelState", PanelState(task))
+                         .Set("step", task.query_step)
+                         .Set("queryStatus", task.query_status)
+                         .Set("waitStatus", task.wait_status)
+                         .Set("clickStatus", task.click_status)
+                         .Set("failureReason", task.failure_reason)
+                         .Set("updatedAt", task.updated_at
+                                               .InMillisecondsFSinceUnixEpochIgnoringNull()));
+    }
+    prefs->SetList(containers::prefs::kShopTaskHistory, std::move(records));
   }
 
   base::DictValue ListTasks(bool include_failed) {
