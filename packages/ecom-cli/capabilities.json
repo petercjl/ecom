@@ -1942,7 +1942,7 @@
         },
         "--report": {
           "type": "string",
-          "enum": ["item_promotion", "crowd"],
+          "enum": ["item_promotion", "crowd", "area"],
           "description": "Select an Alimama daily detail report on --operation alimama.report. Dates alone select item_promotion."
         },
         "--date": {

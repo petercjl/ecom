@@ -8,6 +8,7 @@
 - [千牛我的商品](queries/qianniu-products.md) for the on-sale product list, stock, sales, quality scores, creation time and publication time.
 - [万相台商品报表](topics/alimama-item-report.md) for daily promotion metrics by product and campaign.
 - [万相台人群报表](topics/alimama-crowd-report.md) for daily crowd, promotion subject, campaign and ad group details.
+- [万相台地域报表](topics/alimama-area-report.md) for daily province, city and campaign details.
 - [万相台商品物料首次上架时间](queries/alimama-item-first-listed.md) for the explicitly requested date shown in 观数「智能选款」.
 - [拼多多商品概况](queries/pinduoduo-product-overview.md) for shop product totals and trend for a date or an inclusive range.
 - [Registered business reads and shop identity](sycm.md) for other supported business operations.

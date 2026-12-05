@@ -42,13 +42,27 @@ const reports = {
     rowKey:['bpCrowdId', 'crowdType', 'promotionId', 'campaignId', 'adgroupId'],
     filters:{filterAppendSubwayChannel:true, filterNullCrowdSubwayTag:true},
   },
+  area:{
+    name:'万相台-报表-地域报表-地域数据明细',
+    aliases:['万相台地域报表', '万相台地域数据明细', '万相台地域分日报表'],
+    dimensions:['province', 'city', 'date', 'campaign'],
+    queryDomains:['province', 'city', 'date', 'campaign'],
+    requiredIds:['provinceId', 'cityId', 'campaignId'],
+    rowKey:['provinceId', 'cityId', 'campaignId'],
+    filters:{},
+    pageSize:100,
+    fallbackPageSize:20,
+    countEveryPage:true,
+    partitionByDay:true,
+  },
 };
 
 export const alimamaReportPageQueries = Object.fromEntries(
-  Object.entries(reports).map(([reportType, {name, aliases, dimensions}]) => [reportType, {
+  Object.entries(reports).map(([reportType, {name, aliases, dimensions, pageSize = commonReport.pageSize, fallbackPageSize, countEveryPage = false, partitionByDay = false}]) => [reportType, {
     name, aliases, reportType, dimensions, grain:'day',
     mode:'Select --report and --date or --start-date and --end-date on sycm run',
-    paging:{pageSize:commonReport.pageSize,nextPageDelayMs:nextPageDelay,incompletePageRetryDelayMs:incompletePageRetryDelay},
+    paging:{pageSize,countEveryPage,nextPageDelayMs:nextPageDelay,
+      incompletePageRetryDelayMs:incompletePageRetryDelay,...(partitionByDay?{dateWindow:'day',fallbackPageSize}:{})},
   }]),
 );
 const isDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
@@ -63,7 +77,7 @@ export function alimamaRegisteredReportQuery(options) {
   }
   const reportType = options.report ?? 'item_promotion';
   if (!Object.hasOwn(reports, reportType)) {
-    throw fail('INVALID_ARGUMENT', 'Select --report item_promotion or crowd');
+    throw fail('INVALID_ARGUMENT', 'Select --report from: ' + Object.keys(reports).join(', '));
   }
   const single = Object.hasOwn(options, 'date');
   const hasRange = Object.hasOwn(options, 'start-date') || Object.hasOwn(options, 'end-date');
@@ -78,20 +92,51 @@ export function alimamaRegisteredReportQuery(options) {
 }
 
 export async function readAlimamaDailyReport({reportType, period}, read, deps = {}) {
-  const reportSpec = reports[reportType];
-  const {dimensions, queryDomains, requiredIds, rowKey, filters} = reportSpec;
+  const query = {reportType, period};
+  if (!reports[reportType].partitionByDay || period.startDate === period.endDate) {
+    return readAlimamaReportWindow(query, read, deps);
+  }
   const wait = deps.wait ?? pause;
   const jitter = deps.randomInt ?? randomInt;
-  const {pageSize} = commonReport;
+  const days = [];
+  const operationIds = [];
+  let result;
+  let rowCount = 0;
+  let pageCount = 0;
+  const start = Date.parse(period.startDate);
+  const end = Date.parse(period.endDate);
+  for (let day = start; day <= end; day += 86400000) {
+    if (result) await wait(jitter(nextPageDelay[0], nextPageDelay[1] + 1));
+    const date = new Date(day).toISOString().slice(0, 10);
+    result = await readAlimamaReportWindow({
+      reportType, period:{...period,startDate:date,endDate:date},
+    }, read, deps);
+    days.push(...result.data.days);
+    operationIds.push(...result.pagination.operationIds);
+    rowCount += result.data.rowCount;
+    pageCount += result.pagination.pageCount;
+  }
+  return {...result,period,data:{rowCount,days},
+    pagination:{...result.pagination,pageCount,operationIds}};
+}
+
+async function readAlimamaReportWindow({reportType, period}, read, deps) {
+  const reportSpec = reports[reportType];
+  const {dimensions, queryDomains, requiredIds, rowKey, filters,
+    pageSize:initialPageSize = commonReport.pageSize, fallbackPageSize, countEveryPage = false} = reportSpec;
+  let pageSize = initialPageSize;
+  let pageCount = 0;
+  const wait = deps.wait ?? pause;
+  const jitter = deps.randomInt ?? randomInt;
   const days = new Map();
   const identities = new Set();
   const operationIds = [];
   let result, rowCount;
   const readPage = async offset => {
     const selected = await read({
-      ...commonReport,...filters,rptType:reportType,queryDomains,
+      ...commonReport,...filters,rptType:reportType,queryDomains,pageSize,
       startTime:period.startDate, endTime:period.endDate, offset,
-      byPageWithoutCount:offset > 0,
+      byPageWithoutCount:offset > 0 && !countEveryPage,
     });
     if (selected.data?.info?.ok !== true || !Array.isArray(selected.data.data?.list)) {
       throw fail('BUSINESS_RESPONSE_INVALID', 'Alimama did not return a successful report page',
@@ -100,7 +145,7 @@ export async function readAlimamaDailyReport({reportType, period}, read, deps = 
     operationIds.push(selected.operationId);
     return selected;
   };
-  for (let offset = 0; offset === 0 || offset < rowCount; offset += pageSize) {
+  for (let offset = 0; offset === 0 || offset < rowCount;) {
     if (offset > 0) await wait(jitter(nextPageDelay[0], nextPageDelay[1] + 1));
     result = await readPage(offset);
     let report = result.data.data;
@@ -110,15 +155,25 @@ export async function readAlimamaDailyReport({reportType, period}, read, deps = 
     if (!Number.isSafeInteger(rowCount) || rowCount < 0 || rowCount > 2147483647) {
       throw invalid('Alimama did not return a valid total row count');
     }
-    const expected = Math.min(pageSize, rowCount - offset);
-    if (report.list.length !== expected) {
+    const checkCount = offset === 0 || countEveryPage;
+    const expected = () => Math.min(pageSize, rowCount - offset);
+    const inconsistent = () => report.list.length !== expected() || (checkCount && report.count !== rowCount);
+    const retry = async () => {
       await wait(jitter(incompletePageRetryDelay[0], incompletePageRetryDelay[1] + 1));
       result = await readPage(offset);
       report = result.data.data;
+    };
+    if (inconsistent()) await retry();
+    if (inconsistent() && fallbackPageSize && pageSize > fallbackPageSize) {
+      pageSize = fallbackPageSize;
+      await retry();
     }
-    if (report.list.length !== expected || (offset === 0 && report.count !== rowCount)) {
+    if (checkCount && report.count !== rowCount) {
+      throw invalid('Alimama changed the reported row count at offset ' + offset);
+    }
+    if (report.list.length !== expected()) {
       throw invalid('Alimama report page at offset ' + offset + ' returned ' +
-        report.list.length + ' rows, expected ' + expected + ' for the original total of ' + rowCount);
+        report.list.length + ' rows, expected ' + expected() + ' for the original total of ' + rowCount);
     }
     for (const row of report.list) {
       const date = row?.thedate;
@@ -134,6 +189,9 @@ export async function readAlimamaDailyReport({reportType, period}, read, deps = 
       if (!days.has(date)) days.set(date, []);
       days.get(date).push(row);
     }
+    pageCount += 1;
+    if (rowCount === 0) break;
+    offset += report.list.length;
   }
   return {
     ...result,
@@ -144,6 +202,6 @@ export async function readAlimamaDailyReport({reportType, period}, read, deps = 
       rowCount,
       days:[...days.keys()].sort().map(date => ({date, rows:days.get(date)})),
     },
-    pagination:{pageSize, pageCount:Math.max(1, Math.ceil(rowCount / pageSize)), operationIds},
+    pagination:{pageSize:initialPageSize,pageCount,operationIds},
   };
 }
