@@ -99,13 +99,20 @@ export function normalizeItemMedia(state, itemId) {
     })),
   })) ?? null;
   const skus = (state.skus ?? []).map(sku => {
+    const skuId = String(sku.skuId);
+    const price = state.skuPrices?.[skuId];
     const options = String(sku.propPath ?? '').split(';').filter(Boolean).map(pair => {
       const [pid, vid] = pair.split(':');
       const property = properties?.find(entry => entry.pid === pid);
       const value = property?.values.find(entry => entry.vid === vid);
       return {pid, vid, property: property?.name ?? null, name: value?.name ?? null, imageUrl: value?.imageUrl ?? null};
     });
-    return {skuId: String(sku.skuId), propPath: sku.propPath, options, imageUrls: options.map(option => option.imageUrl).filter(Boolean)};
+    return {
+      skuId, propPath: sku.propPath, options,
+      imageUrls: options.map(option => option.imageUrl).filter(Boolean),
+      ...(price?.quoted ? {price: price.quoted, priceLabel: price.quotedLabel} : {}),
+      ...(price?.paid ? {paidPrice: price.paid} : {}),
+    };
   });
   const records = [];
   const videos = Array.isArray(state.videos) ? state.videos : null;
@@ -155,7 +162,7 @@ export function readDescription(text, itemId) {
   return {images, sourceComponent:[...new Set(nodes.map(node => node.key))].join(',')};
 }
 
-function pageState(itemId) {
+export function pageState(itemId) {
   const text = document.body?.innerText ?? '';
   const hosts = ['item.taobao.com', 'detail.tmall.com'];
   if (hosts.includes(location.hostname) &&
@@ -168,12 +175,27 @@ function pageState(itemId) {
   if (!result?.item) return {limited};
   const pick = (source, names) => Object.fromEntries(names.map(name => [name, source?.[name]]));
   const videos = result.componentsVO?.headImageVO?.videos;
+  const sku2info = result.skuCore?.sku2info;
+  const skuPrices = sku2info ? Object.fromEntries(Object.entries(sku2info).map(([skuId, info]) => {
+    const prices = [info?.subPrice, info?.price].filter(price => {
+      const value = typeof price?.priceText === 'string' ? price.priceText.trim() : '';
+      return value && !/^0+(?:\.0+)?$/.test(value);
+    });
+    const paid = prices.find(price => price.priceTitle === '到手价');
+    const quoted = prices.find(price => price.priceTitle !== '到手价');
+    return [skuId, {
+      paid: paid?.priceText ?? null,
+      quoted: quoted?.priceText ?? null,
+      quotedLabel: quoted?.priceTitle ?? null,
+    }];
+  })) : null;
   return {
     limited,
     item: pick(result.item, ['itemId','title','images']),
     shop: pick(result.seller, ['shopName','shopId']),
     props: result.skuBase?.props?.map(p => ({...pick(p,['pid','name']), values:p.values?.map(v=>pick(v,['vid','name','image']))})),
     skus: result.skuBase?.skus?.map(sku=>pick(sku,['skuId','propPath'])),
+    skuPrices,
     videos: Array.isArray(videos) ? videos.map(v => typeof v === 'string' ? v :
       pick(v,['url','videoUrl','videoPlayUrl','playUrl','videoThumbnailURL','coverUrl','videoCover','cover','picUrl'])) : null,
   };

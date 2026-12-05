@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {runInNewContext} from 'node:vm';
 import {parse} from '../lib/cli.mjs';
-import {firstSearchProductLink, improvesCoverage, isProductUrl, normalizeItemMedia, productUrlFromSearchLanding, readDescription, shouldSearch, titleSearchUrl, waitForStoreTransition} from '../lib/data/taobao/item-media.mjs';
+import {firstSearchProductLink, improvesCoverage, isProductUrl, normalizeItemMedia, pageState, productUrlFromSearchLanding, readDescription, shouldSearch, titleSearchUrl, waitForStoreTransition} from '../lib/data/taobao/item-media.mjs';
 
 const itemId = '100000000001';
 const image = n => 'https://img.alicdn.com/' + n + '.jpg';
@@ -90,6 +91,52 @@ test('item media keeps image and video order and maps SKU images to their option
   assert.equal(normalizeItemMedia({...state, videos:[]}, itemId).mainVideos.status, 'absent');
   assert.equal(normalizeItemMedia({...state, videos:null}, itemId).mainVideos.status, 'unavailable');
   assert.throws(() => normalizeItemMedia(state, '2'), {code:'ITEM_ID_MISMATCH'});
+});
+
+test('item media reads observed prices from serialized page state by SKU ID', () => {
+  const sku = skuId => ({skuId, propPath:'1:5'});
+  const quoted = {priceText:'9.89', priceTitle:'店铺优惠后'};
+  const paid = {priceText:'8.80', priceTitle:'到手价'};
+  const res = {
+    item:{itemId},
+    skuBase:{props:[{pid:1, name:'颜色', values:[{vid:5, name:'白色', image:image(5)}]}],
+      skus:[sku(12), sku('11'), sku(13), sku(14), sku(15), sku(16), sku(17), sku(18)]},
+    skuCore:{sku2info:{
+      0:{price:quoted, subPrice:paid},
+      11:{price:quoted, subPrice:paid},
+      12:{price:paid, subPrice:quoted},
+      13:{price:quoted},
+      14:{price:paid, subPrice:{...paid, priceText:''}},
+      15:{price:{priceText:'12.00'}},
+      16:{price:{...quoted, priceText:'0.00'}, subPrice:{...paid, priceText:' '}},
+      17:null,
+    }},
+  };
+  const evaluate = () => JSON.parse(JSON.stringify(runInNewContext(
+    '(' + pageState.toString() + ')(' + JSON.stringify(itemId) + ')', {
+      document:{body:{innerText:''}},
+      location:new URL('https://item.taobao.com/item.htm?id=' + itemId), URL,
+      window:{__ICE_APP_CONTEXT__:{loaderData:{home:{data:{res}}}}},
+    },
+  )));
+  const mediaFields = {
+    propPath:'1:5', options:[{pid:'1', vid:'5', property:'颜色', name:'白色', imageUrl:image(5)}],
+    imageUrls:[image(5)],
+  };
+  const displayed = {price:'9.89', priceLabel:'店铺优惠后'};
+  assert.deepEqual(normalizeItemMedia(evaluate(), itemId).detail.skus, [
+    {skuId:'12', ...mediaFields, ...displayed, paidPrice:'8.80'},
+    {skuId:'11', ...mediaFields, ...displayed, paidPrice:'8.80'},
+    {skuId:'13', ...mediaFields, ...displayed},
+    {skuId:'14', ...mediaFields, paidPrice:'8.80'},
+    {skuId:'15', ...mediaFields, price:'12.00', priceLabel:null},
+    {skuId:'16', ...mediaFields},
+    {skuId:'17', ...mediaFields},
+    {skuId:'18', ...mediaFields},
+  ]);
+  delete res.skuCore;
+  assert.deepEqual(normalizeItemMedia(evaluate(), itemId).detail.skus,
+    res.skuBase.skus.map(({skuId}) => ({skuId:String(skuId), ...mediaFields})));
 });
 
 test('description collection follows layout and stops on platform restrictions', () => {

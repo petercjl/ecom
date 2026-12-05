@@ -7,7 +7,7 @@
   ],
   "commandContracts": {
     "item media": {
-      "description": "Collect ordered product media. With an item ID alone, try the short URL first. If coverage is incomplete, search Taobao with the product title, open the first product card, and retry the requested item using mi_id from the landing page.",
+      "description": "Collect ordered product media and any observed SKU prices. With an item ID alone, try the short URL first. If coverage is incomplete, search Taobao with the product title, open the first product card, and retry the requested item using mi_id from the landing page.",
       "options": {
         "--container": {
           "type": "string",
@@ -46,7 +46,7 @@
         "status": "completed or partial",
         "coverage": "Counts and coverage for main images, videos, description images, and SKU images",
         "targetId": "Native CDP target bound to the selected container",
-        "output": "New private JSON report"
+        "output": "New private JSON report. Each detail.skus entry includes price (displayed price text) and priceLabel (its platform title or null) when a displayed price is observed, and paidPrice (price text titled 到手价) when observed. Unobserved prices are omitted."
       }
     },
     "cdp endpoint": {
