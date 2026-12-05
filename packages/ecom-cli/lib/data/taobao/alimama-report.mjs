@@ -15,7 +15,6 @@ const commonReport = {
   havingList:[],
   unifyType:'zhai',
   effectEqual:15,
-  splitType:'day',
   queryFieldIn:[
     'adPv', 'click', 'charge', 'ctr', 'ecpc', 'alipayInshopAmt', 'alipayInshopNum',
     'cvr', 'cartInshopNum', 'itemColInshopNum', 'shopColDirNum', 'colNum', 'itemColInshopCost',
@@ -142,25 +141,41 @@ const reports = {
     },
     pageSize:20,
   },
+  real_time:{
+    name:'万相台-报表-实时报表-实时数据明细',
+    aliases:['万相台实时报表', '万相台实时数据明细', '万相台实时分小时报表'],
+    dimensions:['scene', 'campaign', 'date', 'original_scene'],
+    queryDomains:['scene', 'campaign', 'date', 'original_scene'],
+    requiredIds:['sceneId', 'campaignId', 'originalSceneId'],
+    rowKey:['sceneId', 'campaignId', 'originalSceneId'],
+    filters:{from:undefined, fromRealTime:true, needCountAccelerate:false, effectEqual:undefined},
+    pageSize:20,
+    grain:'hour',
+    countEveryPage:true,
+  },
 };
 
 export const alimamaReportPageQueries = Object.fromEntries(
-  Object.entries(reports).map(([reportType, {name, aliases, dimensions, pageSize = commonReport.pageSize, fallbackPageSize, countEveryPage = false, partitionByDay = false}]) => [reportType, {
-    name, aliases, reportType, dimensions, grain:'day',
-    mode:'Select --report and --date or --start-date and --end-date on sycm run',
+  Object.entries(reports).map(([reportType, {name, aliases, dimensions, grain = 'day', pageSize = commonReport.pageSize, fallbackPageSize, countEveryPage = false, partitionByDay = false}]) => [reportType, {
+    name, aliases, reportType, dimensions, grain,
+    mode:reportType === 'real_time'
+      ? 'Select --report real_time for hourly detail for today in Asia/Shanghai. The --date option is optional.'
+      : 'Select --report and --date or --start-date and --end-date on sycm run',
     paging:{pageSize,countEveryPage,nextPageDelayMs:nextPageDelay,
       incompletePageRetryDelayMs:incompletePageRetryDelay,...(partitionByDay?{dateWindow:'day',fallbackPageSize}:{})},
   }]),
 );
 const isDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
   new Date(value).toJSON()?.slice(0, 10) === value;
+const shanghaiToday = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Shanghai'});
+const hourTimestamp = /^\d{4}-\d{2}-\d{2} (?:[01]\d|2[0-3]):00$/;
 
 export function alimamaRegisteredReportQuery(options) {
   if (!['report', 'date', 'start-date', 'end-date'].some(flag => Object.hasOwn(options, flag))) return;
   if (options.operation !== alimamaReportOperation || Object.hasOwn(options, 'params-json') ||
       options['recover-login']) {
     throw fail('INVALID_ARGUMENT',
-      'Report and date flags select a daily detail mode of alimama.report and cannot be combined with --params-json or --recover-login');
+      'Report and date flags select a detail mode of alimama.report and cannot be combined with --params-json or --recover-login');
   }
   const reportType = options.report ?? 'item_promotion';
   if (!Object.hasOwn(reports, reportType)) {
@@ -168,6 +183,13 @@ export function alimamaRegisteredReportQuery(options) {
   }
   const single = Object.hasOwn(options, 'date');
   const hasRange = Object.hasOwn(options, 'start-date') || Object.hasOwn(options, 'end-date');
+  if (reportType === 'real_time') {
+    const today = shanghaiToday.format(new Date());
+    if (!options.container?.trim() || hasRange || (single && options.date !== today)) {
+      throw fail('INVALID_ARGUMENT', 'Realtime detail requires --container and accepts only today in Asia/Shanghai as --date');
+    }
+    return {reportType, period:{startDate:today, endDate:today, timezone:'Asia/Shanghai', grain:'hour'}};
+  }
   const startDate = single ? options.date : options['start-date'];
   const endDate = single ? options.date : options['end-date'];
   if (!options.container?.trim() || (single && hasRange) ||
@@ -178,7 +200,7 @@ export function alimamaRegisteredReportQuery(options) {
   return {reportType, period:{startDate, endDate, timezone:'Asia/Shanghai', grain:'day'}};
 }
 
-export async function readAlimamaDailyReport({reportType, period}, read, deps = {}) {
+export async function readAlimamaReport({reportType, period}, read, deps = {}) {
   const query = {reportType, period};
   if (!reports[reportType].partitionByDay || period.startDate === period.endDate) {
     return readAlimamaReportWindow(query, read, deps);
@@ -211,6 +233,7 @@ async function readAlimamaReportWindow({reportType, period}, read, deps) {
   const reportSpec = reports[reportType];
   const {dimensions, queryDomains, requiredIds, rowKey, filters,
     pageSize:initialPageSize = commonReport.pageSize, fallbackPageSize, countEveryPage = false} = reportSpec;
+  const hourly = period.grain === 'hour';
   let pageSize = initialPageSize;
   let pageCount = 0;
   const wait = deps.wait ?? pause;
@@ -223,6 +246,7 @@ async function readAlimamaReportWindow({reportType, period}, read, deps) {
     const selected = await read({
       ...commonReport,...filters,rptType:reportType,queryDomains,pageSize,
       startTime:period.startDate, endTime:period.endDate, offset,
+      splitType:period.grain,
       byPageWithoutCount:offset > 0 && !countEveryPage,
     });
     if (selected.data?.info?.ok !== true || !Array.isArray(selected.data.data?.list)) {
@@ -263,12 +287,14 @@ async function readAlimamaReportWindow({reportType, period}, read, deps) {
         report.list.length + ' rows, expected ' + expected() + ' for the original total of ' + rowCount);
     }
     for (const row of report.list) {
-      const date = row?.thedate;
+      const timestamp = row?.thedate;
+      const date = hourly && typeof timestamp === 'string' ? timestamp.slice(0, 10) : timestamp;
       if (!isDate(date) || date < period.startDate || date > period.endDate ||
+          (hourly && !hourTimestamp.test(timestamp)) ||
           requiredIds.some(field => row[field] === undefined || row[field] === null || row[field] === '')) {
         throw invalid('Alimama returned a row outside the requested date or without a required dimension ID');
       }
-      const identity = JSON.stringify([date, ...rowKey.map(field => String(row[field] ?? ''))]);
+      const identity = JSON.stringify([timestamp, ...rowKey.map(field => String(row[field] ?? ''))]);
       if (identities.has(identity)) {
         throw invalid('Alimama returned a duplicate dimension row for ' + date);
       }

@@ -2032,12 +2032,12 @@
         },
         "--report": {
           "type": "string",
-          "enum": ["item_promotion", "crowd", "area", "campaign", "account", "creative", "adgroup", "bidword", "other_promotion", "coupon"],
-          "description": "Select an Alimama daily detail report on --operation alimama.report. Dates alone select item_promotion."
+          "enum": ["item_promotion", "crowd", "area", "campaign", "account", "creative", "adgroup", "bidword", "other_promotion", "coupon", "real_time"],
+          "description": "Select an Alimama detail report on --operation alimama.report. Dates alone select item_promotion. real_time defaults to today's hourly detail in Asia/Shanghai."
         },
         "--date": {
           "type": "string",
-          "description": "Select Alimama daily report detail with --operation alimama.report and a single YYYY-MM-DD date."
+          "description": "Select Alimama report detail with a single YYYY-MM-DD date. For real_time, this is optional and must be today in Asia/Shanghai."
         },
         "--start-date": {
           "type": "string",

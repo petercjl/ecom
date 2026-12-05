@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {fail,exists,privatePath,writeNew} from '../../common.mjs';
 import {discover,requestInConnection,registeredReadInConnection,openBusinessPageInConnection,callMailbox,readMailbox,resolveContainer,inspectInConnection} from '../../browser/session.mjs';
-import {alimamaReportOperation,alimamaReportPageQueries,alimamaRegisteredReportQuery,readAlimamaDailyReport} from './alimama-report.mjs';
+import {alimamaReportOperation,alimamaReportPageQueries,alimamaRegisteredReportQuery,readAlimamaReport} from './alimama-report.mjs';
 import {openDesktopShop} from '../../login/open-shop.mjs';
 import {listOperations,operationRegistry,getService,validateOperationParams} from '../../sycm-vendor/operation-registry.mjs';
 import {businessCapabilities,mutationCapabilities} from '../../sycm-vendor/business-capabilities.mjs';
@@ -271,7 +271,7 @@ export async function runRead(options,deps={}) {
     const listed=await (deps.list??readMailbox)(connection);
     const container=resolveContainer(listed.containers,options.container);
     const selected={...options,container:container.id};
-    return readAlimamaDailyReport(query,params=>
+    return readAlimamaReport(query,params=>
       readRegisteredOperation(op,browserOperation,params,null,connection,selected,deps),deps);
   }
   const params=paramsObject(options['params-json']);

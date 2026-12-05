@@ -8,6 +8,7 @@ const options = {operation:'alimama.report', container:target.name};
 const period = {'start-date':'2026-11-27', 'end-date':'2026-11-28'};
 const sample = (id, date) => ({promotionId:id, campaignId:53, thedate:date, charge:0});
 const page = (count, list) => ({info:{ok:true}, data:{count, list}});
+const today = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Shanghai'}).format(new Date());
 
 function reportFixture(pages, reportType = 'item_promotion') {
   const connection = {endpoint:{businessReadProtocol:1, businessRouteProtocol:1}};
@@ -34,7 +35,7 @@ function reportFixture(pages, reportType = 'item_promotion') {
       assert.equal(route.path, '/report/query.json');
       assert.equal(route.method, 'POST');
       assert.equal(hash, undefined);
-      assert.equal(params.byPageWithoutCount, params.offset > 0 && !['area','creative'].includes(reportType));
+      assert.equal(params.byPageWithoutCount, params.offset > 0 && !['area','creative','real_time'].includes(reportType));
       assert.equal(params.rptType, reportType);
       if (reportType === 'crowd') {
         assert.deepEqual(params.queryDomains, ['crowd','promotion','date','campaign','adgroup']);
@@ -71,6 +72,12 @@ function reportFixture(pages, reportType = 'item_promotion') {
           'newItemColInshopUv','newAlipayInshopAmt','newCtr','newCvr','newRoi',
           'adPv','click','charge','ctr','ecpc',
         ]);
+      } else if (reportType === 'real_time') {
+        assert.deepEqual(params.queryDomains, ['scene','campaign','date','original_scene']);
+        assert.equal(params.fromRealTime, true);
+        assert.equal(params.needCountAccelerate, false);
+        assert.equal(params.from, undefined);
+        assert.equal(params.effectEqual, undefined);
       } else if (reportType === 'campaign' || reportType === 'account') {
         assert.deepEqual(params.queryDomains, [reportType === 'account' ? 'scene' : 'campaign', 'date']);
         assert.equal(Object.hasOwn(params, 'subPromotionTypes'), false);
@@ -79,12 +86,15 @@ function reportFixture(pages, reportType = 'item_promotion') {
         assert.deepEqual(params.queryDomains, ['promotion', 'campaign', 'date']);
         assert.deepEqual(params.subPromotionTypes, ['ITEM']);
       }
-      assert.equal(params.splitType, 'day');
+      assert.equal(params.splitType, reportType === 'real_time' ? 'hour' : 'day');
       if (reportType === 'area') assert.ok([100,20].includes(params.pageSize));
       else if (reportType === 'bidword') assert.equal(params.pageSize, 100);
-      else assert.equal(params.pageSize, ['campaign', 'account', 'creative', 'adgroup', 'other_promotion', 'coupon'].includes(reportType) ? 20 : 40);
+      else assert.equal(params.pageSize, ['campaign', 'account', 'creative', 'adgroup', 'other_promotion', 'coupon', 'real_time'].includes(reportType) ? 20 : 40);
       requestedPageSizes.push(params.pageSize);
-      if (reportType === 'area' && !options.date) {
+      if (reportType === 'real_time') {
+        assert.equal(params.startTime, today);
+        assert.equal(params.endTime, today);
+      } else if (reportType === 'area' && !options.date) {
         assert.equal(params.startTime, params.endTime);
         assert.ok(params.startTime >= options['start-date'] && params.endTime <= options['end-date']);
       } else {
@@ -117,7 +127,7 @@ test('registered report advertises the fixed product mode and accepts only a com
   assert.deepEqual(operation.pageQuery.dimensions, ['product','campaign','date']);
   assert.equal(operation.pageQuery.grain, 'day');
   assert.equal(parse([...args, '--report', 'crowd', '--date', '2026-12-03']).options.report, 'crowd');
-  assert.deepEqual(Object.keys(operation.pageQueries), ['item_promotion','crowd','area','campaign','account','creative','adgroup','bidword','other_promotion','coupon']);
+  assert.deepEqual(Object.keys(operation.pageQueries), ['item_promotion','crowd','area','campaign','account','creative','adgroup','bidword','other_promotion','coupon','real_time']);
   assert.deepEqual(operation.pageQueries.account.dimensions, ['scene','date']);
   assert.deepEqual(operation.pageQueries.creative.dimensions, ['creative','promotion','date','campaign']);
   assert.equal(operation.pageQueries.creative.paging.countEveryPage, true);
@@ -125,6 +135,8 @@ test('registered report advertises the fixed product mode and accepts only a com
   assert.deepEqual(operation.pageQueries.bidword.dimensions, ['word','date','campaign','adgroup']);
   assert.deepEqual(operation.pageQueries.other_promotion.dimensions, ['content','date','campaign']);
   assert.deepEqual(operation.pageQueries.coupon.dimensions, ['adgroup','coupon','date','campaign']);
+  assert.deepEqual(operation.pageQueries.real_time.dimensions, ['scene','campaign','date','original_scene']);
+  assert.equal(operation.pageQueries.real_time.grain, 'hour');
   assert.deepEqual(operation.pageQueries.crowd.dimensions, ['crowd','promotion','date','campaign','adgroup']);
 });
 
@@ -208,6 +220,29 @@ test('coupon mode reads all pages and preserves distinct benefit types for an ad
     {date:older.thedate,rows:[older]},
     {date:period['end-date'],rows:[...recent,otherType]},
   ]});
+});
+
+test('realtime mode is today-only, keeps hourly rows distinct and verifies the final page', async () => {
+  const args = ['sycm','run','--operation','alimama.report','--report','real_time','--container',target.name];
+  assert.equal(parse(args).options.report, 'real_time');
+  assert.equal(parse([...args,'--date',today]).options.date, today);
+  assert.throws(() => parse([...args,'--date','2020-01-01']), {code:'INVALID_ARGUMENT'});
+  assert.throws(() => parse([...args,'--start-date',today,'--end-date',today]), {code:'INVALID_ARGUMENT'});
+
+  const row = (hour, originalSceneId = 17) => ({
+    hourId:hour,thedate:`${today} ${String(hour).padStart(2,'0')}:00`,
+    sceneId:12,campaignId:53,originalSceneId,charge:0,
+  });
+  const recent = Array.from({length:20}, (_, index) => row(index));
+  const tail = [row(20),row(0,18)];
+  const fixture = reportFixture([page(22,recent),page(22,tail)], 'real_time');
+  const report = await runRead({...options,report:'real_time'}, fixture);
+  assert.deepEqual(fixture.events, [['read',0],['jitter',1000,2001],['wait',1437],['read',20]]);
+  assert.deepEqual(report.period, {startDate:today,endDate:today,timezone:'Asia/Shanghai',grain:'hour'});
+  assert.equal(report.pagination.pageCount, 2);
+  assert.deepEqual(report.data, {rowCount:22,days:[{date:today,rows:[...recent,...tail]}]});
+  const invalid = reportFixture([page(1,[{...row(0),thedate:`${today} 24:00`}])], 'real_time');
+  await assert.rejects(runRead({...options,report:'real_time'}, invalid), {code:'BUSINESS_RESPONSE_INVALID'});
 });
 
 test('account mode reads the last scene page and keeps the same scene across days', async () => {
