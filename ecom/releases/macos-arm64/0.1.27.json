@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "version": "0.1.27",
+  "packageName": "@lumyne/ecom-macos-arm64",
+  "channel": "latest",
+  "platform": "darwin",
+  "arch": "arm64",
+  "bundleId": "app.ecom.browser",
+  "appName": "Ecom.app",
+  "updateProtocol": 1,
+  "signing": "ad-hoc",
+  "notarized": false,
+  "updatePublicKey": "ahd1tamE/aHprv7mYpYLjW2p/4AKHKqb3mwjD2GL4FI=",
+  "sourceRevision": "d0006cddbd55c9ef076edbae25bfed4d33e82305",
+  "archive": "Ecom.tar.xz",
+  "archiveSha256": "05b081585a53d40a04027b8294b907aef5676d274bd29d9143e92f86f2ede4ad",
+  "archiveBytes": 132847304,
+  "releaseSignature": "bruFNBCbU7tWoLNsAaqkyhGoZXUNtJuPQYE1GXgjoK0xPIDqvewrM+GGiPGpwc7AGHPdtE6DrEQutdQOzsiHAQ==",
+  "tarball": "lumyne-ecom-macos-arm64-0.1.27.tgz",
+  "tarballSha256": "d3bbe0f70497cf36b68b2867aea3bbce3d82fafed002b3db9c8a3f88a0254394",
+  "buildEnvironment": {
+    "node": "v24.22.2",
+    "xcode": "Xcode 26.5",
+    "sdk": "26.5",
+    "argsSha256": "ce4d1d096da68075b214324a728bd98bbcb337fc377fb012a20f196e6d5a2401"
+  },
+  "updaterSelfTest": true,
+  "localUpdateRecoveryVerified": true,
+  "codesignVerified": true,
+  "nativeSmokeTest": true,
+  "updateRoundTripVerified": false,
+  "published": false,
+  "integrity": "sha512-sRtg1uZBuW2xc9dmI2a1v1M+VzWIrH7I8C+ZfSKcCnQxG/w+aUpSFtbzJUm3sPihecIy0wAu6ZJUOMB4ep4hhg==",
+  "tarballBytes": 132873600,
+  "devValidation": {
+    "verified": true,
+    "sourceRevision": "d0006cddbd55c9ef076edbae25bfed4d33e82305",
+    "evidencePath": "docs/ecom/release-evidence/mac-dev-agent-workflows-0.1.27.md"
+  },
+  "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.27.md"
+}
