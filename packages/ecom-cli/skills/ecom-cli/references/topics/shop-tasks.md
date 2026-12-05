@@ -1,6 +1,6 @@
 # Shop web tasks
 
-Use this branch when the caller supplies a shop, a page and the webpage actions they authorize. Use the installed Skill's own CLI and an Ecom instance that supports `shopTaskProtocol: 1` and `shopTaskPanelProtocol: 1` for the panel workflow. Its page actions cover supported controls in the top document on the starting origin.
+Use this branch when the caller supplies a shop, a page and the webpage actions they authorize. Use the installed Skill's own CLI and an Ecom instance that supports `shopTaskProtocol: 1` and `shopTaskPanelProtocol: 1` for the panel workflow. Page actions use the authorized task tab on its starting origin. Snapshot, click and fill also support an explicitly selected iframe on a compatible browser.
 
 ## 1. Open the task in the selected shop
 
@@ -53,6 +53,32 @@ On compatible builds, `task click` and the click in `task query` check that the 
 | `TASK_ELEMENT_STALE` or `TASK_SNAPSHOT_STALE` | After a redraw or snapshot expiry, take a new snapshot in the original task tab. Match the control's name, role and page context, then choose its new ref. |
 
 When `executed=false`, the refused click was not sent. After the blocker clears, use a fresh snapshot and recheck the intended control before clicking. If the result is uncertain, reconcile the prior operation and observed page before any retry.
+
+### Discover and operate an iframe
+
+Use this branch when a requested control is inside an iframe. Check that `capabilities --json` exposes `task frames` and `--frame` on `task snapshot`, `task click` and `task fill`. The selected browser requires `shopTaskFramesProtocol: 1`. A `BROWSER_UPGRADE_REQUIRED` reply calls for a compatible browser.
+
+1. Confirm the same instance, task, container and selected tab. Run `task frames --instance INSTANCE --task-id TASK --json`. Match a ready entry by its `name`, `origin`, `parentFrameId` and page context. `parentFrameId=null` identifies a direct child. Supported same-origin and cross-origin frames use the same workflow. If the list is truncated or multiple frames match, reconcile the intended target before acting. When switching the selected task tab, list the new tab's frames again.
+2. Pass the same `--frame FRAME_ID` to snapshot, click and fill. Verify the returned `frameId` and `frameOrigin` before acting. Use the latest `snapshotId` and a ref from that frame and document. After each accepted action, take a new snapshot and read back the result. Click visibility and hit testing use the selected frame's document. Use the top-document workflow for `task query` and `task wait`.
+
+```text
+task frames --instance INSTANCE --task-id TASK --json
+task snapshot --instance INSTANCE --task-id TASK --frame FRAME_ID --json
+task fill --instance INSTANCE --task-id TASK --frame FRAME_ID --snapshot-id SNAPSHOT --ref REF --params-json '{"value":"example"}' --json
+task click --instance INSTANCE --task-id TASK --frame FRAME_ID --snapshot-id NEW_SNAPSHOT --ref NEW_REF --json
+```
+
+Compare the error receipt with `task status` and **Agent tasks** for the same shop, task and tab. Match the reported `frameId` and `frameStatus` to the panel's frame and explanation.
+
+| Blocker | Recovery |
+| --- | --- |
+| `TASK_FRAME_CHANGED`, `TASK_SNAPSHOT_STALE` or `TASK_ELEMENT_STALE` | Re-list the frames in the original task tab, confirm the current frame and its origin, then take a new snapshot and find the control again. Reloading invalidates the old document's refs, even when its frame ID stays the same. |
+| `TASK_FRAME_NOT_FOUND` or `TASK_FRAME_TARGET_MISMATCH` | Check the task, selected tab and frame membership. Take a snapshot in the intended frame before acting. |
+| `TASK_FRAME_NOT_READY` or `TASK_PAGE_NOT_READY` | Wait for the frame or page to be ready, then re-list the frames and take a snapshot. |
+| `TASK_FRAME_SANDBOXED`, `TASK_FRAME_UNSUPPORTED_ORIGIN` or `TASK_FRAME_CONTAINER_MISMATCH` | Report the browser restriction and keep the operation paused. Use the human handoff if the authorized workflow needs a user action. |
+| `TASK_CLICK_DISABLED`, `TASK_CLICK_NOT_VISIBLE` or `TASK_CLICK_OBSCURED` | Check the control inside the named frame, resolve its prerequisite or blocker, then take a fresh snapshot in that frame. |
+
+An error with `executed=false` confirms that the action was refused. If an action may have executed, reconcile the current frame and page result before another click or fill. Return to the task's normal result verification after recovering the frame.
 
 ### Run a query and wait for the result
 
