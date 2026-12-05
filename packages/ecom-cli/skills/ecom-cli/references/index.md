@@ -13,6 +13,7 @@
 - [万相台营销场景报表](topics/alimama-account-report.md) for complete daily marketing scene details.
 - [万相台创意报表](topics/alimama-creative-report.md) for complete daily details by creative, promotion subject and campaign.
 - [万相台单元报表](topics/alimama-adgroup-report.md) for complete daily keyword-promotion details by ad group and campaign.
+- [万相台关键词报表](topics/alimama-bidword-report.md) for complete daily keyword and word package details by campaign and ad group.
 - [万相台商品物料首次上架时间](queries/alimama-item-first-listed.md) for the explicitly requested date shown in 观数「智能选款」.
 - [拼多多商品概况](queries/pinduoduo-product-overview.md) for shop product totals and trend for a date or an inclusive range.
 - [Registered business reads and shop identity](sycm.md) for other supported business operations.

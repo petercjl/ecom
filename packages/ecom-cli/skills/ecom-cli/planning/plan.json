@@ -1,61 +1,61 @@
 {
   "language": "zh-CN",
-  "title": "ecom-cli 配套 Skill · 店铺任务 iframe 操作",
-  "summary": "在指定店铺任务的标签内发现 iframe，显式绑定目标框架，执行快照、点击、填表，并按原生结果处理卡点。",
-  "revision": 26,
+  "title": "Ecom CLI 配套 Skill · 万相台关键词分日报表",
+  "summary": "在统一万相台报表入口读取全选关键词／词包、时间、计划和单元的分日推广明细。",
+  "revision": 27,
   "status": "DELIVERED",
-  "input": "指定的 Ecom 实例、店铺任务、标签、可辨认的 iframe 及获授权的网页操作。",
-  "output": "在已核对的框架中可回读的操作结果，或与任务面板一致的卡点和恢复步骤。",
+  "input": "指定 Ecom 店铺和某一天，或包含首尾的自定义日期范围。",
+  "output": "按日期分组的单元明细、总行数和分页回执。",
+  "steps": [
+    {
+      "name": "确定店铺、关键词报表和日期",
+      "input": "店铺、报表名称、日期",
+      "work": "定位关键词数据明细及查询期间",
+      "handoff": "指定店铺、报表和日期范围",
+      "method": "在选报表时按需读取关键词报表参考。使用 alimama.report 并显式选择 bidword。",
+      "evidence": "9223 的关键词数据明细维度菜单包含关键词／词包、时间、计划和单元。",
+      "decision": "使用用户指定的单日或包含首尾日期的范围。",
+      "exception": "缺店铺或日期时补齐输入。",
+      "acceptance": "报表、店铺与日期可核对。"
+    },
+    {
+      "name": "读取关键词分日明细",
+      "input": "已选店铺和日期",
+      "work": "固定全选关键词／词包、时间、计划和单元，读取所有分页",
+      "handoff": "分日单元行与分页回执",
+      "method": "固定 queryDomains 为 word、date、campaign、adgroup，沿用关键词推广和网页参数。按首页总行数取齐明细，页间随机等待 1–2 秒，保留平均排名字段。",
+      "evidence": "浏览器正常操作中观察维度和分页请求。",
+      "decision": "使用关键词数据明细、末次点击归因及 15 天累计数据。每页 100 行，使用网页提供的页长。",
+      "exception": "平台限流、会话验证或分页持续异常时停止，依据回执按原范围恢复。",
+      "acceptance": "以统计日期、关键词／词包、计划和单元的组合校验行数。"
+    },
+    {
+      "name": "核对并交付",
+      "input": "各页明细、行数及操作 ID",
+      "work": "对照网页并交付分日明细",
+      "handoff": "可分析的关键词分日结果",
+      "method": "按日期、关键词／词包标识、计划 ID 和单元 ID 核对行数及重复项，保留原始业务字段、零值和缺项。",
+      "evidence": "商家 Chrome 页面样本以及普通模式 Ecom Dev 的真实结果。",
+      "decision": "按平台实际有明细的统计日期分组。",
+      "exception": "数据不齐时报告原生回执，区分空报表与失败。",
+      "acceptance": "结果通过单日、跨日和分页验收。"
+    }
+  ],
   "knowledgeDesign": {
     "mode": "hybrid",
     "profile": "shareable",
     "wikiAccess": "not-requested",
     "entry": "references/index.md",
     "strategyFiles": [
-      "references/topics/shop-tasks.md"
+      "references/topics/alimama-bidword-report.md"
     ]
   },
-  "steps": [
-    {
-      "name": "发现并指定 iframe",
-      "input": "已固定的实例、任务、店铺容器与当前标签。",
-      "work": "列出任务标签中的 iframe，确定用户要操作的那个框架。",
-      "handoff": "将核对过的任务、标签、框架 ID 和来源传给快照操作。",
-      "method": "按需读取店铺网页任务专题。确认运行时提供 task frames，目标浏览器支持 shopTaskFramesProtocol=1。按框架名称、origin、parentFrameId 和状态核对目标，同源与受支持的跨域框架使用同一流程。",
-      "evidence": "CLI 的 task frames 参数与回执、原生框架绑定和 macOS Ecom Dev 双店铺实测。",
-      "decision": "只有能唯一识别且就绪的框架进入下一步。切换任务标签后重新列出该标签的框架。",
-      "exception": "框架未出现、列表截断、归属有歧义或状态受限时，回查同一任务和标签。必要时由用户确认目标或处理安全限制。",
-      "acceptance": "两店各自识别一个同源和一个不同回环主机名的跨域框架，四个框架的 ID 和来源均正确。"
-    },
-    {
-      "name": "在指定 iframe 取快照并操作",
-      "input": "明确的框架 ID、页面控件和操作授权。",
-      "work": "从该框架取快照，按用户任务点击或填写普通字段，并回读结果。",
-      "handoff": "已验证的操作结果，或需要恢复的具体卡点。",
-      "method": "在 task snapshot、task click 和 task fill 中都传同一个 --frame。核对返回的 frameId 和 frameOrigin。每次操作使用当前框架的新 snapshotId 和 ref，操作后重新观察。",
-      "evidence": "由浏览器绑定的任务、标签、框架和文档身份，以及框架内的可见、可用与遮挡检查。",
-      "decision": "只执行在目标框架中核对过的动作。点击已派发后仍需回读业务结果。页面查询和元素等待沿用当前顶层文档契约。",
-      "exception": "跨店框架 ID、兄弟框架快照、受限 sandbox 或禁用控件被拒绝时，从 task status 的 frameId 和 frameStatus 核对任务面板，再按实际原因定位或处理。",
-      "acceptance": "两店在四个框架完成快照、填写和点击。顶层同名控件保持原位，错误目标和不可操作控件的提示与面板一致。"
-    },
-    {
-      "name": "框架重载后恢复并核对提示",
-      "input": "旧快照、最新框架列表和浏览器错误回执。",
-      "work": "发现框架重载、替换或失效后，重新定位并继续操作。",
-      "handoff": "交付重新验证的操作结果，或以当前卡点结束这一步。",
-      "method": "遇到 TASK_FRAME_CHANGED、框架丢失或快照失效，读取 task status，重新列出框架并核对来源，再在目标框架取新的快照。将错误回执、状态和面板的对应提示一起核对。",
-      "evidence": "浏览器的文档身份校验与原生任务面板共享状态。",
-      "decision": "依据 executed 判断动作能否确定未执行。同时确认目标来源和新控件；执行结果未知时先回读再决定是否重试。",
-      "exception": "框架仍在加载时等待其就绪。来源变化、限制或目标不明时保留现状，并报告可验证的卡点。",
-      "acceptance": "A 重载跨域框架，B 重载同源框架。两店的旧快照均被拒绝，Agent 与面板提示一致，新快照均可恢复操作。"
-    }
-  ],
-  "scope": "修改 ecom-cli npm 包内配套 Skill 的入口、店铺网页任务专题、参考索引、能力描述和交付台账。沿用现有原生协议和 CLI，用本地制品同步本机默认 Codex Skill。",
-  "verification": "核对格式、知识层、可移植性、能力契约和本地制品。从更新后的默认 Skill 自带运行时，用 Ecom Dev 双店铺回环脚本验收同源、跨域、错误框架、受限控件、框架重载后的恢复和任务面板提示一致性。",
   "openDecisions": [],
+  "scope": "在现有配套 Skill 增加关键词分日报表按需入口，保持同一 CLI 与分页流程。验收后补飞书说明，截图由用户后续提供。",
+  "verification": "核对 9223 全选口径、普通模式 Ecom Dev 单日和跨日、完整分页及指标回读，检查 Skill 和打包内容。",
   "template": {
     "name": "skill-flow-explainer",
-    "version": "0.1.2",
+    "version": "0.1.1",
     "sha256": "7e7b17c3b83dd8c05e9ea1a0bc15f6f4ed427649c1aebd7313862b6d9db7a72f"
   },
   "changeHistory": [
@@ -291,6 +291,15 @@
       "change": "补充店铺任务 iframe 的发现、显式目标、快照操作和重载恢复。",
       "reason": "让 Agent 核对框架及来源，按文档身份使用元素引用，并与任务面板核对卡点。",
       "validation": "macOS Ecom Dev 原生双店铺实测覆盖同源和跨域 iframe、跨店与错用快照的拒绝、受限框架与禁用按钮、重载后的恢复和面板提示。",
+      "skillVersion": "0.8.1"
+    },
+    {
+      "revision": 27,
+      "kind": "updated",
+      "date": "2026-12-05",
+      "change": "在统一万相台报表入口增加关键词和词包分日模式。",
+      "reason": "固定关键词／词包、时间、计划和单元，保留平均排名，按首页总行数取齐分页。",
+      "validation": "macOS Ecom Dev 原生取数验证，两天 1027 行及 11 页，单日 540 行及 6 页。单日总数及网页首屏 100 行和尾页 40 行指标吻合，跨日结果中的同日指标一致。取数前后标签状态一致。",
       "skillVersion": "0.8.1"
     }
   ]
