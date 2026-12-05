@@ -168,7 +168,7 @@
       }
     },
     "task status": {
-      "description": "Read the current task owner, native target, latest monitored step and any click blocker",
+      "description": "Read the current task owner, native target, latest monitored step and download activity",
       "options": {
         "--task-id": {
           "type": "string",
@@ -201,7 +201,9 @@
         "tabTitle": "Title of the bound tab",
         "tabOpen": "Whether the bound tab remains open",
         "panelState": "running, waiting, human or completed",
-        "updatedAt": "State change time in epoch milliseconds"
+        "updatedAt": "State change time in epoch milliseconds",
+        "downloads": "On shopTaskDownloadsProtocol=1, native downloads with downloadId, taskId, containerId, original tabId, filename, status, receivedBytes, totalBytes (null if unknown) and interruptReason",
+        "downloadsTruncated": "Whether older or excess task downloads were omitted"
       }
     },
     "task snapshot": {
@@ -560,7 +562,7 @@
         "shopTaskPanelProtocol": 1
       },
       "output": {
-        "tasks": "Task receipts with shop name, tab identity and availability, panel state, and latest monitored step. Archived records have archived=true, tabOpen=false and tabId=null on browsers with shopTaskHistoryProtocol=1.",
+        "tasks": "Task receipts with shop name, tab identity and availability, panel state, latest monitored step and downloads on compatible browsers. Archived records have archived=true, tabOpen=false and tabId=null on browsers with shopTaskHistoryProtocol=1.",
         "instance": "Authenticated Ecom instance identity"
       }
     },

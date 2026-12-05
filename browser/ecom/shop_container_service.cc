@@ -21,6 +21,8 @@
 #include "base/json/json_writer.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/scoped_multi_source_observation.h"
+#include "base/scoped_observation.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/stringprintf.h"
@@ -55,6 +57,8 @@
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
+#include "components/download/public/common/download_interrupt_reasons.h"
+#include "components/download/public/common/download_item.h"
 #include "components/embedder_support/user_agent_utils.h"
 #include "components/os_crypt/async/browser/os_crypt_async.h"
 #include "components/os_crypt/async/common/encryptor.h"
@@ -65,6 +69,8 @@
 #include "components/prefs/scoped_user_pref_update.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/devtools_agent_host.h"
+#include "content/public/browser/download_item_utils.h"
+#include "content/public/browser/download_manager.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/navigation_handle_user_data.h"
@@ -110,6 +116,7 @@ using TaskReply = base::OnceCallback<void(base::DictValue)>;
 constexpr char kServiceKey[] = "ecom.shop.service";
 constexpr size_t kTaskHistoryLimit = 32;
 constexpr size_t kTaskTabLimit = 8;
+constexpr size_t kTaskDownloadLimit = 32;
 constexpr char kHome[] = "https://sycm.taobao.com/portal/home.htm";
 constexpr char kPinduoduoMerchantOrigin[] = "https://mms.pinduoduo.com/";
 constexpr char kPinduoduoLoginApi[] =
@@ -616,7 +623,9 @@ bool ApplyAppearance(const base::DictValue& request,
 }
 
 class ShopService final : public base::SupportsUserData::Data,
-                          public ProfileObserver {
+                          public ProfileObserver,
+                          public content::DownloadManager::Observer,
+                          public download::DownloadItem::Observer {
  public:
   explicit ShopService(Profile* profile) : profile_(profile) {
     MigrateLegacyPlatformPresets();
@@ -638,10 +647,84 @@ class ShopService final : public base::SupportsUserData::Data,
     pump_timer_.Stop();
     weak_.InvalidateWeakPtrs();
     loaders_.clear();
+    download_manager_.Reset();
+    download_items_.RemoveAllObservations();
     tasks_.clear();
     profile_->RemoveObserver(this);
     profile_ = nullptr;
   }
+
+  void ManagerGoingDown(content::DownloadManager*) override {
+    download_manager_.Reset();
+    download_items_.RemoveAllObservations();
+  }
+
+  void OnDownloadCreated(content::DownloadManager* manager,
+                         download::DownloadItem* item) override {
+    if (download_items_.IsObservingSource(item)) {
+      return;
+    }
+    auto* page = content::DownloadItemUtils::GetOriginalWebContents(item);
+    if (!page || page->GetBrowserContext() != profile_) {
+      return;
+    }
+    const int tab_id = TaskTabId(page);
+    if (tab_id < 0) {
+      return;
+    }
+    for (auto& [id, task] : tasks_) {
+      if (IsTerminal(task.control) || FindTaskTab(task, tab_id) != page) {
+        continue;
+      }
+      if (task.downloads.size() == kTaskDownloadLimit) {
+        auto oldest = std::ranges::find_if(task.downloads, [](const auto& record) {
+          const auto state = Field(record.GetDict(), "status");
+          return state == "completed" || state == "failed";
+        });
+        task.downloads_truncated = true;
+        if (oldest == task.downloads.end()) {
+          return;
+        }
+        auto* evicted = manager->GetDownloadByGuid(
+            Field(oldest->GetDict(), "downloadId"));
+        if (evicted && download_items_.IsObservingSource(evicted)) {
+          download_items_.RemoveObservation(evicted);
+        }
+        task.downloads.erase(oldest);
+      }
+      auto record = base::DictValue()
+                        .Set("downloadId", item->GetGuid())
+                        .Set("taskId", id)
+                        .Set("containerId", task.container_id)
+                        .Set("tabId", tab_id);
+      UpdateDownloadRecord(record, *item);
+      task.downloads.Append(std::move(record));
+      download_items_.AddObservation(item);
+      return;
+    }
+  }
+
+  void OnDownloadUpdated(download::DownloadItem* item) override {
+    for (auto& [id, task] : tasks_) {
+      for (auto& value : task.downloads) {
+        auto& record = value.GetDict();
+        if (Field(record, "downloadId") == item->GetGuid()) {
+          UpdateDownloadRecord(record, *item);
+          if (IsTerminal(task.control) &&
+              item->GetState() != download::DownloadItem::IN_PROGRESS) {
+            SaveTerminalHistory();
+          }
+          return;
+        }
+      }
+    }
+    download_items_.RemoveObservation(item);
+  }
+
+  void OnDownloadDestroyed(download::DownloadItem* item) override {
+    download_items_.RemoveObservation(item);
+  }
+
   void Run(const base::DictValue& request, Reply callback) {
     const auto method = Field(request, "method");
     if (profile_ && !profile_->IsOffTheRecord() && method == "shops.manage") {
@@ -1317,8 +1400,40 @@ class ShopService final : public base::SupportsUserData::Data,
     TaskControl control = TaskControl::kAgent;
     bool busy = false;
     bool archived = false;
+    bool downloads_truncated = false;
     std::vector<TaskTab> other_tabs;
+    base::ListValue downloads;
   };
+
+  static void UpdateDownloadRecord(base::DictValue& record,
+                                   const download::DownloadItem& item) {
+    const char* status = "in-progress";
+    const auto state = item.GetState();
+    if (state == download::DownloadItem::COMPLETE) {
+      status = "completed";
+    } else if (state == download::DownloadItem::CANCELLED ||
+               state == download::DownloadItem::INTERRUPTED) {
+      status = "failed";
+    } else if (item.IsDangerous() || item.IsInsecure()) {
+      status = "needs-review";
+    } else if (item.IsPaused()) {
+      status = "paused";
+    }
+    const auto total = item.GetTotalBytes();
+    record.Set("status", status);
+    record.Set("filename", base::UTF16ToUTF8(
+                               item.GetFileNameToReportUser().BaseName().LossyDisplayName()));
+    record.Set("receivedBytes", static_cast<double>(item.GetReceivedBytes()));
+    record.Set("totalBytes", total > 0 ? base::Value(static_cast<double>(total))
+                                       : base::Value());
+    std::string reason;
+    if (state == download::DownloadItem::CANCELLED) {
+      reason = "CANCELLED";
+    } else if (state == download::DownloadItem::INTERRUPTED) {
+      reason = download::DownloadInterruptReasonToString(item.GetLastReason());
+    }
+    record.Set("interruptReason", reason);
+  }
 
   const char* PanelState(const PageTask& task) {
     switch (task.control) {
@@ -1431,6 +1546,8 @@ class ShopService final : public base::SupportsUserData::Data,
         .Set("tabTitle", TaskTabTitle(task))
         .Set("tabOpen", TaskTabMatches(task))
         .Set("tabs", TaskTabs(task))
+        .Set("downloads", task.downloads.Clone())
+        .Set("downloadsTruncated", task.downloads_truncated)
         .Set("archived", task.archived)
         .Set("updatedAt",
              task.updated_at.InMillisecondsFSinceUnixEpochIgnoringNull())
@@ -1512,6 +1629,24 @@ class ShopService final : public base::SupportsUserData::Data,
       task.wait_status = Field(*record, "waitStatus");
       task.click_status = Field(*record, "clickStatus");
       task.failure_reason = Field(*record, "failureReason");
+      if (const auto* downloads = record->FindList("downloads")) {
+        for (const auto& value : *downloads) {
+          if (task.downloads.size() == kTaskDownloadLimit) {
+            break;
+          }
+          if (const auto* saved = value.GetIfDict()) {
+            auto copy = saved->Clone();
+            const auto status = Field(copy, "status");
+            if (status != "completed" && status != "failed") {
+              copy.Set("status", "unavailable");
+              copy.Set("interruptReason", "BROWSER_RESTARTED");
+            }
+            task.downloads.Append(std::move(copy));
+          }
+        }
+      }
+      task.downloads_truncated =
+          record->FindBool("downloadsTruncated").value_or(false);
       task.updated_at = base::Time::FromMillisecondsSinceUnixEpoch(*updated_at);
       task.control = state == "failed" ? TaskControl::kFailed : TaskControl::kCompleted;
       task.archived = true;
@@ -1540,6 +1675,8 @@ class ShopService final : public base::SupportsUserData::Data,
                          .Set("waitStatus", task.wait_status)
                          .Set("clickStatus", task.click_status)
                          .Set("failureReason", task.failure_reason)
+                         .Set("downloads", task.downloads.Clone())
+                         .Set("downloadsTruncated", task.downloads_truncated)
                          .Set("updatedAt", task.updated_at
                                                .InMillisecondsFSinceUnixEpochIgnoringNull()));
     }
@@ -1628,6 +1765,9 @@ class ShopService final : public base::SupportsUserData::Data,
                      .target_id = content::DevToolsAgentHost::GetOrCreateFor(page.get())->GetId(),
                      .tab_id = tabs::TabInterface::GetFromContents(page.get())->GetHandle().raw_value(),
                      .keep_awake = ProtectMemoryPageTask(page.get())}).first;
+    if (!download_manager_.IsObserving()) {
+      download_manager_.Observe(profile_->GetDownloadManager());
+    }
     page->GetController().LoadURL(url, content::Referrer(),
                                   ui::PAGE_TRANSITION_FROM_API, {});
     return TaskReceipt(id, it->second);
@@ -3166,6 +3306,12 @@ class ShopService final : public base::SupportsUserData::Data,
   std::map<std::string, PendingCheck> loaders_;
   std::map<std::string, DeletePlan> delete_plans_;
   std::map<std::string, PageTask> tasks_;
+  base::ScopedObservation<content::DownloadManager,
+                          content::DownloadManager::Observer>
+      download_manager_{this};
+  base::ScopedMultiSourceObservation<download::DownloadItem,
+                                     download::DownloadItem::Observer>
+      download_items_{this};
   std::deque<QueuedCheck> queue_;
   std::map<std::string, base::Time> attempts_;
   base::RepeatingTimer timer_;

@@ -84,6 +84,8 @@ On browsers with `shopTaskHistoryProtocol=1`, the latest 32 finished and failed 
 
 For a browser with `shopTaskTabsProtocol=1`, an allowed webpage popup in a task becomes a background tab when Chromium assigns it to the same shop partition. Read `tabs` in `task status` for the current targets. `task select --task-id TASK --tab ID` changes the Agent's action target without showing the tab. Take a fresh snapshot after switching. `task show --task-id TASK --tab ID` locates the tab without transferring control. In the panel, choose the tab's locate or takeover action. After the user returns control, check the selected tab in `task status` before acting.
 
+On browsers with `shopTaskDownloadsProtocol=1`, trigger the page's download control from a task tab and read `downloads` in `task status` or `task list`. A click receipt only confirms dispatch. Identify the download by its new `downloadId` and original `tabId`, then check for `completed` or `failed` and its interruption reason before reporting the task result. An active download reports received bytes and a total when known. The panel displays the same receipt. Browser download prompts and review remain user-controlled. Each task keeps up to 32 download receipts and reports when some were omitted.
+
 ### Shengyicanmou product report source identity
 
 `sycm item-overall`, `sycm item-roi`, and `sycm item-report --dataset` share the same source identity contract.

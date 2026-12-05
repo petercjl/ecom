@@ -59,6 +59,17 @@ const clickStates = {
   TASK_PAGE_CHANGED: t('页面已变化，请核对当前标签', 'Page changed. Check the current tab.'),
   TASK_ACTION_UNSUPPORTED: t('该控件不支持点击', 'Click is unsupported for this control'),
 }
+const downloadStates = {
+  'in-progress': t('下载中', 'Downloading'),
+  paused: t('下载已暂停', 'Download paused'),
+  'needs-review': t('下载待确认', 'Download needs review'),
+  completed: t('下载完成', 'Download complete'),
+  failed: t('下载失败', 'Download failed'),
+  unavailable: t('下载状态待核对', 'Download status unavailable'),
+}
+const formatBytes = new Intl.NumberFormat(zh ? 'zh-CN' : 'en', {
+  notation: 'compact', maximumFractionDigits: 1,
+})
 const errors = {
   TASK_BUSY: t('当前动作正在执行，稍后即可接管。', 'Wait for the current action to finish.'),
   TASK_STATE_CHANGED: t('任务状态已变化，已刷新列表。', 'The task state changed. The list was refreshed.'),
@@ -136,6 +147,38 @@ function render() {
       const failure = node('p', task.failureReason)
       failure.className = 'task-failure-reason'
       state.append(failure)
+    }
+    for (const download of task.downloads ?? []) {
+      const detail = node('div')
+      detail.className = 'task-download'
+      detail.dataset.downloadId = download.downloadId
+      detail.dataset.downloadStatus = download.status
+      detail.dataset.tabId = String(download.tabId)
+      const title = node('bdi', download.filename || t('下载文件', 'Download'))
+      const status = downloadStates[download.status]
+      const received = formatBytes.format(download.receivedBytes) + ' B'
+      const progress = download.totalBytes != null
+        ? `${received} / ${formatBytes.format(download.totalBytes)} B` : received
+      detail.append(title, node('small', `${status} · #${download.tabId} · ${progress}`))
+      if (download.interruptReason) {
+        const reason = download.interruptReason === 'BROWSER_RESTARTED'
+          ? t('请在浏览器下载列表核对', 'Check the browser downloads list')
+          : download.interruptReason
+        detail.append(node('small', reason))
+      }
+      if (download.status === 'in-progress') {
+        const bar = node('progress')
+        bar.setAttribute('aria-label', status)
+        if (download.totalBytes > 0) {
+          bar.max = download.totalBytes
+          bar.value = download.receivedBytes
+        }
+        detail.append(bar)
+      }
+      state.append(detail)
+    }
+    if (task.downloadsTruncated) {
+      state.append(node('small', t('任务面板仅显示部分下载', 'Some downloads are omitted here')))
     }
     if (waiting) {
       const instruction = task.queryStatus === 'login-required' || task.waitStatus === 'login-required'

@@ -145,6 +145,7 @@ source_set("core") {
     deps += [
       "//brave/browser/ecom/shop_manager:resources",
       "//brave/components/containers/core/browser",
+      "//components/download/public/common:public",
       "//components/embedder_support:user_agent",
       "//components/os_crypt/async/browser",
       "//crypto",
