@@ -9,7 +9,7 @@ const period = {'start-date':'2026-11-27', 'end-date':'2026-11-28'};
 const sample = (id, date) => ({promotionId:id, campaignId:53, thedate:date, charge:0});
 const page = (count, list) => ({info:{ok:true}, data:{count, list}});
 
-function reportFixture(pages) {
+function reportFixture(pages, reportType = 'item_promotion') {
   const connection = {endpoint:{businessReadProtocol:1, businessRouteProtocol:1}};
   const events = [];
   let attempts = 0;
@@ -33,8 +33,16 @@ function reportFixture(pages) {
       assert.equal(route.method, 'POST');
       assert.equal(hash, undefined);
       assert.equal(params.byPageWithoutCount, params.offset > 0);
-      assert.equal(params.rptType, 'item_promotion');
-      assert.deepEqual(params.queryDomains, ['promotion', 'campaign', 'date']);
+      assert.equal(params.rptType, reportType);
+      if (reportType === 'crowd') {
+        assert.deepEqual(params.queryDomains, ['crowd','promotion','date','campaign','adgroup']);
+        assert.equal(params.filterAppendSubwayChannel, true);
+        assert.equal(params.filterNullCrowdSubwayTag, true);
+        assert.equal(Object.hasOwn(params, 'subPromotionTypes'), false);
+      } else {
+        assert.deepEqual(params.queryDomains, ['promotion', 'campaign', 'date']);
+        assert.deepEqual(params.subPromotionTypes, ['ITEM']);
+      }
       assert.equal(params.splitType, 'day');
       assert.equal(params.pageSize, 40);
       assert.equal(params.startTime, options.date ?? options['start-date']);
@@ -57,10 +65,16 @@ test('registered report advertises the fixed product mode and accepts only a com
     ['--date', '2026-12-03', '--end-date', '2026-12-03'],
     ['--date', '2026-12-03', '--params-json', '{}'],
     ['--date', '2026-12-03', '--recover-login'],
+    ['--report', 'area', '--date', '2026-12-03'],
+    ['--report', 'crowd'],
+    ['--report', 'crowd', '--date', '2026-12-03', '--params-json', '{}'],
   ]) assert.throws(() => parse([...args, ...flags]), {code:'INVALID_ARGUMENT'});
   const {operation} = await main(['sycm', 'schema', '--operation', 'alimama.report']);
   assert.deepEqual(operation.pageQuery.dimensions, ['product','campaign','date']);
   assert.equal(operation.pageQuery.grain, 'day');
+  assert.equal(parse([...args, '--report', 'crowd', '--date', '2026-12-03']).options.report, 'crowd');
+  assert.deepEqual(Object.keys(operation.pageQueries), ['item_promotion','crowd']);
+  assert.deepEqual(operation.pageQueries.crowd.dimensions, ['crowd','promotion','date','campaign','adgroup']);
 });
 
 test('daily product mode reads all pages with bounded random waits and preserves every field', async () => {
@@ -89,7 +103,7 @@ test('daily product mode rejects persistent truncation, duplicate IDs and out-of
     {code:'BUSINESS_RESPONSE_INVALID'});
   const repeated = sample(1, single.date);
   await assert.rejects(runRead(single, reportFixture([page(2, [repeated, repeated])])),
-    {code:'BUSINESS_RESPONSE_INVALID', message:'Alimama returned a duplicate product and campaign row for 2026-12-03'});
+    {code:'BUSINESS_RESPONSE_INVALID', message:'Alimama returned a duplicate dimension row for 2026-12-03'});
   const empty = await runRead(single, reportFixture([page(0, [])]));
   assert.deepEqual(empty.data, {rowCount:0, days:[]});
   assert.equal(empty.pagination.pageCount, 1);
@@ -113,4 +127,23 @@ test('rate limit stops subsequent pages and generic Alimama queries preserve the
   });
   assert.equal(result.businessStatus, 'success');
   assert.deepEqual(result.data, page(0, []));
+});
+
+test('crowd mode keeps five dimensions and separates rows by crowd, unit and date', async () => {
+  const crowdSample = (id, date, account, unit = 18) => ({
+    ...sample(id, date), bpCrowdId:account, crowdType:5, adgroupId:unit, crowdName:'Crowd sample',
+  });
+  const recent = Array.from({length:40}, (_, idx) =>
+    crowdSample(8, period['end-date'], idx + 1));
+  const differentUnit = crowdSample(8, period['end-date'], 1, 19);
+  const older = crowdSample(8, period['start-date'], 1);
+  const fixture = reportFixture([page(42, recent), page(0, [differentUnit, older])], 'crowd');
+  const result = await runRead({...options, report:'crowd', ...period}, fixture);
+  assert.equal(result.reportType, 'crowd');
+  assert.deepEqual(result.dimensions, ['crowd','promotion','date','campaign','adgroup']);
+  assert.deepEqual(result.data, {rowCount:42, days:[
+    {date:period['start-date'], rows:[older]},
+    {date:period['end-date'], rows:[...recent, differentUnit]},
+  ]});
+  assert.deepEqual(fixture.events, [['read', 0], ['jitter', 1000, 2001], ['wait', 1437], ['read', 40]]);
 });

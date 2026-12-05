@@ -1896,17 +1896,22 @@
         "--params-json": {
           "type": "string"
         },
+        "--report": {
+          "type": "string",
+          "enum": ["item_promotion", "crowd"],
+          "description": "Select an Alimama daily detail report on --operation alimama.report. Dates alone select item_promotion."
+        },
         "--date": {
           "type": "string",
-          "description": "Select Alimama daily item detail with --operation alimama.report and a single YYYY-MM-DD date."
+          "description": "Select Alimama daily report detail with --operation alimama.report and a single YYYY-MM-DD date."
         },
         "--start-date": {
           "type": "string",
-          "description": "Select Alimama daily item detail with an inclusive YYYY-MM-DD start date and --end-date."
+          "description": "Select Alimama daily report detail with an inclusive YYYY-MM-DD start date and --end-date."
         },
         "--end-date": {
           "type": "string",
-          "description": "Inclusive YYYY-MM-DD end date for Alimama daily item detail."
+          "description": "Inclusive YYYY-MM-DD end date for Alimama daily report detail."
         },
         "--recover-login": {
           "type": "boolean",
@@ -1922,7 +1927,7 @@
         "container": "stable id and current label",
         "httpStatus": 200,
         "businessStatus": "success after business-envelope checks",
-        "data": "Native-redacted source response, or date groups and row count for Alimama daily item detail",
+        "data": "Native-redacted source response, or date groups and row count for Alimama daily report detail",
         "registryHash": "compiled browser/CLI catalog identity",
         "loginRecovery": "Optional desktop operation ID, status and click disposition when recovery ran"
       },

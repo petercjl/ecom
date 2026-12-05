@@ -17,7 +17,7 @@ import {dataRoutes,dataRouteSchema,readDataRoute} from './data/managed-routes.mj
 import {exportWangdiantongOrders,wangdiantongExportOptions} from './data/erp/wangdiantong/export.mjs';
 import {productOverview,productPeriod} from './data/pinduoduo/product-overview.mjs';
 import {qianniuProducts,qianniuProductsOptions} from './data/taobao/qianniu-products.mjs';
-import {alimamaRegisteredReportPeriod} from './data/taobao/alimama-item-report.mjs';
+import {alimamaRegisteredReportQuery} from './data/taobao/alimama-report.mjs';
 import {openDesktopShop} from './login/open-shop.mjs';
 import {desktopDependency} from './login/desktop-runtime.mjs';
 import {inventory,operationSchema,runRead,openOperation,planMutation,showPlan,authorizePlan,nativeRegistryHash} from './data/taobao/sycm.mjs';
@@ -35,7 +35,7 @@ export function parse(argv) {
     const key=word.slice(2);
     if(Object.hasOwn(options,key)) throw fail('INVALID_ARGUMENT','Duplicate option '+word);
     if(['json','help','yes','foreground','fixture','recover-login','all','defer'].includes(key))options[key]=true;
-    else if(['from-package','rule-json','rule-id','rule-ids-json','transform','expected-revision','agent','target','profile','instance','name','version','container','window-id','url','method','operation','params-json','plan','confirm','service','keyword','via','manifest','account-id','preparation','digest','fixture-port','tab','expected-page-version','operation-id','enabled','idle-seconds','keep-awake','lazy-startup','max-background','output','cdp-method','cdp-target','item-id','item-ids','date','start-date','end-date','date-type','device','dataset','filters-json','report-id','out','pages','title','seller-code','shop-name','shop-id','task-id','snapshot-id','ref'].includes(key)&&argv[i+1]&&!argv[i+1].startsWith('--')) options[key]=argv[++i];
+    else if(['from-package','rule-json','rule-id','rule-ids-json','transform','expected-revision','agent','target','profile','instance','name','version','container','window-id','url','method','operation','params-json','report','plan','confirm','service','keyword','via','manifest','account-id','preparation','digest','fixture-port','tab','expected-page-version','operation-id','enabled','idle-seconds','keep-awake','lazy-startup','max-background','output','cdp-method','cdp-target','item-id','item-ids','date','start-date','end-date','date-type','device','dataset','filters-json','report-id','out','pages','title','seller-code','shop-name','shop-id','task-id','snapshot-id','ref'].includes(key)&&argv[i+1]&&!argv[i+1].startsWith('--')) options[key]=argv[++i];
     else throw fail('INVALID_ARGUMENT','Unknown option or missing value: '+word);
   }
   let command=positions.join(' ')||'help';
@@ -78,7 +78,7 @@ export function parse(argv) {
   if(command==='sycm mutation apply'&&!options.confirm)throw fail('INVALID_ARGUMENT','Specify --confirm from the reviewed plan');
   if(command==='data read'&&!options.container?.trim())throw fail('INVALID_ARGUMENT','Specify --container');
   if(['data schema','data read'].includes(command)&&!options.operation)throw fail('INVALID_ARGUMENT','Specify --operation');
-  if(command==='sycm run')alimamaRegisteredReportPeriod(options);
+  if(command==='sycm run')alimamaRegisteredReportQuery(options);
   if(command==='pinduoduo product-overview')productPeriod(options);
   if(command==='taobao qianniu-products')qianniuProductsOptions(options);
   if(command==='erp wangdiantong-orders')wangdiantongExportOptions(options);

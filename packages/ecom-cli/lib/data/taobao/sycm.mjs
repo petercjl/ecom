@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {fail,exists,privatePath,writeNew} from '../../common.mjs';
 import {discover,requestInConnection,registeredReadInConnection,openBusinessPageInConnection,callMailbox,readMailbox,resolveContainer,inspectInConnection} from '../../browser/session.mjs';
-import {alimamaReportOperation,alimamaRegisteredReportPeriod,readAlimamaRegisteredItemReport} from './alimama-item-report.mjs';
+import {alimamaReportOperation,alimamaReportPageQueries,alimamaRegisteredReportQuery,readAlimamaDailyReport} from './alimama-report.mjs';
 import {openDesktopShop} from '../../login/open-shop.mjs';
 import {listOperations,operationRegistry,getService,validateOperationParams} from '../../sycm-vendor/operation-registry.mjs';
 import {businessCapabilities,mutationCapabilities} from '../../sycm-vendor/business-capabilities.mjs';
@@ -127,14 +127,10 @@ export function operationSchema(id) {
   const pageQuery=pageQueries.get(op.id);
   return {...op,...(pageQuery?{pageQuery}:{}),origin:service.origin,entryUrl:service.entryUrl,tokenStrategy:service.tokenStrategy,transport:'native-business-read',legacyTransport:transportFor(op),runtimeVerified:false,
     ...(op===itemFirstListed?{pagination:{offset:{default:0,min:0,max:2147483647},pageSize:{default:50,min:1,max:200},totalPath:'data.data.count',rowsPath:'data.data.list'},resultFields:{itemId:'商品 ID',firstStartsTime:'商品首次上架时间，保留平台原值'}}:{}),
-    ...(id===alimamaReportOperation?{pageQuery:{
-      name:'万相台-报表-商品报表-商品数据明细',
-      aliases:['万相台商品报表','万相台商品数据明细','万相台商品分日报表'],
-      mode:'Select --date or --start-date and --end-date on sycm run',
-      dimensions:['product','campaign','date'],
-      grain:'day',
-      paging:{pageSize:40,nextPageDelayMs:[1000,2000],incompletePageRetryDelayMs:[2000,3000]},
-    }}:{}),
+    ...(id===alimamaReportOperation?{
+      pageQuery:alimamaReportPageQueries.item_promotion,
+      pageQueries:alimamaReportPageQueries,
+    }:{}),
     minimumBrowserCapability:op.signedDevRoute?'signedBusinessRouteProtocol=1 (Ecom Dev)':'businessReadProtocol=1 with businessRouteProtocol=1 or matching legacy registry hash',limits:'Credentials remain native. Per-endpoint permissions, CSRF, date semantics and service login require real validation.'};
 }
 export function nativeRegistry() {
@@ -268,14 +264,14 @@ async function readWithSycmSignIn(options, connection, read, {inspect=inspectInC
 
 export async function runRead(options,deps={}) {
   const op=resolveOperation(options.operation);
-  const period=alimamaRegisteredReportPeriod(options);
+  const query=alimamaRegisteredReportQuery(options);
   const browserOperation=op.browserOperation??op.id;
-  if(period) {
+  if(query) {
     const connection=(deps.discover??discover)(options);
     const listed=await (deps.list??readMailbox)(connection);
     const container=resolveContainer(listed.containers,options.container);
     const selected={...options,container:container.id};
-    return readAlimamaRegisteredItemReport(period,params=>
+    return readAlimamaDailyReport(query,params=>
       readRegisteredOperation(op,browserOperation,params,null,connection,selected,deps),deps);
   }
   const params=paramsObject(options['params-json']);

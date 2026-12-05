@@ -111,7 +111,9 @@ For 「生意参谋 → 自助分析 → 取数报表 → 商品 → 整体」, 
 
 For the other reports under 「生意参谋 → 自助分析 → 取数报表 → 商品」, load the [product table route](references/queries/sycm-item-tables.md). Match the exact page title, including the version of traffic reports. Use the live catalog for available dates, terminal and filters. Return with the complete JSON, actual coverage, and cleanup disposition for each requested report.
 
-For 「万相台 AI 无界 → 报表 → 商品报表 → 商品数据明细」, load the [Alimama item report reference](references/topics/alimama-item-report.md) and use `sycm run --operation alimama.report` with date flags. Select the shop and one date or an inclusive date range. The command reads all pages with fixed product, campaign and daily dimensions. Use the grouped rows and pagination receipt to verify the requested scope.
+For 「万相台 AI 无界 → 报表 → 商品报表 → 商品数据明细」, load the [Alimama item report reference](references/topics/alimama-item-report.md) and use `sycm run --operation alimama.report --report item_promotion` with date flags. Select the shop and one date or an inclusive date range. The command reads all pages with fixed product, campaign and daily dimensions. Use the grouped rows and pagination receipt to verify the requested scope.
+
+For 「万相台 AI 无界 → 报表 → 人群报表 → 人群数据明细」, load the [Alimama crowd report reference](references/topics/alimama-crowd-report.md) and use `sycm run --operation alimama.report --report crowd` with the shop and date flags. Read all daily groups across the five fixed dimensions and verify the returned row count.
 
 For a named shop's business data, run the [shop data workflow](references/sycm.md#shop-data-workflow) end to end. The Agent owns opening Ecom if needed, selecting the requested container, recovering an eligible browser-managed login and fetching the data. Report the requested business result. Bring the user in if the platform requires manual login or verification. For mutation planning, follow its separate branch in the [business contract](references/sycm.md#mutation-plan-flow). The business registry is bundled with this runtime. Inspect `sycm schema --operation ID --json` for endpoint requirements and preserve the requested dates.
 
