@@ -86,6 +86,16 @@ const reports = {
     pageSize:20,
     countEveryPage:true,
   },
+  adgroup:{
+    name:'万相台-报表-单元报表-单元数据明细',
+    aliases:['万相台单元报表', '万相台单元数据明细', '万相台单元分日报表'],
+    dimensions:['adgroup', 'date', 'campaign'],
+    queryDomains:['adgroup', 'date', 'campaign'],
+    requiredIds:['adgroupId', 'campaignId'],
+    rowKey:['adgroupId', 'campaignId'],
+    filters:{bizCodeIn:['onebpSearch']},
+    pageSize:20,
+  },
 };
 
 export const alimamaReportPageQueries = Object.fromEntries(

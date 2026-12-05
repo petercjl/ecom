@@ -48,6 +48,9 @@ function reportFixture(pages, reportType = 'item_promotion') {
       } else if (reportType === 'creative') {
         assert.deepEqual(params.queryDomains, ['creative','promotion','date','campaign']);
         assert.equal(Object.hasOwn(params, 'subPromotionTypes'), false);
+      } else if (reportType === 'adgroup') {
+        assert.deepEqual(params.queryDomains, ['adgroup','date','campaign']);
+        assert.deepEqual(params.bizCodeIn, ['onebpSearch']);
       } else if (reportType === 'campaign' || reportType === 'account') {
         assert.deepEqual(params.queryDomains, [reportType === 'account' ? 'scene' : 'campaign', 'date']);
         assert.equal(Object.hasOwn(params, 'subPromotionTypes'), false);
@@ -58,7 +61,7 @@ function reportFixture(pages, reportType = 'item_promotion') {
       }
       assert.equal(params.splitType, 'day');
       if (reportType === 'area') assert.ok([100,20].includes(params.pageSize));
-      else assert.equal(params.pageSize, ['campaign', 'account', 'creative'].includes(reportType) ? 20 : 40);
+      else assert.equal(params.pageSize, ['campaign', 'account', 'creative', 'adgroup'].includes(reportType) ? 20 : 40);
       requestedPageSizes.push(params.pageSize);
       if (reportType === 'area' && !options.date) {
         assert.equal(params.startTime, params.endTime);
@@ -93,10 +96,11 @@ test('registered report advertises the fixed product mode and accepts only a com
   assert.deepEqual(operation.pageQuery.dimensions, ['product','campaign','date']);
   assert.equal(operation.pageQuery.grain, 'day');
   assert.equal(parse([...args, '--report', 'crowd', '--date', '2026-12-03']).options.report, 'crowd');
-  assert.deepEqual(Object.keys(operation.pageQueries), ['item_promotion','crowd','area','campaign','account','creative']);
+  assert.deepEqual(Object.keys(operation.pageQueries), ['item_promotion','crowd','area','campaign','account','creative','adgroup']);
   assert.deepEqual(operation.pageQueries.account.dimensions, ['scene','date']);
   assert.deepEqual(operation.pageQueries.creative.dimensions, ['creative','promotion','date','campaign']);
   assert.equal(operation.pageQueries.creative.paging.countEveryPage, true);
+  assert.deepEqual(operation.pageQueries.adgroup.dimensions, ['adgroup','date','campaign']);
   assert.deepEqual(operation.pageQueries.crowd.dimensions, ['crowd','promotion','date','campaign','adgroup']);
 });
 
@@ -108,6 +112,21 @@ test('creative mode retains the same creative across subjects, campaigns and dat
   const otherPlan = creative(1, 54, period['end-date']);
   const fixture = reportFixture([page(22,recent),page(22,[older,otherPlan])], 'creative');
   const report = await runRead({...options, report:'creative', ...period}, fixture);
+  assert.deepEqual(fixture.events, [['read',0],['jitter',1000,2001],['wait',1437],['read',20]]);
+  assert.equal(report.pagination.pageCount, 2);
+  assert.deepEqual(report.data, {rowCount:22,days:[
+    {date:older.thedate,rows:[older]},
+    {date:period['end-date'],rows:[...recent,otherPlan]},
+  ]});
+});
+
+test('adgroup mode reads every keyword-promotion unit page and preserves its plan and day', async () => {
+  const unit = (adgroupId, campaignId, thedate) => ({adgroupId,campaignId,thedate,charge:0});
+  const recent = Array.from({length:20}, (_, index) => unit(index + 1, 53, period['end-date']));
+  const older = unit(1, 53, period['start-date']);
+  const otherPlan = unit(1, 54, period['end-date']);
+  const fixture = reportFixture([page(22,recent),page(0,[older,otherPlan])], 'adgroup');
+  const report = await runRead({...options, report:'adgroup', ...period}, fixture);
   assert.deepEqual(fixture.events, [['read',0],['jitter',1000,2001],['wait',1437],['read',20]]);
   assert.equal(report.pagination.pageCount, 2);
   assert.deepEqual(report.data, {rowCount:22,days:[
