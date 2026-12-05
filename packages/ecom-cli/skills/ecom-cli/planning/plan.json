@@ -1,44 +1,44 @@
 {
   "language": "zh-CN",
-  "title": "Ecom CLI 配套 Skill · 万相台实时分小时报表",
-  "summary": "在统一万相台报表入口读取当天营销场景、计划、时间和原二级场景全选的小时明细。",
-  "revision": 31,
+  "title": "Ecom CLI 万相台商品报表分页恢复",
+  "summary": "同一页偶发空页或短页时，尽可能在原查询中读齐全部数据。",
+  "revision": 32,
   "status": "DELIVERED",
-  "input": "指定 Ecom 店铺，实时明细使用上海时区当天。",
-  "output": "当天的逐小时推广明细、总行数和分页回执。",
+  "input": "指定 Ecom 店铺容器、单日或起止日期、万相台商品数据明细。",
+  "output": "完整分日商品 × 计划明细及分页回执，或能够定位失败页的结构化错误。",
   "steps": [
     {
-      "name": "确定店铺和实时报表",
-      "input": "店铺和实时报表需求",
-      "work": "定位实时数据明细及上海时区当天",
-      "handoff": "指定店铺和当天日期",
-      "method": "按需读取实时报表参考并使用 alimama.report --report real_time。日期默认取上海时区当天，也可显式传入当天。",
-      "evidence": "网页实时数据明细固定当天，日期与粒度控件均未提供。",
-      "decision": "使用页面当天按小时的明细口径。",
-      "exception": "缺店铺时补齐。用户请求历史明细时说明实时报表的日期范围。",
-      "acceptance": "报表、店铺与日期可核对。"
+      "name": "固定店铺与报表口径",
+      "input": "指定店铺容器、实例与日期",
+      "work": "按原商品数据明细口径读取。",
+      "handoff": "原实例、容器、日期与首页总数",
+      "method": "复用 Ecom CLI 与原生会话，保持商品、计划、分日、末次点击及 15 天累计参数。",
+      "evidence": "原生报表契约及只读现场对照。",
+      "decision": "首页成功且总数和行数均为 0 时交付空报表。",
+      "exception": "登录、权限、人工验证及限流沿原有分支处理。",
+      "acceptance": "目标会话与日期明确。"
     },
     {
-      "name": "读取当天小时明细",
-      "input": "已选店铺和当天日期",
-      "work": "全选营销场景、计划、时间和原二级场景，读取所有分页",
-      "handoff": "小时明细与分页回执",
-      "method": "固定 splitType 为 hour，按每页 20 行串行读取，逐页复核平台总行数和页长。翻页随机等待 1–2 秒。",
-      "evidence": "在 9223 观察今日全选四维查询及第二页请求。",
-      "decision": "使用实时数据明细的全部营销场景及末次点击归因口径。",
-      "exception": "平台限流、会话验证或分页持续异常时停止，依据回执按原范围恢复。",
-      "acceptance": "每行能核对日期、小时和三项业务标识。"
+      "name": "恢复异常并继续分页",
+      "input": "首页总数和当前页",
+      "work": "空页或短页时在同一偏移量有限复读。",
+      "handoff": "恢复后从下一偏移量继续，持续不一致时交付失败回执。",
+      "method": "保留一次同参数复读。若后续页仍不一致，再等待并以相同偏移和页长调用一次带总数的查询，全次取数只使用一次该额外恢复。",
+      "evidence": "同一偏移、同一页长的带总数与常规模式均曾返回完整且相同的商品计划组合。异常原因仍不确定。",
+      "decision": "带总数恢复必须与首页总数和预计页长一致。",
+      "exception": "持续不一致时返回 BUSINESS_RESPONSE_INVALID，记录失败偏移、预计行数、实际行数和查询回执。",
+      "acceptance": "无跳页、无拼接短页，并保持串行间隔。"
     },
     {
       "name": "核对并交付",
-      "input": "各页明细、总行数和操作 ID",
-      "work": "对照网页并交付小时明细",
-      "handoff": "可分析的当天实时分小时结果",
-      "method": "核对小时、场景、计划与原二级场景组合，保留指标原值、零值和缺项。",
-      "evidence": "商家 Chrome 页面样本以及普通模式 Ecom Dev 的真实结果。",
-      "decision": "保留表格按统计日分组和行级小时值。",
-      "exception": "分页期间总数或明细不一致时报告失败页回执。",
-      "acceptance": "通过真实分页和日期参数验收。"
+      "input": "分日明细与分页回执",
+      "work": "核对总行数、日期和商品计划组合。",
+      "handoff": "完整结果或明确的失败状态。",
+      "method": "CLI 验证结果后，Skill 根据完整性、登录、权限或人工验证状态选择交付或交接。",
+      "evidence": "分页结果、操作 ID、结构化阶段与错误。",
+      "decision": "成功页计数与实际请求次数可分开核对。",
+      "exception": "需要人工验证时，在原容器接手并恢复同一查询。",
+      "acceptance": "合成异常回归、真实日期只读对照及包内 Skill 校验。"
     }
   ],
   "knowledgeDesign": {
@@ -47,15 +47,15 @@
     "wikiAccess": "not-requested",
     "entry": "references/index.md",
     "strategyFiles": [
-      "references/topics/alimama-realtime-report.md"
+      "references/topics/alimama-item-report.md"
     ]
   },
   "openDecisions": [],
-  "scope": "在现有配套 Skill 增加实时小时明细入口，沿用统一的 CLI 和分页流程。验收后补飞书说明，截图由用户后续提供。",
-  "verification": "核对商家 Chrome 全选口径、日期范围和粒度，以原生 Ecom Dev 对照今日真实分页，并检查时间校验、打包与本机 Skill 安装。",
+  "scope": "CLI 分页与错误契约、对应测试、canonical ecom-cli Skill 报表入口与专题、规划台账、0.9.1 npm 稳定发布。现有 Ecom 原生传输与通用适配器继续承载调用。",
+  "verification": "合成短页恢复、持续短页、空报表、人工验证及兼容性。串行只读回验两个既定日期。按固定制品发布并验证本机 Codex。",
   "template": {
     "name": "skill-flow-explainer",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "sha256": "7e7b17c3b83dd8c05e9ea1a0bc15f6f4ed427649c1aebd7313862b6d9db7a72f"
   },
   "changeHistory": [
@@ -337,6 +337,15 @@
       "reason": "固定当天小时粒度及营销场景、计划、时间和原二级场景四维，逐页核对总数及页长。",
       "validation": "macOS Ecom Dev 实时取数 31 行、2 页、15 个小时。默认日期和显式当天结果一致，网页两页的行标识全部吻合。较早网页样本有三行展现量或点击率变化。后台取数前后标签状态一致。",
       "skillVersion": "0.8.1"
+    },
+    {
+      "revision": 32,
+      "kind": "updated",
+      "date": "2026-12-05",
+      "change": "为万相台商品报表补充同偏移带总数复读、分页校验与失败交接。",
+      "reason": "平台偶发返回空页或短页，完整明细依赖预期行数和维度校验。",
+      "validation": "报表测试覆盖恢复、持续缺页、空报表、人工验证与兼容调用。本机 macOS 通过两个真实单日报表完整性回验。",
+      "skillVersion": "0.9.1"
     }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "package": "@lumyne/ecom-cli",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "skills": [
     "ecom-cli"
   ],

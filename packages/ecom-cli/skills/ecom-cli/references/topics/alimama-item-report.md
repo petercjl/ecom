@@ -38,5 +38,11 @@ ecom-cli sycm run --operation alimama.report --report item_promotion --container
 
 - **操作**　`alimama.report`。使用 `sycm run --report item_promotion` 和单日或起止日期选择商品分日模式，按完整口径自动分页。只传日期也会选择商品报表。
 - **请求**　`POST https://one.alimama.com/report/query.json`，JSON 请求体。固定 `bizCode=universalBP`、`rptType=item_promotion`、`queryDomains=["promotion","campaign","date"]`、`splitType=day`、`subPromotionTypes=["ITEM"]`、`unifyType=zhai`、`effectEqual=15`。日期模式使用报表的固定字段和筛选。需要其他报表类型时，按相应的业务契约查询。Ecom 在指定容器内处理万相台认证。
-- **响应**　成功要求 `info.ok=true` 且 `data.list` 为数组。首页用 `data.count` 确定总行数。每页最多 40 行，后续页传入 `offset` 及 `byPageWithoutCount=true`。后续响应的 `count` 可为 0。CLI 校验每页行数、日期范围和商品及计划 ID，前一页读取完成后，随机等待 1 至 2 秒再读下一页。页长不符时随机等待 2 至 3 秒复读一次。持续不一致时返回 `BUSINESS_RESPONSE_INVALID` 和失败页回执。
-- **恢复**　会话未准备好时，按原生错误在同一个 Ecom 店铺容器完成万相台授权，再恢复原日期查询。平台要求人工验证时在该容器完成验证。核对返回的实例和容器后再使用业务结果。
+- **响应**　成功要求 `info.ok=true` 且 `data.list` 为数组。首页用 `data.count` 确定总行数。每页最多 40 行，后续页传入 `offset` 及 `byPageWithoutCount=true`。后续响应的 `count` 可为 0。CLI 串行校验页长、原请求日期和日期 × 商品 × 计划组合，正常翻页间隔为 1 至 2 秒。首页总数和行数均为 0 时交付空报表。
+
+## 异常恢复与交付
+
+1. 页长不符时，CLI 等待 2 至 3 秒，用原参数复读一次。后续页仍不符时，整次查询最多增加一次带总数的复读。CLI 再等待 2 至 3 秒，以相同 `offset` 和 `pageSize` 查询，将 `byPageWithoutCount` 设为 `false`。
+2. 带总数复读的总数和页长分别与首页总数和当前预期页长一致后，CLI 接受该页并恢复正常翻页。成功结果中 `pagination.pageCount` 统计有效页，`pagination.operationIds` 按请求顺序保留重试回执。
+3. 页长或总数持续不一致时，CLI 返回 `BUSINESS_RESPONSE_INVALID`。读取 `error.operationId` 与 `error.diagnostics`，核对日期、失败偏移、原始总数、预期页长和各次请求的实际行数及回执。将本次取数标为失败并交付失败范围。待源端状况确认后，可重新执行原实例、容器、日期与口径的查询。
+4. 遇到登录失效、权限不足、人工验证或限流时，按返回状态暂停。需要人工验证时交给用户在原容器完成，恢复后再执行原查询。结果完整时核对实例、容器、日期和总行数后交付。

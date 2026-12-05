@@ -10,7 +10,7 @@ const sample = (id, date) => ({promotionId:id, campaignId:53, thedate:date, char
 const page = (count, list) => ({info:{ok:true}, data:{count, list}});
 const today = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Shanghai'}).format(new Date());
 
-function reportFixture(pages, reportType = 'item_promotion') {
+function reportFixture(pages, reportType = 'item_promotion', countedRecoveryRequest) {
   const connection = {endpoint:{businessReadProtocol:1, businessRouteProtocol:1}};
   const events = [];
   const requestedPageSizes = [];
@@ -35,7 +35,9 @@ function reportFixture(pages, reportType = 'item_promotion') {
       assert.equal(route.path, '/report/query.json');
       assert.equal(route.method, 'POST');
       assert.equal(hash, undefined);
-      assert.equal(params.byPageWithoutCount, params.offset > 0 && !['area','creative','real_time'].includes(reportType));
+      const usesCount = !params.offset || ['area','creative','real_time'].includes(reportType) ||
+        attempts + 1 === countedRecoveryRequest;
+      assert.equal(params.byPageWithoutCount, !usesCount);
       assert.equal(params.rptType, reportType);
       if (reportType === 'crowd') {
         assert.deepEqual(params.queryDomains, ['crowd','promotion','date','campaign','adgroup']);
@@ -126,6 +128,7 @@ test('registered report advertises the fixed product mode and accepts only a com
   const {operation} = await main(['sycm', 'schema', '--operation', 'alimama.report']);
   assert.deepEqual(operation.pageQuery.dimensions, ['product','campaign','date']);
   assert.equal(operation.pageQuery.grain, 'day');
+  assert.deepEqual(operation.pageQuery.paging.countedPageRecovery, {maxAttempts:1,byPageWithoutCount:false});
   assert.equal(parse([...args, '--report', 'crowd', '--date', '2026-12-03']).options.report, 'crowd');
   assert.deepEqual(Object.keys(operation.pageQueries), ['item_promotion','crowd','area','campaign','account','creative','adgroup','bidword','other_promotion','coupon','real_time']);
   assert.deepEqual(operation.pageQueries.account.dimensions, ['scene','date']);
@@ -289,6 +292,63 @@ test('daily product mode rejects persistent truncation, duplicate IDs and out-of
   const empty = await runRead(single, reportFixture([page(0, [])]));
   assert.deepEqual(empty.data, {rowCount:0, days:[]});
   assert.equal(empty.pagination.pageCount, 1);
+});
+
+test('daily product mode recovers a short page at the same offset then resumes normal pagination', async () => {
+  const date = '2026-12-03';
+  const rows = Array.from({length:81}, (_, index) => sample(index + 1, date));
+  const middle = rows.slice(40, 80);
+  const pages = [page(81, rows.slice(0, 40)), page(0, []), page(0, middle.slice(0, 1)),
+    page(81, middle), page(0, rows.slice(80))];
+  const fixture = reportFixture(pages, 'item_promotion', 4);
+  const report = await runRead({...options, date}, fixture);
+  assert.deepEqual(fixture.events, [
+    ['read',0], ['jitter',1000,2001], ['wait',1437], ['read',40],
+    ['jitter',2000,3001], ['wait',2437], ['read',40],
+    ['jitter',2000,3001], ['wait',2437], ['read',40],
+    ['jitter',1000,2001], ['wait',1437], ['read',80],
+  ]);
+  assert.deepEqual(report.data, {rowCount:81,days:[{date,rows}]});
+  assert.deepEqual(report.pagination, {pageSize:40,pageCount:3,operationIds:['1','2','3','4','5']});
+});
+
+test('daily product mode fails with a receipt if counted recovery is short or disagrees with the total', async () => {
+  const date = '2026-12-03';
+  const first = Array.from({length:40}, (_, index) => sample(index + 1, date));
+  for (const last of [page(41, []), page(42, [sample(41, date)])]) {
+    const fixture = reportFixture([page(41, first), page(0, []), page(0, []), last], 'item_promotion', 4);
+    await assert.rejects(runRead({...options, date}, fixture), {
+      code:'BUSINESS_RESPONSE_INVALID', operationId:'4', executed:true,
+      diagnostics:{
+        phase:'report-pagination',reportType:'item_promotion',
+        period:{startDate:date,endDate:date,timezone:'Asia/Shanghai',grain:'day'},
+        offset:40,pageSize:40,totalRows:41,expectedRows:1,
+        attempts:[
+          {operationId:'2',byPageWithoutCount:true,actualRows:0,reportedTotalRows:0},
+          {operationId:'3',byPageWithoutCount:true,actualRows:0,reportedTotalRows:0},
+          {operationId:'4',byPageWithoutCount:false,actualRows:last.data.list.length,reportedTotalRows:last.data.count},
+        ],
+      },
+    });
+    assert.equal(fixture.events.filter(event => event[0] === 'read').length, 4);
+  }
+});
+
+test('daily product mode budgets one counted recovery and stops on service failures', async () => {
+  const date = '2026-12-03';
+  const rows = Array.from({length:80}, (_, index) => sample(index + 1, date));
+  const start = [page(81, rows.slice(0, 40)), page(0, []), page(0, [])];
+  const fixture = reportFixture([...start, page(81, rows.slice(40)), page(0, []), page(0, [])],
+    'item_promotion', 4);
+  await assert.rejects(runRead({...options, date}, fixture), {code:'BUSINESS_RESPONSE_INVALID',operationId:'6'});
+  assert.equal(fixture.events.filter(event => event[0] === 'read').length, 6);
+
+  for (const code of ['RISK_VERIFICATION_REQUIRED', 'AUTH_REQUIRED', 'PERMISSION_REQUIRED']) {
+    const blocked = reportFixture([...start, Object.assign(new Error('Service requires user action'), {code})],
+      'item_promotion', 4);
+    await assert.rejects(runRead({...options, date}, blocked), {code});
+    assert.equal(blocked.events.filter(event => event[0] === 'read').length, 4);
+  }
 });
 
 test('rate limit stops subsequent pages and generic Alimama queries preserve their contract', async () => {

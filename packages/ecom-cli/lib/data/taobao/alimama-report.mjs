@@ -22,6 +22,7 @@ const commonReport = {
 };
 const nextPageDelay = [1000, 2000];
 const incompletePageRetryDelay = [2000, 3000];
+const itemCountedPageRecovery = {maxAttempts:1, byPageWithoutCount:false};
 const reports = {
   item_promotion:{
     name:'万相台-报表-商品报表-商品数据明细',
@@ -162,7 +163,9 @@ export const alimamaReportPageQueries = Object.fromEntries(
       ? 'Select --report real_time for hourly detail for today in Asia/Shanghai. The --date option is optional.'
       : 'Select --report and --date or --start-date and --end-date on sycm run',
     paging:{pageSize,countEveryPage,nextPageDelayMs:nextPageDelay,
-      incompletePageRetryDelayMs:incompletePageRetryDelay,...(partitionByDay?{dateWindow:'day',fallbackPageSize}:{})},
+      incompletePageRetryDelayMs:incompletePageRetryDelay,
+      ...(reportType === 'item_promotion' ? {countedPageRecovery:itemCountedPageRecovery} : {}),
+      ...(partitionByDay?{dateWindow:'day',fallbackPageSize}:{})},
   }]),
 );
 const isDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
@@ -231,6 +234,7 @@ export async function readAlimamaReport({reportType, period}, read, deps = {}) {
 
 async function readAlimamaReportWindow({reportType, period}, read, deps) {
   const reportSpec = reports[reportType];
+  const itemReport = reportType === 'item_promotion';
   const {dimensions, queryDomains, requiredIds, rowKey, filters,
     pageSize:initialPageSize = commonReport.pageSize, fallbackPageSize, countEveryPage = false} = reportSpec;
   const hourly = period.grain === 'hour';
@@ -241,13 +245,14 @@ async function readAlimamaReportWindow({reportType, period}, read, deps) {
   const days = new Map();
   const identities = new Set();
   const operationIds = [];
+  let countedRecoveryUsed = false;
   let result, rowCount;
-  const readPage = async offset => {
+  const readPage = async (offset, requireCount) => {
     const selected = await read({
       ...commonReport,...filters,rptType:reportType,queryDomains,pageSize,
       startTime:period.startDate, endTime:period.endDate, offset,
       splitType:period.grain,
-      byPageWithoutCount:offset > 0 && !countEveryPage,
+      byPageWithoutCount:!requireCount,
     });
     if (selected.data?.info?.ok !== true || !Array.isArray(selected.data.data?.list)) {
       throw fail('BUSINESS_RESPONSE_INVALID', 'Alimama did not return a successful report page',
@@ -258,32 +263,58 @@ async function readAlimamaReportWindow({reportType, period}, read, deps) {
   };
   for (let offset = 0; offset === 0 || offset < rowCount;) {
     if (offset > 0) await wait(jitter(nextPageDelay[0], nextPageDelay[1] + 1));
-    result = await readPage(offset);
-    let report = result.data.data;
+    let checkCount = offset === 0 || countEveryPage;
+    const attempts = [];
+    let report;
+    const load = async () => {
+      result = await readPage(offset, checkCount);
+      report = result.data.data;
+      if (itemReport) {
+        attempts.push({
+          operationId:result.operationId, byPageWithoutCount:!checkCount,
+          actualRows:report.list.length,
+          reportedTotalRows:Number.isSafeInteger(report.count) ? report.count : null,
+        });
+      }
+    };
+    await load();
     if (offset === 0) rowCount = report.count;
     const invalid = message => fail('BUSINESS_RESPONSE_INVALID', message,
       {operationId:result.operationId, executed:true});
     if (!Number.isSafeInteger(rowCount) || rowCount < 0 || rowCount > 2147483647) {
       throw invalid('Alimama did not return a valid total row count');
     }
-    const checkCount = offset === 0 || countEveryPage;
     const expected = () => Math.min(pageSize, rowCount - offset);
+    const invalidPage = message => {
+      const error = invalid(message);
+      if (itemReport) {
+        error.diagnostics = {
+          phase:'report-pagination', reportType, period, offset, pageSize,
+          totalRows:rowCount, expectedRows:expected(), attempts,
+        };
+      }
+      return error;
+    };
     const inconsistent = () => report.list.length !== expected() || (checkCount && report.count !== rowCount);
     const retry = async () => {
       await wait(jitter(incompletePageRetryDelay[0], incompletePageRetryDelay[1] + 1));
-      result = await readPage(offset);
-      report = result.data.data;
+      await load();
     };
     if (inconsistent()) await retry();
+    if (inconsistent() && itemReport && !checkCount && !countedRecoveryUsed) {
+      countedRecoveryUsed = true;
+      checkCount = true;
+      await retry();
+    }
     if (inconsistent() && fallbackPageSize && pageSize > fallbackPageSize) {
       pageSize = fallbackPageSize;
       await retry();
     }
     if (checkCount && report.count !== rowCount) {
-      throw invalid('Alimama changed the reported row count at offset ' + offset);
+      throw invalidPage('Alimama changed the reported row count at offset ' + offset);
     }
     if (report.list.length !== expected()) {
-      throw invalid('Alimama report page at offset ' + offset + ' returned ' +
+      throw invalidPage('Alimama report page at offset ' + offset + ' returned ' +
         report.list.length + ' rows, expected ' + expected() + ' for the original total of ' + rowCount);
     }
     for (const row of report.list) {
