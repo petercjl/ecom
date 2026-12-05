@@ -27,6 +27,19 @@ inline constexpr char kShopTaskScript[] = R"JS(
   const visible = element => element.isConnected && element.getClientRects().length > 0 &&
     !element.closest('[hidden],[inert],[aria-hidden="true"]') &&
     getComputedStyle(element).visibility === 'visible';
+  if (args.action === 'wait-read') {
+    const {selector, state, login} = args.condition;
+    try {
+      const matches = document.querySelectorAll(selector);
+      if (login && Array.from(document.querySelectorAll(login)).some(visible))
+        return {outcome:'login-required'};
+      const met = state === 'visible' ? Array.from(matches).some(visible)
+        : state === 'attached' ? matches.length > 0 : matches.length === 0;
+      return {outcome:met ? 'matched' : 'pending'};
+    } catch {
+      return error('TASK_WAIT_SELECTOR_INVALID');
+    }
+  }
   const clearQuery = id => {
     const query = globalThis[queryKey];
     if (query && query.id === id) {

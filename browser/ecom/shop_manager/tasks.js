@@ -38,6 +38,16 @@ const queryStates = {
   'page-changed': t('查询页面已变化', 'Query page changed'),
   'query-error': t('查询操作未完成', 'Query did not run'),
 }
+const waitStates = {
+  waiting: t('等待页面元素', 'Waiting for page element'),
+  matched: t('已满足页面条件', 'Page condition met'),
+  timeout: t('等待页面元素超时', 'Element wait timed out'),
+  'login-required': t('需要登录', 'Sign-in required'),
+  resumed: t('已交回控制，可重新等待', 'Control returned, ready to wait again'),
+  interrupted: t('等待已中止', 'Wait interrupted'),
+  'page-changed': t('等待时页面已变化', 'Page changed during the wait'),
+  'wait-error': t('无法检查页面条件', 'Could not check the page condition'),
+}
 const errors = {
   TASK_BUSY: t('当前动作正在执行，稍后即可接管。', 'Wait for the current action to finish.'),
   TASK_STATE_CHANGED: t('任务状态已变化，已刷新列表。', 'The task state changed. The list was refreshed.'),
@@ -95,8 +105,14 @@ function render() {
       detail.dataset.queryStatus = task.queryStatus
       state.append(detail)
     }
+    if (waitStates[task.waitStatus]) {
+      const detail = node('small', waitStates[task.waitStatus])
+      detail.className = 'task-query-detail'
+      detail.dataset.waitStatus = task.waitStatus
+      state.append(detail)
+    }
     if (waiting) {
-      const instruction = task.queryStatus === 'login-required'
+      const instruction = task.queryStatus === 'login-required' || task.waitStatus === 'login-required'
         ? t('请在任务标签登录，完成后交回控制。', 'Sign in on the task tab, then return control.')
         : t('请在任务标签完成人工操作，再交回控制。', 'Complete the manual step on the task tab, then return control.')
       const nextAction = node('p', instruction)

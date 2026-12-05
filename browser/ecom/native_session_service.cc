@@ -379,6 +379,7 @@ class NativeSessionService final : public ProfileObserver {
     metadata.Set("shopTaskProtocol", 1);
     metadata.Set("shopTaskPanelProtocol", 1);
     metadata.Set("shopTaskQueryProtocol", 1);
+    metadata.Set("shopTaskWaitProtocol", 1);
 #if BUILDFLAG(IS_WIN)
     base::FilePath executable;
     if (!base::PathService::Get(base::FILE_EXE, &executable)) {

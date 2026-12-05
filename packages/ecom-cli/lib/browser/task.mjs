@@ -58,6 +58,25 @@ export function taskPayload(command, options) {
     }
     payload.query = query;
   }
+  if (action === 'wait') {
+    let wait;
+    try { wait = JSON.parse(options['params-json']); } catch {}
+    const boundedText = (value, max) => typeof value === 'string' &&
+      value.trim().length > 0 && Buffer.byteLength(value) <= max;
+    if (!wait || typeof wait !== 'object' || Array.isArray(wait) ||
+        Object.keys(wait).some(key => !['step', 'selector', 'state', 'login', 'timeoutMs'].includes(key)) ||
+        !boundedText(wait.step, 240) || /[\r\n]/.test(wait.step) ||
+        !boundedText(wait.selector, 256) ||
+        !['visible', 'attached', 'detached'].includes(wait.state) ||
+        ('login' in wait && !boundedText(wait.login, 256))) {
+      throw fail('INVALID_ARGUMENT', 'Specify a step, a CSS selector and an attached, detached or visible state');
+    }
+    wait.timeoutMs ??= 10000;
+    if (!Number.isInteger(wait.timeoutMs) || wait.timeoutMs < 500 || wait.timeoutMs > 60000) {
+      throw fail('INVALID_ARGUMENT', 'Use a time limit of 500–60000 ms');
+    }
+    payload.wait = wait;
+  }
   return payload;
 }
 
@@ -68,6 +87,8 @@ export async function taskCommand(command, options) {
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that supports native shop tasks');
   if (payload.query && connection.endpoint.shopTaskQueryProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build with native query waiting');
+  if (payload.wait && connection.endpoint.shopTaskWaitProtocol !== 1)
+    throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build with native element waiting');
   if (['list', 'show', 'finish'].includes(command.slice(5)) || payload.deferActivation) {
     if (connection.endpoint.shopTaskPanelProtocol !== 1)
       throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that supports the shop task panel');
@@ -76,8 +97,8 @@ export async function taskCommand(command, options) {
     const {containers} = await readMailbox(connection);
     payload.containerId = resolveContainer(containers, options.container).id;
   }
-  const result = await callMailbox(connection, payload,
-    payload.query ? payload.query.timeoutMs + 5000 : undefined);
+  const timed = payload.wait ?? payload.query;
+  const result = await callMailbox(connection, payload, timed ? timed.timeoutMs + 5000 : undefined);
   if (command === 'task list') {
     if (!Array.isArray(result.tasks) || result.tasks.some(task =>
       !uuid.test(task?.taskId ?? '') || typeof task.containerId !== 'string' ||

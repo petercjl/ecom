@@ -10,10 +10,11 @@ import {promisify} from 'node:util';
 import {callMailbox, discover} from '../packages/ecom-cli/lib/browser/session.mjs';
 
 const [profile, ...args] = process.argv.slice(2);
-const verifyToolbar = args.includes('--toolbar');
+const verifyWait = args.includes('--wait');
+const verifyToolbar = args.includes('--toolbar') || verifyWait;
 const verifyPanel = args.includes('--panel') || verifyToolbar;
 const verifyQuery = args.includes('--query');
-const [skillRoot] = args.filter(value => !['--panel', '--query', '--toolbar'].includes(value));
+const [skillRoot] = args.filter(value => !['--panel', '--query', '--toolbar', '--wait'].includes(value));
 if (!profile || !path.isAbsolute(profile) || (skillRoot && !path.isAbsolute(skillRoot))) {
   throw new Error('Specify an absolute Ecom Dev profile and optionally an absolute installed Skill directory');
 }
@@ -25,6 +26,7 @@ if (verifyQuery || verifyToolbar) {
   assert.ok(verifyPanel, 'Query validation requires --panel or --toolbar');
   assert.equal(connection.endpoint.shopTaskQueryProtocol, 1);
 }
+if (verifyWait) assert.equal(connection.endpoint.shopTaskWaitProtocol, 1);
 const cli = skillRoot ? path.join(skillRoot, '.runtime', 'bin', 'ecom-cli.mjs')
   : fileURLToPath(new URL('../packages/ecom-cli/bin/ecom-cli.mjs', import.meta.url));
 const execute = promisify(execFile);
@@ -165,21 +167,23 @@ async function clickPanel(selector) {
 }
 
 function panelRow(task, state, tabOpen = true, queryProgress) {
+  const field = queryProgress?.wait ? 'waitStatus' : 'queryStatus';
   return eventually(async () => {
     const row = await evaluatePanel(`(() => {
       const row = document.querySelector('tr[data-task-id="${task.taskId}"]');
       return row ? {state:row.dataset.state, cells:[...row.cells].map(cell => cell.textContent),
         step:row.querySelector('.task-query-step')?.textContent,
         queryStatus:row.querySelector('[data-query-status]')?.dataset.queryStatus,
+        waitStatus:row.querySelector('[data-wait-status]')?.dataset.waitStatus,
         instruction:row.querySelector('.task-next-action')?.textContent,
         controls:[...row.querySelectorAll('button')].map(button => button.dataset.action)} : null;
     })()`);
     if (row?.state !== state || row.controls.includes('show') !== tabOpen)
       throw Object.assign(new Error('Waiting for panel state: '+state), {code:'PANEL_LOADING'});
-    if (queryProgress && (row.step !== queryProgress.step || row.queryStatus !== queryProgress.status)) {
+    if (queryProgress && (row.step !== queryProgress.step || row[field] !== queryProgress.status)) {
       const agent = await run('task', 'status', '--task-id', task.taskId);
       throw Object.assign(new Error(
-        `Waiting for ${queryProgress.step} / ${queryProgress.status}; panel ${row.step} / ${row.queryStatus}, CLI ${agent.step} / ${agent.queryStatus}`,
+        `Waiting for ${queryProgress.step} / ${queryProgress.status}; panel ${row.step} / ${row[field]}, CLI ${agent.step} / ${agent[field]}`,
       ), {code:'PANEL_LOADING'});
     }
     assert.equal(row.cells[0], task.shopName);
@@ -193,7 +197,7 @@ function panelRow(task, state, tabOpen = true, queryProgress) {
     assert.equal(agent.tabOpen, tabOpen);
     if (queryProgress) {
       assert.equal(agent.step, row.step);
-      assert.equal(agent.queryStatus, row.queryStatus);
+      assert.equal(agent[field], row[field]);
     }
     const owner = {running:'agent', waiting:'human', human:'human', completed:'completed'};
     assert.equal(agent.state, owner[row.state]);
@@ -210,6 +214,53 @@ const find = (snap, name) => {
 };
 const action = (task, name, snap, ref, ...extra) => run('task', name,
   '--task-id', task.taskId, '--snapshot-id', snap.snapshotId, '--ref', ref, ...extra);
+const waitElement = (task, step, selector, state = 'visible', extra = {}) =>
+  run('task', 'wait', '--task-id', task.taskId, '--params-json',
+    JSON.stringify({step, selector, state, ...extra}));
+
+async function verifyElementWait(task) {
+  const evaluate = expression => call(task, 'Runtime.evaluate', {expression});
+  const assertWait = async (step, selector, state, expected, effect, timeoutMs) => {
+    const progress = status => ({step, status, wait:true});
+    const [receipt] = await Promise.all([
+      waitElement(task, step, selector, state, {timeoutMs}),
+      (async () => {
+        if (!effect) return;
+        await panelRow(task, 'running', true, progress('waiting'));
+        await effect();
+      })(),
+    ]);
+    assert.equal(receipt.result.outcome, expected);
+    assert.equal(receipt.waitStatus, expected);
+    await panelRow(task, 'running', true, progress(expected));
+  };
+  await assertWait('等待筛选控件可见', '#query-empty', 'visible', 'matched',
+    () => evaluate("document.querySelector('#query-empty').hidden = false"));
+  await assertWait('查找已存在的筛选控件', '#query-empty', 'attached', 'matched');
+  await assertWait('等待筛选控件移除', '#query-empty', 'detached', 'matched',
+    () => evaluate("document.querySelector('#query-empty').remove()"));
+  await assertWait('等待未出现的控件', '#never', 'visible', 'timeout', undefined, 900);
+  await assertWait('等待时切换页面路径', '#never', 'visible', 'page-changed',
+    () => evaluate("history.pushState({}, '', '#changed')"));
+  const step = '用户接管前中止等待';
+  const row = `tr[data-task-id="${task.taskId}"]`;
+  const [interrupted] = await Promise.all([
+    waitElement(task, step, '#never'),
+    (async () => {
+      await panelRow(task, 'running', true, {step, status:'waiting', wait:true});
+      await clickPanel(row + ' [data-action="handoff"]');
+    })(),
+  ]);
+  assert.equal(interrupted.result.outcome, 'interrupted');
+  await panelRow(task, 'human', true, {step, status:'interrupted', wait:true});
+  await clickPanel(row + ' [data-action="resume"]');
+  await panelRow(task, 'running', true, {step, status:'resumed', wait:true});
+  const invalidStep = '无效的页面选择器';
+  await assert.rejects(waitElement(task, invalidStep, '['), {code:'TASK_WAIT_SELECTOR_INVALID'});
+  await panelRow(task, 'running', true, {step:invalidStep, status:'wait-error', wait:true});
+  await assertWait('确认商品结果仍然可见', '#query-results', 'visible', 'matched');
+  console.log('Element wait: visible, attached, detached, timeout, page change, handoff interruption and invalid selector match CLI and panel.');
+}
 
 async function verifyProductQueries(task, origin) {
   await call(task, 'Page.navigate', {url:origin + '/products'});
@@ -328,7 +379,24 @@ async function verifyTaskToolbar(origin) {
     const before = await snapshot(task);
     await action(task, 'fill', before, find(before, 'Product filter'),
       '--params-json', '{"value":"signed-out"}');
-    const receipt = await submitFilter(task, step);
+    let receipt;
+    if (verifyWait && task === second) {
+      [receipt] = await Promise.all([
+        waitElement(task, step, '#never', 'visible', {login:'#query-login'}),
+        (async () => {
+          await eventually(async () => {
+            const status = await run('task', 'status', '--task-id', task.taskId);
+            if (status.waitStatus !== 'waiting')
+              throw Object.assign(new Error('Waiting for task wait'), {code:'FIXTURE_LOADING'});
+          }, ['FIXTURE_LOADING']);
+          await call(task, 'Runtime.evaluate', {
+            expression:"document.querySelector('#query-login').hidden = false",
+          });
+        })(),
+      ]);
+    } else {
+      receipt = await submitFilter(task, step);
+    }
     assert.equal(receipt.result.outcome, 'login-required');
     assert.equal(receipt.panelState, 'waiting');
     await toolbar(++pending);
@@ -346,6 +414,8 @@ async function verifyTaskToolbar(origin) {
   }, ['PANEL_LOADING']);
   async function assertCount(expected) {
     await toolbar(expected);
+    const {tasks} = await run('task', 'list');
+    assert.equal(tasks.filter(task => task.panelState === 'waiting').length, expected);
     await eventually(async () => {
       const summary = await evaluatePanel("document.querySelector('#pending-summary')?.textContent");
       if (!summary?.startsWith(expected + ' '))
@@ -353,30 +423,35 @@ async function verifyTaskToolbar(origin) {
     }, ['PANEL_LOADING', 'CDP_COMMAND_FAILED']);
   }
   for (const [task, step] of scenarios) {
-    const row = await panelRow(task, 'waiting', true, {step, status:'login-required'});
+    const row = await panelRow(task, 'waiting', true,
+      {step, status:'login-required', wait:verifyWait && task === second});
     assert.match(row.instruction, /请在任务标签登录|Sign in on the task tab/);
   }
   await assertCount(pending);
   for (const [task, step] of scenarios) {
     const row = `tr[data-task-id="${task.taskId}"]`;
+    const progress = status => ({step, status, wait:verifyWait && task === second});
     await clickPanel(row + ' [data-action="show"]');
     assert.ok((await selected()).includes(task.tabId));
-    await panelRow(task, 'waiting', true, {step, status:'login-required'});
+    await panelRow(task, 'waiting', true, progress('login-required'));
     await assertCount(pending);
     await clickPanel(row + ' [data-action="handoff"]');
     assert.ok((await selected()).includes(task.tabId));
-    await panelRow(task, 'human', true, {step, status:'login-required'});
+    await panelRow(task, 'human', true, progress('login-required'));
     await assertCount(--pending);
     await assert.rejects(snapshot(task), {code:'TASK_HUMAN_CONTROL'});
     await call(task, 'Runtime.evaluate', {expression:"document.querySelector('#login-confirm').click()"});
     await clickPanel(row + ' [data-action="resume"]');
-    await panelRow(task, 'running', true, {step, status:'resumed'});
+    await panelRow(task, 'running', true, progress('resumed'));
     await assertCount(pending);
     const completedQuery = await submitFilter(task, step);
     assert.equal(completedQuery.result.outcome, 'results');
     assert.match(completedQuery.result.text, /After-login-200/);
+    if (verifyWait && task === first) await verifyElementWait(task);
     await run('task', 'finish', '--task-id', task.taskId);
-    await panelRow(task, 'completed', true, {step, status:'results'});
+    const completed = verifyWait && task === first
+      ? {step:'确认商品结果仍然可见', status:'matched', wait:true} : {step, status:'results'};
+    await panelRow(task, 'completed', true, completed);
     await assertCount(pending);
     console.log(`Shop ${task === first ? 'A' : 'B'}: located its tab, took over, signed in, returned control; pending ${pending}.`);
   }
@@ -527,7 +602,7 @@ try {
   for (const taskId of tasks) {
     try {
       let status = await run('task', 'status', '--task-id', taskId);
-      if (status.queryStatus === 'waiting') {
+      if (status.queryStatus === 'waiting' || status.waitStatus === 'waiting') {
         status = await eventually(() => run('task', 'handoff', '--task-id', taskId, '--defer'), ['TASK_BUSY']);
       }
       if (status.state === 'human') await run('task', 'resume', '--task-id', taskId);

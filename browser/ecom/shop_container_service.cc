@@ -1146,6 +1146,10 @@ class ShopService final : public base::SupportsUserData::Data,
       if (task.query_status == "login-required" || task.query_status == "interrupted") {
         task.query_status = "resumed";
       }
+      if (task.wait_status == "login-required" ||
+          task.wait_status == "interrupted") {
+        task.wait_status = "resumed";
+      }
       std::move(reply).Run(TaskReceipt(id, task));
       return;
     }
@@ -1164,7 +1168,8 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     if (method == "task.snapshot" || method == "task.click" ||
-        method == "task.fill" || method == "task.query") {
+        method == "task.fill" || method == "task.query" ||
+        method == "task.wait") {
       ExecuteTask(id, task, request, method.substr(5), std::move(reply));
       return;
     }
@@ -1184,6 +1189,8 @@ class ShopService final : public base::SupportsUserData::Data,
   struct QueryWait {
     std::string id;
     content::WeakDocumentPtr document;
+    GURL url;
+    base::DictValue condition;
     TaskReply reply;
     base::OneShotTimer deadline;
   };
@@ -1201,6 +1208,7 @@ class ShopService final : public base::SupportsUserData::Data,
     std::string snapshot_id;
     std::string query_step;
     std::string query_status;
+    std::string wait_status;
     std::unique_ptr<QueryWait> query;
     TaskControl control = TaskControl::kAgent;
     bool busy = false;
@@ -1260,6 +1268,7 @@ class ShopService final : public base::SupportsUserData::Data,
                       : task.control == TaskControl::kAgent ? "agent" : "human")
         .Set("step", task.query_step)
         .Set("queryStatus", task.query_status)
+        .Set("waitStatus", task.wait_status)
         .Set("busy", task.busy);
   }
 
@@ -1384,6 +1393,10 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(TaskError("TASK_ORIGIN_CHANGED"));
       return;
     }
+    if (action == "wait") {
+      StartTaskElementWait(id, task, request, *frame, std::move(reply));
+      return;
+    }
     const bool snapshot = action == "snapshot";
     auto snapshot_id = Field(request, "snapshotId");
     auto args = base::DictValue().Set("action", action)
@@ -1457,26 +1470,75 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(TaskError("INVALID_TASK_QUERY"));
       return;
     }
-    task.query_step = step;
+    task.wait_status.clear();
     task.query_status = "waiting";
-    task.updated_at = base::Time::Now();
-    task.snapshot_id.clear();
-    task.busy = true;
-    task.query = std::make_unique<QueryWait>();
-    auto& query = *task.query;
-    query.id = base::Uuid::GenerateRandomV4().AsLowercaseString();
-    query.document = frame.GetWeakDocumentPtr();
-    query.reply = std::move(reply);
     const auto duration = base::Milliseconds(timeout);
+    auto& query = BeginTaskWait(id, task, frame, step, duration, std::move(reply));
+    task.busy = true;
     args.Set("signals", std::move(signals));
     args.Set("queryId", query.id);
     args.Set("deadlineMs", (base::Time::Now() + duration)
                                .InMillisecondsFSinceUnixEpochIgnoringNull());
+    RunQueryProbe(id, task, std::move(args), frame);
+  }
+
+  void StartTaskElementWait(const std::string& id,
+                            PageTask& task,
+                            const base::DictValue& request,
+                            content::RenderFrameHost& frame,
+                            TaskReply reply) {
+    const auto* options = request.FindDict("wait");
+    if (!options) {
+      std::move(reply).Run(TaskError("INVALID_TASK_WAIT"));
+      return;
+    }
+    const auto step = Field(*options, "step");
+    const auto selector = Field(*options, "selector");
+    const auto state = Field(*options, "state");
+    const auto login = Field(*options, "login");
+    const int timeout = options->FindInt("timeoutMs").value_or(0);
+    const bool has_login = options->contains("login");
+    if (step.empty() || step.size() > 240 ||
+        step.find_first_of("\r\n") != std::string::npos ||
+        selector.empty() || selector.size() > 256 ||
+        (state != "attached" && state != "detached" && state != "visible") ||
+        (has_login && (login.empty() || login.size() > 256)) ||
+        options->size() != (has_login ? 5u : 4u) ||
+        timeout < 500 || timeout > 60000) {
+      std::move(reply).Run(TaskError("INVALID_TASK_WAIT"));
+      return;
+    }
+    task.query_status.clear();
+    task.wait_status = "waiting";
+    auto& wait = BeginTaskWait(id, task, frame, step, base::Milliseconds(timeout),
+                               std::move(reply));
+    wait.condition = base::DictValue()
+                         .Set("selector", selector)
+                         .Set("state", state)
+                         .Set("login", login);
+    PollTaskQuery(id, wait.id);
+  }
+
+  QueryWait& BeginTaskWait(const std::string& id,
+                           PageTask& task,
+                           content::RenderFrameHost& frame,
+                           const std::string& step,
+                           base::TimeDelta duration,
+                           TaskReply reply) {
+    task.query_step = step;
+    task.updated_at = base::Time::Now();
+    task.snapshot_id.clear();
+    task.query = std::make_unique<QueryWait>();
+    auto& query = *task.query;
+    query.id = base::Uuid::GenerateRandomV4().AsLowercaseString();
+    query.document = frame.GetWeakDocumentPtr();
+    query.url = frame.GetLastCommittedURL();
+    query.reply = std::move(reply);
     query.deadline.Start(
         FROM_HERE, duration,
         base::BindOnce(&ShopService::TaskQueryDeadline, weak_.GetWeakPtr(), id,
                        query.id));
-    RunQueryProbe(id, task, std::move(args), frame);
+    return query;
   }
 
   void RunQueryProbe(const std::string& id,
@@ -1503,8 +1565,20 @@ class ShopService final : public base::SupportsUserData::Data,
   void TaskQueryDeadline(const std::string& id, const std::string& query_id) {
     auto* task = FindTaskQuery(id, query_id);
     if (task) {
-      FinishTaskQuery(id, *task, base::DictValue().Set("outcome", "timeout"));
+      FinishTaskQuery(id, *task, base::DictValue().Set(
+          "outcome", QueryFrame(*task) ? "timeout" : "page-changed"));
     }
+  }
+
+  content::RenderFrameHost* QueryFrame(const PageTask& task) {
+    auto* frame = task.query->document.AsRenderFrameHostIfValid();
+    if (!frame || !TaskTabMatches(task) ||
+        frame != task.page->GetPrimaryMainFrame() ||
+        (!task.query->condition.empty() &&
+         frame->GetLastCommittedURL() != task.query->url)) {
+      return nullptr;
+    }
+    return frame;
   }
 
   void PollTaskQuery(const std::string& id, const std::string& query_id) {
@@ -1512,17 +1586,21 @@ class ShopService final : public base::SupportsUserData::Data,
     if (!task) {
       return;
     }
-    auto* frame = task->query->document.AsRenderFrameHostIfValid();
-    if (!frame || !TaskTabMatches(*task) ||
-        frame != task->page->GetPrimaryMainFrame()) {
+    auto* frame = QueryFrame(*task);
+    if (!frame) {
       FinishTaskQuery(id, *task, base::DictValue().Set("outcome", "page-changed"));
       return;
     }
-    RunQueryProbe(id, *task,
-                  base::DictValue().Set("action", "query-read")
-                      .Set("origin", url::Origin::Create(task->initial_url).Serialize())
-                      .Set("queryId", query_id),
-                  *frame);
+    auto args = base::DictValue()
+                    .Set("origin", url::Origin::Create(task->initial_url).Serialize());
+    if (task->query->condition.empty()) {
+      args.Set("action", "query-read");
+      args.Set("queryId", query_id);
+    } else {
+      args.Set("action", "wait-read");
+      args.Set("condition", task->query->condition.Clone());
+    }
+    RunQueryProbe(id, *task, std::move(args), *frame);
   }
 
   void TaskQueryProbeDone(const std::string& id,
@@ -1533,16 +1611,18 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     task->busy = false;
-    if (!TaskTabMatches(*task) ||
-        task->query->document.AsRenderFrameHostIfValid() !=
-            task->page->GetPrimaryMainFrame() || !value.is_dict()) {
+    if (!QueryFrame(*task) || !value.is_dict()) {
       FinishTaskQuery(id, *task, base::DictValue().Set("outcome", "page-changed"));
       return;
     }
     auto data = std::move(value.GetDict());
     if (const auto* error = data.FindString("error")) {
       auto query = std::move(task->query);
-      task->query_status = "query-error";
+      if (query->condition.empty()) {
+        task->query_status = "query-error";
+      } else {
+        task->wait_status = "wait-error";
+      }
       task->updated_at = base::Time::Now();
       std::move(query->reply).Run(TaskError(*error));
       return;
@@ -1562,13 +1642,15 @@ class ShopService final : public base::SupportsUserData::Data,
                        base::DictValue result) {
     auto query = std::move(task.query);
     task.busy = false;
-    task.query_status = Field(result, "outcome");
+    const auto outcome = Field(result, "outcome");
+    const bool is_element_wait = !query->condition.empty();
+    (is_element_wait ? task.wait_status : task.query_status) = outcome;
     task.updated_at = base::Time::Now();
-    if (task.query_status == "login-required") {
+    if (outcome == "login-required") {
       SetTaskControl(task, TaskControl::kWaiting);
     }
     if (auto* frame = query->document.AsRenderFrameHostIfValid();
-        frame && frame->IsRenderFrameLive()) {
+        !is_element_wait && frame && frame->IsRenderFrameLive()) {
       auto args = base::DictValue().Set("action", "query-clear")
                       .Set("origin", url::Origin::Create(task.initial_url).Serialize())
                       .Set("queryId", query->id);

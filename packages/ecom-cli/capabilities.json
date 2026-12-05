@@ -168,7 +168,7 @@
       }
     },
     "task status": {
-      "description": "Read the current task owner and native target",
+      "description": "Read the current task owner, native target and latest monitored step",
       "options": {
         "--task-id": {
           "type": "string",
@@ -393,6 +393,35 @@
         "result": "Outcome and a bounded text excerpt for results or empty state"
       }
     },
+    "task wait": {
+      "description": "Observe an element condition in the existing task document without dispatching an action",
+      "options": {
+        "--task-id": {"type": "string", "required": true},
+        "--params-json": {"type": "string", "required": true},
+        "--profile": {"type": "string"},
+        "--instance": {"type": "string"},
+        "--json": {"type": "boolean"}
+      },
+      "sideEffects": "local-write",
+      "authorization": "Observe specified element markers in the bound shop tab and update browser task state",
+      "requires": {"shopTaskProtocol": 1, "shopTaskWaitProtocol": 1},
+      "input": {
+        "paramsJson": {
+          "step": "Panel step label up to 240 UTF-8 bytes",
+          "selector": "Top-document CSS selector up to 256 UTF-8 bytes",
+          "state": "attached, detached or visible",
+          "login": "Optional CSS selector for a visible sign-in blocker",
+          "timeoutMs": "500–60000, default 10000"
+        }
+      },
+      "output": {
+        "taskId": "Browser-owned task UUID",
+        "containerId": "Bound container UUID",
+        "step": "Label shown on the task panel",
+        "waitStatus": "waiting while active; matched, timeout, interrupted, page-changed, login-required, resumed or wait-error",
+        "result": "Outcome only; no selector contents or input values"
+      }
+    },
     "task handoff": {
       "description": "Stop agent control and show the task tab to the user",
       "options": {
@@ -529,7 +558,7 @@
         "shopTaskPanelProtocol": 1
       },
       "output": {
-        "tasks": "Task receipts with shop name, native tab ID, title, tab availability and panel state",
+        "tasks": "Task receipts with shop name, native tab ID, title, tab availability, panel state and latest monitored step",
         "instance": "Authenticated Ecom instance identity"
       }
     },
