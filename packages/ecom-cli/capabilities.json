@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "package": "@lumyne/ecom-cli",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "skills": [
     "ecom-cli"
   ],
@@ -285,7 +285,10 @@
     "task snapshot": {
       "description": "Read named controls and status text in the task's top document or explicitly selected subframe",
       "options": {
-        "--frame": {"type": "string", "description": "Optional positive frame ID from task frames in the selected tab. Requires shopTaskFramesProtocol=1. Omit to use the top document."},
+        "--frame": {
+          "type": "string",
+          "description": "Optional positive frame ID from task frames in the selected tab. Requires shopTaskFramesProtocol=1. Omit to use the top document."
+        },
         "--task-id": {
           "type": "string",
           "required": true
@@ -328,7 +331,10 @@
     "task click": {
       "description": "Dispatch one click after confirming the latest ref still identifies a visible, enabled and unobstructed control",
       "options": {
-        "--frame": {"type": "string", "description": "Optional positive frame ID from task frames in the selected tab. Requires shopTaskFramesProtocol=1. Omit to use the top document."},
+        "--frame": {
+          "type": "string",
+          "description": "Optional positive frame ID from task frames in the selected tab. Requires shopTaskFramesProtocol=1. Omit to use the top document."
+        },
         "--task-id": {
           "type": "string",
           "required": true
@@ -378,7 +384,10 @@
     "task fill": {
       "description": "Fill an ordinary field by ref from the latest task snapshot",
       "options": {
-        "--frame": {"type": "string", "description": "Optional positive frame ID from task frames in the selected tab. Requires shopTaskFramesProtocol=1. Omit to use the top document."},
+        "--frame": {
+          "type": "string",
+          "description": "Optional positive frame ID from task frames in the selected tab. Requires shopTaskFramesProtocol=1. Omit to use the top document."
+        },
         "--task-id": {
           "type": "string",
           "required": true
@@ -486,15 +495,30 @@
     "task wait": {
       "description": "Observe an element condition in the existing task document without dispatching an action",
       "options": {
-        "--task-id": {"type": "string", "required": true},
-        "--params-json": {"type": "string", "required": true},
-        "--profile": {"type": "string"},
-        "--instance": {"type": "string"},
-        "--json": {"type": "boolean"}
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--params-json": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
       },
       "sideEffects": "local-write",
       "authorization": "Observe specified element markers in the bound shop tab and update browser task state",
-      "requires": {"shopTaskProtocol": 1, "shopTaskWaitProtocol": 1},
+      "requires": {
+        "shopTaskProtocol": 1,
+        "shopTaskWaitProtocol": 1
+      },
       "input": {
         "paramsJson": {
           "step": "Panel step label up to 240 UTF-8 bytes",
@@ -515,7 +539,10 @@
     "task handoff": {
       "description": "Stop agent control and show the task tab to the user",
       "options": {
-        "--tab": {"type": "string", "description": "Target one tab from the selected task on a multi-tab capable build"},
+        "--tab": {
+          "type": "string",
+          "description": "Target one tab from the selected task on a multi-tab capable build"
+        },
         "--task-id": {
           "type": "string",
           "required": true
@@ -595,7 +622,10 @@
     "task close": {
       "description": "Request normal closure of the agent-controlled task tab",
       "options": {
-        "--tab": {"type": "string", "description": "Target one tab from the selected task on a multi-tab capable build"},
+        "--tab": {
+          "type": "string",
+          "description": "Target one tab from the selected task on a multi-tab capable build"
+        },
         "--task-id": {
           "type": "string",
           "required": true
@@ -657,7 +687,10 @@
     "task show": {
       "description": "Activate the task tab without changing task control",
       "options": {
-        "--tab": {"type": "string", "description": "Target one tab from the selected task on a multi-tab capable build"},
+        "--tab": {
+          "type": "string",
+          "description": "Target one tab from the selected task on a multi-tab capable build"
+        },
         "--task-id": {
           "type": "string",
           "required": true
@@ -697,16 +730,35 @@
     "task fail": {
       "description": "End an agent-controlled task with a user-visible failure reason while leaving its tab available",
       "options": {
-        "--task-id": {"type": "string", "required": true},
-        "--params-json": {"type": "string", "required": true},
-        "--profile": {"type": "string"},
-        "--instance": {"type": "string"},
-        "--json": {"type": "boolean"}
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--params-json": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
       },
-      "requires": {"shopTaskProtocol": 1, "shopTaskFailureProtocol": 1},
+      "requires": {
+        "shopTaskProtocol": 1,
+        "shopTaskFailureProtocol": 1
+      },
       "sideEffects": "local-write",
       "authorization": "Record the final failure of the selected task, with a user-visible summary without secrets",
-      "input": {"paramsJson": {"reason": "One line of up to 240 UTF-8 bytes"}},
+      "input": {
+        "paramsJson": {
+          "reason": "One line of up to 240 UTF-8 bytes"
+        }
+      },
       "output": {
         "taskId": "Browser-owned task UUID",
         "containerId": "Bound container UUID",
@@ -719,13 +771,28 @@
     "task select": {
       "description": "Select an existing tab as the target of subsequent native task actions without activating the tab",
       "options": {
-        "--task-id": {"type": "string", "required": true},
-        "--tab": {"type": "string", "required": true},
-        "--profile": {"type": "string"},
-        "--instance": {"type": "string"},
-        "--json": {"type": "boolean"}
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--tab": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
       },
-      "requires": {"shopTaskProtocol": 1, "shopTaskTabsProtocol": 1},
+      "requires": {
+        "shopTaskProtocol": 1,
+        "shopTaskTabsProtocol": 1
+      },
       "sideEffects": "local-write",
       "authorization": "Select a tab already bound to the same browser task; obtain a fresh snapshot after switching",
       "output": {
@@ -1338,16 +1405,41 @@
     "erp wangdiantong-orders": {
       "description": "Read complete Wangdiantong orders for a specified shop and payment-date range and return separate orders and orderItems arrays.",
       "options": {
-        "--container": {"type": "string", "required": true},
-        "--shop-name": {"type": "string", "description": "Exact ERP shop name or platform-prefixed ERP shop name; specify a name or ID."},
-        "--shop-id": {"type": "string", "description": "Exact ERP shop ID; specify a name or ID."},
-        "--start-date": {"type": "string", "required": true, "description": "Inclusive payment start date, YYYY-MM-DD in Asia/Shanghai."},
-        "--end-date": {"type": "string", "required": true, "description": "Inclusive payment end date, YYYY-MM-DD in Asia/Shanghai."},
-        "--profile": {"type": "string"},
-        "--instance": {"type": "string"},
-        "--json": {"type": "boolean"}
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--shop-name": {
+          "type": "string",
+          "description": "Exact ERP shop name or platform-prefixed ERP shop name; specify a name or ID."
+        },
+        "--shop-id": {
+          "type": "string",
+          "description": "Exact ERP shop ID; specify a name or ID."
+        },
+        "--start-date": {
+          "type": "string",
+          "required": true,
+          "description": "Inclusive payment start date, YYYY-MM-DD in Asia/Shanghai."
+        },
+        "--end-date": {
+          "type": "string",
+          "required": true,
+          "description": "Inclusive payment end date, YYYY-MM-DD in Asia/Shanghai."
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
       },
-      "requires": {"signedDataReadProtocol": 1},
+      "requires": {
+        "signedDataReadProtocol": 1
+      },
       "sideEffects": "none",
       "authorization": "Read-only web queries in the selected Wangdiantong ERP container.",
       "output": {
@@ -2032,7 +2124,19 @@
         },
         "--report": {
           "type": "string",
-          "enum": ["item_promotion", "crowd", "area", "campaign", "account", "creative", "adgroup", "bidword", "other_promotion", "coupon", "real_time"],
+          "enum": [
+            "item_promotion",
+            "crowd",
+            "area",
+            "campaign",
+            "account",
+            "creative",
+            "adgroup",
+            "bidword",
+            "other_promotion",
+            "coupon",
+            "real_time"
+          ],
           "description": "Select an Alimama detail report on --operation alimama.report. Dates alone select item_promotion. real_time defaults to today's hourly detail in Asia/Shanghai."
         },
         "--date": {
