@@ -48,9 +48,28 @@ task query --instance INSTANCE --task-id TASK --snapshot-id SNAPSHOT --ref REF -
 
 Check `queryStatus` against the returned outcome for the same task and tab. On `page-changed`, reconcile the current page and task before acting again. If a request returns no receipt, use the operation ID and `task status` to check what happened before repeating the query. Move to step 4 only after establishing the requested result.
 
+### Wait for an element in the current page
+
+Use `task wait` when the desired change can be observed without a page action. Confirm `task wait` in the installed CLI capabilities and `shopTaskWaitProtocol: 1` on the selected browser. Keep the same instance and task ID. Use a verified CSS selector in the top document and a short step label the user can recognize.
+
+```text
+task wait --instance INSTANCE --task-id TASK --params-json '{"step":"Wait for product filters","selector":"#product-filters","state":"visible","login":"#login-required","timeoutMs":10000}' --json
+```
+
+`attached` matches any existing element, `detached` matches when the selector has no elements, and `visible` requires a visible match. The optional `login` selector is checked for a visible marker; use it when the page has a verified sign-in blocker. The default wait is 10000 ms, within the supported range of 500–60000 ms. `task status` and the panel share the current `step` and `waitStatus`.
+
+| `result.outcome` | Next action |
+| --- | --- |
+| `matched` | Take a fresh snapshot before the next page action. |
+| `timeout` | Report the unmet condition. Observe the current page before deciding whether another wait is needed. |
+| `page-changed` | Reconcile the current task and page before waiting again. |
+| `interrupted` or `login-required` | Follow the control state and step 3. |
+
+`TASK_WAIT_SELECTOR_INVALID` requires a corrected selector based on the current page. For authorized login with saved credentials, use [Desktop login](../desktop-login.md) in the same instance and container, then verify the merchant session and reconcile the original task. Credentials and security challenges stay in Ecom. If the user must finish a login or the task is already under human control, resume webpage actions only after the user returns control.
+
 ## 3. Request panel takeover and wait for return
 
-1. For a `login-required` query outcome, verify the existing `panelState=waiting`. For a separate manual step, run `task handoff --defer --instance INSTANCE --task-id TASK --json` and check `panelState=waiting` and `tabActivated=false`. Tell the user the shop, task tab, blocked step and action to complete. The toolbar updates its pending count in the background without opening the panel or switching the active window or tab.
+1. For a `login-required` query or element-wait outcome, verify the existing `panelState=waiting`. For a separate manual step, run `task handoff --defer --instance INSTANCE --task-id TASK --json` and check `panelState=waiting` and `tabActivated=false`. Tell the user the shop, task tab, blocked step and action to complete. The toolbar updates its pending count in the background without opening the panel or switching the active window or tab.
 2. Ask the user to open **Agent tasks** in the toolbar and match the shop, tab and step in the panel. **Locate tab** selects the bound tab and leaves the task waiting. **Take over** also selects the bound tab and changes `panelState` to `human`, shown as **User in control**. The toolbar and panel counts cover all tasks still waiting in the selected browser profile. Locating a tab leaves that count unchanged and taking over reduces it by one. While a task is waiting or under human control, use `task status` for the individual task or `task list` to inspect the queue, and keep its webpage actions paused. The CLI's `state=human` covers both `panelState=waiting` and `panelState=human`. Credentials, one-time codes and other human-only inputs stay in the browser.
 3. After the user finishes the manual step, ask them to click **Return control** in the panel. Check the same task for `panelState=running` and `state=agent`. The count continues to reflect only the other waiting tasks. Take a fresh snapshot and go back to step 2 of the workflow. If login interrupted a query, verify the page and filters, then run the query again with the new snapshot. If the task still shows waiting or human, or its tab has closed, report the actual state and keep that workflow paused.
 

@@ -74,6 +74,7 @@
         "panelState",
         "step",
         "queryStatus",
+        "waitStatus",
         "updatedAt",
         "operationId",
         "busy",
