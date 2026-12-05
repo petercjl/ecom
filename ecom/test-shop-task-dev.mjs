@@ -34,6 +34,7 @@ const cookieName = 'ecom_task_' + randomUUID().replaceAll('-', '');
 const temporaryContainers = [];
 const tasks = new Set();
 let panel;
+let ownsPanel = true;
 
 const fixture = createServer((req, res) => {
   if (req.url === '/products') {
@@ -344,8 +345,8 @@ async function verifyTaskToolbar(origin) {
   const first = await open(await createContainer('Toolbar fixture shop A'), origin + '/products');
   const second = await open(await createContainer('Toolbar fixture shop B'), origin + '/products');
   const baseline = (await run('task', 'list')).tasks.filter(task => task.panelState === 'waiting').length;
-  const originalPanels = await targets();
-  assert.equal(originalPanels.length, 0, 'Close the task panel before running the toolbar fixture');
+  const panelIds = async () => (await targets()).map(target => target.targetId).sort();
+  const originalPanels = await panelIds();
   if (window.is_focused) await execute('/usr/bin/open', ['-a', 'Finder']);
   const originalFront = await front();
   assert.ok((await desktop('list-windows', '--app', app)).every(window => !window.is_focused),
@@ -402,16 +403,21 @@ async function verifyTaskToolbar(origin) {
     await toolbar(++pending);
     assert.equal(await front(), originalFront);
     assert.deepEqual(await selected(), originalSelection);
-    assert.equal((await targets()).length, 0);
+    assert.deepEqual(await panelIds(), originalPanels);
   }
   console.log(`Toolbar pending: ${baseline} → ${baseline + 1} → ${pending}; macOS front app and selected tabs stayed unchanged.`);
 
   await desktop('click', (await toolbar(pending)).ref_id);
   panel = await eventually(async () => {
-    const [target] = await targets();
-    if (!target) throw Object.assign(new Error('Waiting for toolbar to open the panel'), {code:'PANEL_LOADING'});
-    return target;
+    for (const target of await targets()) {
+      const {result} = await call(target, 'Runtime.evaluate', {
+        expression:'!document.hidden', returnByValue:true,
+      });
+      if (result.result.value) return target;
+    }
+    throw Object.assign(new Error('Waiting for toolbar to show the panel'), {code:'PANEL_LOADING'});
   }, ['PANEL_LOADING']);
+  ownsPanel = !originalPanels.includes(panel.targetId);
   async function assertCount(expected) {
     await toolbar(expected);
     const {tasks} = await run('task', 'list');
@@ -455,7 +461,7 @@ async function verifyTaskToolbar(origin) {
     await assertCount(pending);
     console.log(`Shop ${task === first ? 'A' : 'B'}: located its tab, took over, signed in, returned control; pending ${pending}.`);
   }
-  assert.equal((await targets()).length, 1);
+  assert.equal((await targets()).length, originalPanels.length + Number(ownsPanel));
 }
 
 if (skillRoot) {
@@ -625,7 +631,7 @@ try {
       if (error.code !== 'TASK_NOT_FOUND') cleanupErrors.push(error);
     }
   }
-  if (panel) {
+  if (panel && ownsPanel) {
     try {
       const closed = await browserCall('Target.closeTarget', {targetId:panel.targetId});
       assert.equal(closed.result.success, true);
