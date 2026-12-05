@@ -29,6 +29,7 @@ const states = {
 }
 const order = ['waiting', 'human', 'running', 'failed', 'completed']
 const queryStates = {
+  'dialog-pending': t('等待处理网页对话框', 'Waiting for a page dialog'),
   waiting: t('等待页面查询结果', 'Waiting for query results'),
   results: t('已检测到查询结果', 'Query results detected'),
   empty: t('查询无结果', 'No results'),
@@ -40,6 +41,7 @@ const queryStates = {
   'query-error': t('查询操作未完成', 'Query did not run'),
 }
 const waitStates = {
+  'dialog-pending': t('等待处理网页对话框', 'Waiting for a page dialog'),
   waiting: t('等待页面元素', 'Waiting for page element'),
   matched: t('已满足页面条件', 'Page condition met'),
   timeout: t('等待页面元素超时', 'Element wait timed out'),
@@ -92,6 +94,22 @@ const errors = {
   TASK_NOT_FOUND: t('任务标签已关闭。', 'The task tab has closed.'),
   TASK_TAB_UNAVAILABLE: t('找不到任务标签。', 'The task tab is unavailable.'),
   CONTAINERS_UNAVAILABLE: t('当前浏览器未启用账号容器。', 'Account containers are unavailable.'),
+  TASK_DIALOG_PENDING: t('请先处理网页对话框。', 'Handle the page dialog first.'),
+  TASK_DIALOG_UNAVAILABLE: t('对话框已关闭或变化，已刷新列表。', 'The dialog closed or changed. The list was refreshed.'),
+  TASK_HUMAN_CONTROL: t('请核对当前控制权。', 'Check who controls this task.'),
+  INVALID_ARGUMENT: t('请检查对话框输入。', 'Check the dialog input.'),
+}
+const dialogTypes = {
+  alert: t('提示', 'Alert'),
+  confirm: t('确认', 'Confirm'),
+  prompt: t('输入', 'Prompt'),
+}
+const dialogStates = {
+  pending: t('待处理', 'Pending'),
+  accepted: t('已确认', 'Accepted'),
+  dismissed: t('已取消', 'Dismissed'),
+  closed: t('已关闭', 'Closed'),
+  'timed-out': t('已超时', 'Timed out'),
 }
 const command = request => sendWithPromise('ecomShopTaskPanelCommand', JSON.stringify(request))
 const node = (tag, text) => {
@@ -105,6 +123,7 @@ let actionPending = false
 let refreshPending
 let loaded = false
 let pollError = false
+const promptDrafts = new Map()
 
 function message(text, error = false) {
   $('status').textContent = text
@@ -117,8 +136,10 @@ function render() {
   $('pending-summary').textContent = t(`${pending} 项待接管`, `${pending} waiting for takeover`)
   $('pending-summary').hidden = !loaded
   let focusReplacement
+  const activeDialogIds = new Set()
   const rows = current.map(task => {
     const waiting = task.panelState === 'waiting'
+    const hasDialog = task.dialogs?.some(dialog => dialog.status === 'pending')
     const row = node('tr')
     row.dataset.taskId = task.taskId
     row.dataset.state = task.panelState
@@ -165,6 +186,60 @@ function render() {
       detail.dataset.frameStatus = task.frameStatus
       detail.dataset.frameId = String(task.frameId)
       state.append(node('div', t(`框架 #${task.frameId}`, `Frame #${task.frameId}`)), detail)
+    }
+    for (const dialog of task.dialogs ?? []) {
+      const detail = node('div')
+      detail.className = 'task-dialog'
+      detail.dataset.dialogId = dialog.dialogId
+      detail.dataset.dialogStatus = dialog.status
+      detail.dataset.tabId = String(dialog.tabId)
+      detail.append(
+        node('div', `${dialogTypes[dialog.type]} · ${dialogStates[dialog.status]} · #${dialog.tabId}`),
+        node('small', dialog.origin),
+        node('p', dialog.message),
+      )
+      if (dialog.status === 'pending') {
+        activeDialogIds.add(dialog.dialogId)
+        const controls = node('div')
+        const addControl = (choice, text, handler) => {
+          const button = node('button', text)
+          button.type = 'button'
+          button.dataset.dialogId = dialog.dialogId
+          button.dataset.dialogControl = choice
+          button.addEventListener('click', handler)
+          if (focused?.dialogId === dialog.dialogId &&
+              focused.dialogControl === choice) focusReplacement = button
+          controls.append(button)
+        }
+        if (task.panelState === 'human') {
+          if (dialog.type === 'prompt') {
+            const input = node('input')
+            input.type = 'text'
+            input.maxLength = 1024
+            input.setAttribute('aria-label', t('对话框输入内容', 'Dialog reply'))
+            input.value = promptDrafts.get(dialog.dialogId) ?? ''
+            input.dataset.dialogId = dialog.dialogId
+            input.dataset.dialogControl = 'input'
+            input.addEventListener('input', () => {
+              promptDrafts.set(dialog.dialogId, input.value)
+            })
+            if (focused?.dialogId === dialog.dialogId &&
+                focused.dialogControl === 'input') focusReplacement = input
+            detail.append(input)
+          }
+          addControl('accept', t('确认', 'Accept'),
+            () => act(task, 'dialog-respond', undefined, dialog, 'accept'))
+          if (dialog.type !== 'alert') {
+            addControl('dismiss', t('取消', 'Dismiss'),
+              () => act(task, 'dialog-respond', undefined, dialog, 'dismiss'))
+          }
+        } else {
+          addControl('takeover', t('接管对话框', 'Take over dialog'),
+            () => act(task, 'dialog-takeover', undefined, dialog))
+        }
+        detail.append(controls)
+      }
+      state.append(detail)
     }
     if (task.panelState === 'failed') {
       const failure = node('p', task.failureReason)
@@ -228,8 +303,8 @@ function render() {
       addAction('show', waiting ? t('定位标签', 'Locate tab') : t('查看标签', 'Show tab'), false)
     }
     if (task.panelState === 'human') {
-      addAction('resume', t('交回控制', 'Return control'), task.busy)
-    } else if (task.tabOpen && ['running', 'waiting'].includes(task.panelState)) {
+      addAction('resume', t('交回控制', 'Return control'), task.busy || hasDialog)
+    } else if (!hasDialog && task.tabOpen && ['running', 'waiting'].includes(task.panelState)) {
       addAction('handoff', t('接管', 'Take over'), task.busy)
     }
     for (const member of task.tabs ?? []) {
@@ -240,13 +315,16 @@ function render() {
       related.append(label)
       tab.append(related)
       addAction('show', t(`定位 #${member.tabId}`, `Locate #${member.tabId}`), false, member.tabId)
-      if (['running', 'waiting'].includes(task.panelState)) {
+      if (!hasDialog && ['running', 'waiting'].includes(task.panelState)) {
         addAction('handoff', t(`接管 #${member.tabId}`, `Take over #${member.tabId}`), task.busy, member.tabId)
       }
     }
     row.append(shop, tab, state, actions)
     return row
   })
+  for (const id of promptDrafts.keys()) {
+    if (!activeDialogIds.has(id)) promptDrafts.delete(id)
+  }
   $('tasks').replaceChildren(...rows)
   if (focusReplacement && !focusReplacement.disabled) focusReplacement.focus()
   $('empty').hidden = !loaded || rows.length > 0
@@ -278,7 +356,7 @@ function refresh() {
   return refreshPending
 }
 
-async function act(task, action, tabId) {
+async function act(task, action, tabId, dialog, decision) {
   if (actionPending) return
   actionPending = true
   let notice = ''
@@ -289,6 +367,10 @@ async function act(task, action, tabId) {
       taskId: task.taskId,
       expectedState: task.panelState,
       ...(tabId === undefined ? {} : {tabId}),
+      ...(dialog === undefined ? {} : {dialogId: dialog.dialogId}),
+      ...(decision === undefined ? {} : {decision}),
+      ...(decision === 'accept' && promptDrafts.has(dialog.dialogId)
+        ? {promptText: promptDrafts.get(dialog.dialogId)} : {}),
     })
     if (!result.ok) throw new Error(result.error?.code)
     if (action === 'handoff' && !result.tabActivated) throw new Error('TASK_TAB_UNAVAILABLE')

@@ -8,6 +8,10 @@
 #include <utility>
 
 #include "base/check.h"
+#include "build/build_config.h"
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+#include "brave/browser/ecom/shop_container_service.h"
+#endif
 #include "brave/browser/ui/brave_browser.h"
 #include "brave/browser/ui/brave_file_select_utils.h"
 #include "brave/browser/ui/split_view/split_view_link_redirect_utils.h"
@@ -104,6 +108,17 @@ bool BraveBrowserWebContentsDelegate::ShouldSuppressDialogs(
   return (tab && brave_browser->ShouldIgnoreBeforeUnloadHandlerForTab(
                      tab->GetHandle())) ||
          BrowserWebContentsDelegate::ShouldSuppressDialogs(source);
+}
+
+content::JavaScriptDialogManager*
+BraveBrowserWebContentsDelegate::GetJavaScriptDialogManager(
+    content::WebContents* source) {
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  if (auto* manager = ecom::GetShopTaskDialogManager(source)) {
+    return manager;
+  }
+#endif
+  return BrowserWebContentsDelegate::GetJavaScriptDialogManager(source);
 }
 
 void BraveBrowserWebContentsDelegate::RunFileChooser(

@@ -190,6 +190,7 @@
         "shopTaskProtocol": 1
       },
       "output": {
+        "dialogs": "On shopTaskDialogsProtocol=1, native dialog ID, origin, bounded message, type, source tab and status",
         "frameId": "Most recent subframe operation target, or null",
         "frameStatus": "Most recent subframe operation state or blocker",
         "taskId": "UUID of the browser-owned task",
@@ -206,6 +207,48 @@
         "updatedAt": "State change time in epoch milliseconds",
         "downloads": "On shopTaskDownloadsProtocol=1, native downloads with downloadId, taskId, containerId, original tabId, filename, status, receivedBytes, totalBytes (null if unknown) and interruptReason",
         "downloadsTruncated": "Whether older or excess task downloads were omitted"
+      }
+    },
+    "task dialog-respond": {
+      "description": "Respond to one pending alert, confirm or prompt in an agent-controlled browser task",
+      "options": {
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        },
+        "--dialog-id": {
+          "type": "string",
+          "required": true
+        },
+        "--decision": {
+          "type": "string",
+          "required": true,
+          "description": "accept or dismiss"
+        },
+        "--params-json": {
+          "type": "string",
+          "description": "Optional {value} for an accepted prompt, at most 1024 UTF-8 bytes"
+        }
+      },
+      "sideEffects": "external-write",
+      "authorization": "Submit the explicitly authorized response to the selected dialog",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "shopTaskDialogsProtocol": 1
+      },
+      "output": {
+        "taskId": "Browser-owned task UUID",
+        "containerId": "Bound shop container UUID",
+        "dialogs": "Task dialog receipts including source tab and terminal status"
       }
     },
     "task frames": {

@@ -13,6 +13,7 @@ namespace base {
 class DictValue;
 }
 namespace content {
+class JavaScriptDialogManager;
 class NavigationHandle;
 class WebContents;
 class WebUIMessageHandler;
@@ -30,7 +31,10 @@ void RunShopCommand(Profile* profile,
 // Available through the authenticated native mailbox.
 void RunShopTaskCommand(Profile* profile,
                         const base::DictValue& request,
-                        base::OnceCallback<void(base::DictValue)> callback);
+                        base::OnceCallback<void(base::DictValue)> callback,
+                        bool from_panel = false);
+content::JavaScriptDialogManager* GetShopTaskDialogManager(
+    content::WebContents* source);
 int GetShopTaskPendingTakeoverCount(Profile* profile);
 enum class ShopTaskPopup { kUnmanaged, kBackground, kBlocked };
 ShopTaskPopup PrepareShopTaskPopup(content::WebContents* source,

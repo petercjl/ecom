@@ -90,7 +90,7 @@ class MemoryHandler final : public content::WebUIMessageHandler {
   void TaskPanelCommand(const base::ListValue& args) {
     const auto& page = web_ui()->GetWebContents()->GetLastCommittedURL();
     if (args.size() != 2 || !args[0].is_string() || !args[1].is_string() ||
-        args[1].GetString().size() > 2048 || page.host() != kShopManagerHost ||
+        args[1].GetString().size() > 8192 || page.host() != kShopManagerHost ||
         page.path() != "/tasks.html") {
       return;
     }
@@ -99,7 +99,9 @@ class MemoryHandler final : public content::WebUIMessageHandler {
     const auto* method = request ? request->FindString("method") : nullptr;
     AllowJavascript();
     if (!method || (*method != "task.list" && *method != "task.show" &&
-                    *method != "task.handoff" && *method != "task.resume")) {
+                    *method != "task.handoff" && *method != "task.resume" &&
+                    *method != "task.dialog-takeover" &&
+                    *method != "task.dialog-respond")) {
       Done(args[0].Clone(), base::DictValue()
                                 .Set("ok", false)
                                 .Set("error", base::DictValue().Set(
@@ -109,7 +111,7 @@ class MemoryHandler final : public content::WebUIMessageHandler {
     request->Remove("deferActivation");
     RunShopTaskCommand(Profile::FromWebUI(web_ui()), *request,
                        base::BindOnce(&MemoryHandler::Done, weak_.GetWeakPtr(),
-                                      args[0].Clone()));
+                                      args[0].Clone()), true);
   }
 
   void ProductNavigationPending(const base::ListValue& args) {

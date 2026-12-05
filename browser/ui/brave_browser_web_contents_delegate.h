@@ -44,6 +44,8 @@ class BraveBrowserWebContentsDelegate : public BrowserWebContentsDelegate {
                          bool proceed,
                          bool* proceed_to_fire_unload) override;
   bool ShouldSuppressDialogs(content::WebContents* source) override;
+  content::JavaScriptDialogManager* GetJavaScriptDialogManager(
+      content::WebContents* source) override;
   void RunFileChooser(content::RenderFrameHost* render_frame_host,
                       scoped_refptr<content::FileSelectListener> listener,
                       const blink::mojom::FileChooserParams& params) override;

@@ -88,6 +88,8 @@ On browsers with `shopTaskDownloadsProtocol=1`, trigger the page's download cont
 
 On browsers with `shopTaskFramesProtocol=1`, use `task frames --task-id TASK` to list subframes in the selected task tab. Match the frame name, parent and origin to the intended action. Pass the listed `--frame ID` to `task snapshot`, `task click` and `task fill`. One fresh snapshot belongs to that task, selected tab, frame and current document. Re-list the frames and take a new snapshot after a reload or replacement. The panel and `task status` report the same `frameStatus`. The browser checks the selected frame's shop partition and excludes opaque origins and fenced frames. Click checks inside the frame use that document's controls and hit test.
 
+On browsers with `shopTaskDialogsProtocol=1`, read `dialogs` in `task status` or `task list` for native alert, confirm and prompt dialogs in the task. Verify the exact dialog ID and its originating tab. While the Agent controls the task, use `task dialog-respond --task-id TASK --dialog-id DIALOG --decision accept|dismiss` for an authorized response. An accepted prompt can include `--params-json '{"value":"example"}'`. When the user takes over in the **Agent tasks** panel, they respond there and return control afterwards. Recheck the task and page result after resolving the dialog. Native before-unload dialogs keep their browser handling.
+
 ### Shengyicanmou product report source identity
 
 `sycm item-overall`, `sycm item-roi`, and `sycm item-report --dataset` share the same source identity contract.

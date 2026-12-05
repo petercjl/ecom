@@ -94,6 +94,21 @@
 .task-download progress {
   max-width: 100%;
 }
+.task-dialog {
+  margin-top: 6px;
+  padding: 8px;
+  background: var(--input);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.task-dialog p {
+  margin: 4px 0;
+  white-space: pre-wrap;
+}
+.task-dialog input {
+  max-width: 100%;
+  margin-bottom: 4px;
+}
 .task-next-action {
   margin: 6px 0 0;
 }

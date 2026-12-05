@@ -12,6 +12,23 @@ export function taskPayload(command, options) {
   const taskId = options['task-id'] ?? (action === 'open' ? randomUUID() : '');
   if (!uuid.test(taskId)) throw fail('INVALID_ARGUMENT', 'Specify a task UUID');
   const payload = {method:`task.${action}`, taskId};
+  if (action === 'dialog-respond') {
+    const dialogId = options['dialog-id'];
+    const decision = options.decision;
+    if (!uuid.test(dialogId ?? '') || !['accept', 'dismiss'].includes(decision)) {
+      throw fail('INVALID_ARGUMENT', 'Specify the pending dialog ID and accept or dismiss');
+    }
+    Object.assign(payload, {dialogId, decision});
+    if (options['params-json'] !== undefined) {
+      let input;
+      try { input = JSON.parse(options['params-json']); } catch {}
+      if (decision !== 'accept' || !input || typeof input.value !== 'string' ||
+          Object.keys(input).length !== 1 || Buffer.byteLength(input.value) > 1024) {
+        throw fail('INVALID_ARGUMENT', 'An accepted prompt takes a single text value up to 1024 bytes');
+      }
+      payload.promptText = input.value;
+    }
+  }
   if (options.frame !== undefined) {
     const value = options.frame;
     if (!['snapshot', 'click', 'fill'].includes(action) ||
@@ -118,6 +135,8 @@ export async function taskCommand(command, options) {
   if ((payload.frameId !== undefined || command === 'task frames') &&
       connection.endpoint.shopTaskFramesProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that supports native task frames');
+  if (payload.dialogId && connection.endpoint.shopTaskDialogsProtocol !== 1)
+    throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that supports native task dialogs');
   if (command === 'task fail' && connection.endpoint.shopTaskFailureProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that can record failed tasks');
   if (['list', 'show', 'finish'].includes(command.slice(5)) || payload.deferActivation) {
@@ -149,6 +168,12 @@ export async function taskCommand(command, options) {
         result.frames.some(frame => !Number.isInteger(frame?.frameId) || frame.frameId <= 0)))) {
     throw fail('PROTOCOL_MISMATCH', 'Ecom returned an invalid task frame receipt',
       {operationId:result.operationId, executed:command === 'task frames' ? false : 'unknown'});
+  }
+  if (payload.dialogId && (!Array.isArray(result.dialogs) || !result.dialogs.some(dialog =>
+    dialog?.dialogId === payload.dialogId &&
+    dialog.status === (payload.decision === 'accept' ? 'accepted' : 'dismissed')))) {
+    throw fail('PROTOCOL_MISMATCH', 'Ecom returned an invalid task dialog receipt',
+      {operationId:result.operationId, executed:'unknown'});
   }
   return {...result, instance:instanceOf(connection)};
 }

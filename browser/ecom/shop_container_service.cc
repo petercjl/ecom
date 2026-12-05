@@ -60,6 +60,7 @@
 #include "components/download/public/common/download_interrupt_reasons.h"
 #include "components/download/public/common/download_item.h"
 #include "components/embedder_support/user_agent_utils.h"
+#include "components/javascript_dialogs/tab_modal_dialog_manager.h"
 #include "components/os_crypt/async/browser/os_crypt_async.h"
 #include "components/os_crypt/async/common/encryptor.h"
 #include "components/password_manager/core/browser/password_form_digest.h"
@@ -71,6 +72,7 @@
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/download_item_utils.h"
 #include "content/public/browser/download_manager.h"
+#include "content/public/browser/javascript_dialog_manager.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/navigation_handle_user_data.h"
@@ -119,6 +121,7 @@ constexpr size_t kTaskHistoryLimit = 32;
 constexpr size_t kTaskTabLimit = 8;
 constexpr size_t kTaskDownloadLimit = 32;
 constexpr size_t kTaskFrameListLimit = 100;
+constexpr auto kTaskDialogTimeout = base::Minutes(2);
 constexpr char kHome[] = "https://sycm.taobao.com/portal/home.htm";
 constexpr char kPinduoduoMerchantOrigin[] = "https://mms.pinduoduo.com/";
 constexpr char kPinduoduoLoginApi[] =
@@ -626,6 +629,7 @@ bool ApplyAppearance(const base::DictValue& request,
 
 class ShopService final : public base::SupportsUserData::Data,
                           public ProfileObserver,
+                          public content::JavaScriptDialogManager,
                           public content::DownloadManager::Observer,
                           public download::DownloadItem::Observer {
  public:
@@ -659,6 +663,107 @@ class ShopService final : public base::SupportsUserData::Data,
   void ManagerGoingDown(content::DownloadManager*) override {
     download_manager_.Reset();
     download_items_.RemoveAllObservations();
+  }
+
+  bool OwnsDialogPage(content::WebContents* page) {
+    return FindDialogTask(page) != nullptr;
+  }
+
+  void RunJavaScriptDialog(content::WebContents* page,
+                           content::RenderFrameHost* frame,
+                           content::JavaScriptDialogType type,
+                           const std::u16string& message,
+                           const std::u16string& default_prompt,
+                           DialogClosedCallback callback,
+                           bool* suppressed) override {
+    std::string task_id;
+    auto* task = FindDialogTask(page, &task_id);
+    if (!task || IsTerminal(task->control)) {
+      if (auto* native = NativeDialogs(page)) {
+        native->RunJavaScriptDialog(page, frame, type, message, default_prompt,
+                                    std::move(callback), suppressed);
+      } else {
+        *suppressed = true;
+      }
+      return;
+    }
+    const int tab_id = TaskTabId(page);
+    auto& dialog = task->dialogs[tab_id];
+    if (dialog.callback) {
+      *suppressed = true;
+      return;
+    }
+    dialog.id = base::Uuid::GenerateRandomV4().AsLowercaseString();
+    dialog.type = type;
+    const auto bounded_text =
+        base::UTF16ToUTF8(std::u16string_view(message).substr(0, 1000));
+    dialog.message = base::TruncateUTF8ToByteSize(bounded_text, 2000);
+    dialog.origin = frame->GetLastCommittedOrigin().Serialize();
+    dialog.document = frame->GetWeakDocumentPtr();
+    dialog.default_prompt = default_prompt.substr(0, 2000);
+    dialog.status = "pending";
+    dialog.callback = std::move(callback);
+    *suppressed = false;
+    task->snapshot_id.clear();
+    task->updated_at = base::Time::Now();
+    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+        FROM_HERE,
+        base::BindOnce(&ShopService::ExpireDialog, weak_.GetWeakPtr(), task_id,
+                       tab_id, dialog.id),
+        kTaskDialogTimeout);
+    if (task->page.get() != page) {
+      return;
+    }
+    if (task->query) {
+      FinishTaskQuery(task_id, *task,
+                      base::DictValue().Set("outcome", "dialog-pending"));
+    } else if (task->script_reply) {
+      std::move(task->script_reply)
+          .Run(TaskReceipt(task_id, *task).Set(
+              "result", base::DictValue().Set("outcome", "dialog-pending")));
+    }
+  }
+
+  void RunBeforeUnloadDialog(content::WebContents* page,
+                             content::RenderFrameHost* frame,
+                             bool reload,
+                             DialogClosedCallback callback) override {
+    if (auto* native = NativeDialogs(page)) {
+      native->RunBeforeUnloadDialog(page, frame, reload, std::move(callback));
+    } else {
+      std::move(callback).Run(false, {});
+    }
+  }
+
+  bool HandleJavaScriptDialog(content::WebContents* page,
+                              bool accept,
+                              const std::u16string* prompt) override {
+    if (auto* task = FindDialogTask(page)) {
+      auto found = task->dialogs.find(TaskTabId(page));
+      if (found != task->dialogs.end() && found->second.callback) {
+        auto& dialog = found->second;
+        auto text = prompt ? *prompt : dialog.default_prompt;
+        auto callback = SettleDialog(*task, dialog,
+                                     accept ? "accepted" : "dismissed");
+        std::move(callback).Run(accept, text);
+        return true;
+      }
+    }
+    auto* native = NativeDialogs(page);
+    return native && native->HandleJavaScriptDialog(page, accept, prompt);
+  }
+
+  void CancelDialogs(content::WebContents* page, bool reset) override {
+    if (auto* task = FindDialogTask(page)) {
+      auto found = task->dialogs.find(TaskTabId(page));
+      if (found != task->dialogs.end() && found->second.callback) {
+        auto callback = SettleDialog(*task, found->second, "closed");
+        std::move(callback).Run(false, {});
+      }
+    }
+    if (auto* native = NativeDialogs(page)) {
+      native->CancelDialogs(page, reset);
+    }
   }
 
   void OnDownloadCreated(content::DownloadManager* manager,
@@ -1139,7 +1244,7 @@ class ShopService final : public base::SupportsUserData::Data,
     Send(std::move(callback), Error("UNSUPPORTED_COMMAND"));
   }
 
-  void RunTask(const base::DictValue& request, TaskReply reply) {
+  void RunTask(const base::DictValue& request, TaskReply reply, bool from_panel) {
     if (!profile_ || !profile_->IsRegularProfile() ||
         !base::FeatureList::IsEnabled(containers::features::kContainers) ||
         !profile_->GetPrefs()->GetBoolean(
@@ -1181,6 +1286,10 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(TaskReceipt(id, task));
       return;
     }
+    if (method == "task.dialog-respond" || method == "task.dialog-takeover") {
+      RespondToTaskDialog(id, task, request, from_panel, std::move(reply));
+      return;
+    }
     if (request.contains("frameId") && method != "task.snapshot" &&
         method != "task.click" && method != "task.fill") {
       std::move(reply).Run(TaskError("INVALID_ARGUMENT"));
@@ -1216,6 +1325,21 @@ class ShopService final : public base::SupportsUserData::Data,
         return;
       }
       std::move(reply).Run(TaskReceipt(id, task).Set("tabActivated", true));
+      return;
+    }
+    const auto pending_dialog = std::ranges::any_of(
+        task.dialogs, [](const auto& item) { return !!item.second.callback; });
+    if (pending_dialog && method != "task.close" &&
+        !(method == "task.handoff" &&
+          request.FindBool("deferActivation").value_or(false))) {
+      std::move(reply).Run(TaskError("TASK_DIALOG_PENDING"));
+      return;
+    }
+    if (pending_dialog && method == "task.handoff") {
+      if (task.control != TaskControl::kHuman) {
+        SetTaskControl(task, TaskControl::kWaiting);
+      }
+      std::move(reply).Run(TaskReceipt(id, task).Set("tabActivated", false));
       return;
     }
     if (task.busy) {
@@ -1400,6 +1524,17 @@ class ShopService final : public base::SupportsUserData::Data,
     base::ScopedClosureRunner keep_awake;
   };
 
+  struct TaskDialog {
+    std::string id;
+    content::JavaScriptDialogType type = content::JAVASCRIPT_DIALOG_TYPE_ALERT;
+    std::string message;
+    std::string origin;
+    content::WeakDocumentPtr document;
+    std::u16string default_prompt;
+    std::string status;
+    DialogClosedCallback callback;
+  };
+
   struct PageTask {
     base::WeakPtr<content::WebContents> page;
     GURL page_url;
@@ -1424,13 +1559,153 @@ class ShopService final : public base::SupportsUserData::Data,
     std::string wait_status;
     std::string click_status;
     std::unique_ptr<QueryWait> query;
+    TaskReply script_reply;
     TaskControl control = TaskControl::kAgent;
     bool busy = false;
     bool archived = false;
     bool downloads_truncated = false;
     std::vector<TaskTab> other_tabs;
     base::ListValue downloads;
+    std::map<int, TaskDialog> dialogs;
   };
+
+  static content::JavaScriptDialogManager* NativeDialogs(
+      content::WebContents* page) {
+    return javascript_dialogs::TabModalDialogManager::FromWebContents(page);
+  }
+
+  PageTask* FindDialogTask(content::WebContents* page,
+                           std::string* task_id = nullptr) {
+    if (!page || page->GetBrowserContext() != profile_) {
+      return nullptr;
+    }
+    const int tab_id = TaskTabId(page);
+    if (tab_id < 0) {
+      return nullptr;
+    }
+    for (auto& [id, task] : tasks_) {
+      if (FindTaskTab(task, tab_id) == page && !IsTerminal(task.control)) {
+        if (task_id) {
+          *task_id = id;
+        }
+        return &task;
+      }
+    }
+    return nullptr;
+  }
+
+  static const char* DialogType(content::JavaScriptDialogType type) {
+    switch (type) {
+      case content::JAVASCRIPT_DIALOG_TYPE_ALERT:
+        return "alert";
+      case content::JAVASCRIPT_DIALOG_TYPE_CONFIRM:
+        return "confirm";
+      case content::JAVASCRIPT_DIALOG_TYPE_PROMPT:
+        return "prompt";
+    }
+  }
+
+  static base::ListValue TaskDialogs(const PageTask& task) {
+    base::ListValue list;
+    for (const auto& [tab_id, dialog] : task.dialogs) {
+      list.Append(base::DictValue()
+                      .Set("dialogId", dialog.id)
+                      .Set("tabId", tab_id)
+                      .Set("type", DialogType(dialog.type))
+                      .Set("origin", dialog.origin)
+                      .Set("message", dialog.message)
+                      .Set("status", dialog.status));
+    }
+    return list;
+  }
+
+  static DialogClosedCallback SettleDialog(PageTask& task,
+                                            TaskDialog& dialog,
+                                            std::string status) {
+    dialog.status = std::move(status);
+    dialog.default_prompt.clear();
+    task.snapshot_id.clear();
+    task.updated_at = base::Time::Now();
+    return std::move(dialog.callback);
+  }
+
+  void ExpireDialog(const std::string& task_id,
+                     int tab_id,
+                     const std::string& dialog_id) {
+    auto task = tasks_.find(task_id);
+    if (task == tasks_.end()) {
+      return;
+    }
+    auto found = task->second.dialogs.find(tab_id);
+    if (found != task->second.dialogs.end() &&
+        found->second.id == dialog_id && found->second.callback) {
+      auto callback = SettleDialog(task->second, found->second, "timed-out");
+      std::move(callback).Run(false, {});
+    }
+  }
+
+  void RespondToTaskDialog(const std::string& id,
+                           PageTask& task,
+                           const base::DictValue& request,
+                           bool from_panel,
+                           TaskReply reply) {
+    const auto dialog_id = Field(request, "dialogId");
+    if (!base::Uuid::ParseLowercase(dialog_id).is_valid()) {
+      std::move(reply).Run(TaskError("INVALID_ARGUMENT"));
+      return;
+    }
+    auto found = std::ranges::find_if(task.dialogs, [&](const auto& item) {
+      return item.second.id == dialog_id && item.second.callback;
+    });
+    if (found == task.dialogs.end()) {
+      std::move(reply).Run(TaskError("TASK_DIALOG_UNAVAILABLE"));
+      return;
+    }
+    auto& dialog = found->second;
+    auto* frame = dialog.document.AsRenderFrameHostIfValid();
+    const auto* page = FindTaskTab(task, found->first);
+    if (!page || !frame || !frame->IsActive() ||
+        content::WebContents::FromRenderFrameHost(frame) != page) {
+      auto callback = SettleDialog(task, dialog, "closed");
+      std::move(callback).Run(false, {});
+      std::move(reply).Run(TaskError("TASK_DIALOG_UNAVAILABLE"));
+      return;
+    }
+    if (Field(request, "method") == "task.dialog-takeover") {
+      if (!from_panel) {
+        std::move(reply).Run(TaskError("TASK_HUMAN_CONTROL"));
+        return;
+      }
+      SetTaskControl(task, TaskControl::kHuman);
+      task.snapshot_id.clear();
+      std::move(reply).Run(TaskReceipt(id, task));
+      return;
+    }
+    if (from_panel ? task.control != TaskControl::kHuman
+                   : task.control != TaskControl::kAgent) {
+      std::move(reply).Run(TaskError("TASK_HUMAN_CONTROL"));
+      return;
+    }
+    const auto decision = Field(request, "decision");
+    const auto* value = request.FindString("promptText");
+    const bool accept = decision == "accept";
+    if ((!accept && decision != "dismiss") ||
+        (request.contains("promptText") &&
+         (!value || value->size() > 1024 || !accept ||
+          dialog.type != content::JAVASCRIPT_DIALOG_TYPE_PROMPT))) {
+      std::move(reply).Run(TaskError("INVALID_ARGUMENT"));
+      return;
+    }
+    const auto text = accept
+                          ? value ? base::UTF8ToUTF16(*value)
+                                  : dialog.default_prompt
+                          : std::u16string();
+    auto callback =
+        SettleDialog(task, dialog, accept ? "accepted" : "dismissed");
+    auto receipt = TaskReceipt(id, task);
+    std::move(callback).Run(accept, text);
+    std::move(reply).Run(std::move(receipt));
+  }
 
   static void UpdateDownloadRecord(base::DictValue& record,
                                    const download::DownloadItem& item) {
@@ -1682,6 +1957,7 @@ class ShopService final : public base::SupportsUserData::Data,
         .Set("tabs", TaskTabs(task))
         .Set("downloads", task.downloads.Clone())
         .Set("downloadsTruncated", task.downloads_truncated)
+        .Set("dialogs", TaskDialogs(task))
         .Set("archived", task.archived)
         .Set("updatedAt",
              task.updated_at.InMillisecondsFSinceUnixEpochIgnoringNull())
@@ -1701,6 +1977,9 @@ class ShopService final : public base::SupportsUserData::Data,
 
   void PruneClosedTasks() {
     for (auto& [id, task] : tasks_) {
+      std::erase_if(task.dialogs, [&](auto& item) {
+        return !item.second.callback && !FindTaskTab(task, item.first);
+      });
       std::erase_if(task.other_tabs, [](const auto& member) {
         return !member.page;
       });
@@ -1715,7 +1994,7 @@ class ShopService final : public base::SupportsUserData::Data,
       }
     }
     std::erase_if(tasks_, [](const auto& entry) {
-      return !entry.second.page && !entry.second.query &&
+      return !entry.second.page && !entry.second.query && !entry.second.busy &&
              !IsTerminal(entry.second.control);
     });
   }
@@ -2013,6 +2292,7 @@ class ShopService final : public base::SupportsUserData::Data,
       SetTaskFrameStatus(task, "running");
     }
     task.busy = true;
+    task.script_reply = std::move(reply);
     task.snapshot_id.clear();
     frame->ExecuteJavaScriptInIsolatedWorld(
         base::UTF8ToUTF16(std::string(kShopTaskScript) + "(" +
@@ -2020,8 +2300,7 @@ class ShopService final : public base::SupportsUserData::Data,
         base::BindOnce(&ShopService::TaskScriptDone, weak_.GetWeakPtr(), id,
                        task.target_id, main->GetWeakDocumentPtr(),
                        frame->GetWeakDocumentPtr(), snapshot,
-                       action == "click", snapshot_id,
-                       std::move(reply)),
+                       action == "click", snapshot_id),
         ISOLATED_WORLD_ID_CHROME_INTERNAL);
   }
 
@@ -2259,14 +2538,13 @@ class ShopService final : public base::SupportsUserData::Data,
                       bool snapshot,
                       bool click,
                       const std::string& snapshot_id,
-                      TaskReply reply,
                       base::Value value) {
     auto found = tasks_.find(id);
     if (found == tasks_.end() || found->second.target_id != target_id) {
-      std::move(reply).Run(TaskError("TASK_NOT_FOUND", !snapshot));
       return;
     }
     auto& task = found->second;
+    auto reply = std::move(task.script_reply);
     task.busy = false;
     auto* frame = document.AsRenderFrameHostIfValid();
     auto* main = main_document.AsRenderFrameHostIfValid();
@@ -2280,7 +2558,9 @@ class ShopService final : public base::SupportsUserData::Data,
         task.click_status = error;
         task.updated_at = base::Time::Now();
       }
-      std::move(reply).Run(TaskError(error, !snapshot));
+      if (reply) {
+        std::move(reply).Run(TaskError(error, !snapshot));
+      }
       return;
     }
     auto data = std::move(value.GetDict());
@@ -2291,7 +2571,9 @@ class ShopService final : public base::SupportsUserData::Data,
         task.click_status = *error;
         task.updated_at = base::Time::Now();
       }
-      std::move(reply).Run(TaskError(*error));
+      if (reply) {
+        std::move(reply).Run(TaskError(*error));
+      }
       return;
     }
     if (task.frame_id) {
@@ -2309,7 +2591,9 @@ class ShopService final : public base::SupportsUserData::Data,
       task.snapshot_frame_id = task.frame_id;
       receipt.Set("snapshotId", snapshot_id);
     }
-    std::move(reply).Run(std::move(receipt).Set("result", std::move(data)));
+    if (reply) {
+      std::move(reply).Run(std::move(receipt).Set("result", std::move(data)));
+    }
   }
 
   base::WeakPtr<content::WebContents> CreateBackgroundContainerTab(
@@ -3861,12 +4145,23 @@ void RunShopCommand(Profile* profile, std::string request, Reply callback) {
 
 void RunShopTaskCommand(Profile* profile,
                         const base::DictValue& request,
-                        TaskReply callback) {
+                        TaskReply callback,
+                        bool from_panel) {
   if (!profile->IsRegularProfile()) {
     std::move(callback).Run(TaskError("PRIVATE_PROFILE_UNSUPPORTED"));
     return;
   }
-  GetShopService(profile)->RunTask(request, std::move(callback));
+  GetShopService(profile)->RunTask(request, std::move(callback), from_panel);
+}
+
+content::JavaScriptDialogManager* GetShopTaskDialogManager(
+    content::WebContents* source) {
+  if (!source) {
+    return nullptr;
+  }
+  auto* profile = Profile::FromBrowserContext(source->GetBrowserContext());
+  auto* service = static_cast<ShopService*>(profile->GetUserData(kServiceKey));
+  return service && service->OwnsDialogPage(source) ? service : nullptr;
 }
 
 int GetShopTaskPendingTakeoverCount(Profile* profile) {
