@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {lstat, readFile, unlink} from 'node:fs/promises';
-import {homedir} from 'node:os';
+import {lstat, mkdtemp, readFile, rmdir, unlink} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import {createServer} from 'node:http';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -43,7 +43,11 @@ const temporaryContainers = [];
 const tasks = new Set();
 const downloadName = shop => `ecom-task-fixture-${cookieName}-${shop}.csv`;
 const downloads = new Map();
+const interruptedDownloads = new Set();
 const fixtureDownloadPaths = [];
+let fixtureDownloadDirectory;
+let fixtureDownloadSession;
+let fixtureFocusMonitor;
 const downloadChunk = Buffer.from('sku,stock\n' + 'fixture,100\n'.repeat(3500));
 let panel;
 let ownsPanel = true;
@@ -55,13 +59,17 @@ const fixture = createServer((req, res) => {
       res.setHeader('Set-Cookie', `${cookieName}=${downloadShop}; Path=/; HttpOnly`);
     }
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.end(`<!doctype html><title>Task download fixture</title>
+    res.end(`<!doctype html><title>Ecom task fixture - Download</title>
       <a href="/task-export">Download shop export</a>`);
     return;
   }
   if (req.url === '/task-export') {
     const shop = ['A', 'B'].find(value => req.headers.cookie?.split(/;\s*/)
       .includes(`${cookieName}=${value}`));
+    if (interruptedDownloads.has(shop)) {
+      res.writeHead(410).end();
+      return;
+    }
     if (!shop || downloads.has(shop)) {
       res.writeHead(403).end();
       return;
@@ -814,12 +822,30 @@ async function verifyTasks() {
 }
 
 async function verifyTaskDownloads() {
-  const configuration = JSON.parse(await readFile(path.join(profile, 'Default', 'Preferences'), 'utf8'));
-  const destination = configuration.download?.default_directory ?? path.join(homedir(), 'Downloads');
-  assert.ok(path.isAbsolute(destination));
-  assert.ok(!configuration.download?.prompt_for_download, 'The fixture needs the Dev default download folder');
+  fixtureDownloadDirectory = await mkdtemp(path.join(tmpdir(), 'ecom-shop-download-'));
+  // The browser clears this fixture-only destination when its CDP session closes.
+  const {webSocketDebuggerUrl} = await run('cdp', 'endpoint');
+  fixtureDownloadSession = new WebSocket(webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Dev download directory handshake timed out')), 5000);
+    const socket = fixtureDownloadSession;
+    socket.addEventListener('open', () => socket.send(JSON.stringify({
+      id:1, method:'Browser.setDownloadBehavior',
+      params:{behavior:'allow', downloadPath:fixtureDownloadDirectory},
+    })), {once:true});
+    socket.addEventListener('message', event => {
+      clearTimeout(timer);
+      const message = JSON.parse(event.data);
+      if (message.error) reject(new Error(message.error.message));
+      else resolve();
+    }, {once:true});
+    socket.addEventListener('error', () => {
+      clearTimeout(timer);
+      reject(new Error('Dev download directory handshake failed'));
+    }, {once:true});
+  });
   for (const shop of ['A', 'B']) {
-    const file = path.join(destination, downloadName(shop));
+    const file = path.join(fixtureDownloadDirectory, downloadName(shop));
     for (const candidate of [file, file + '.crdownload']) {
       await assert.rejects(lstat(candidate), {code:'ENOENT'});
       fixtureDownloadPaths.push(candidate);
@@ -831,19 +857,43 @@ async function verifyTaskDownloads() {
     url:'chrome://shops/tasks.html', background:true,
   });
   panel = opened.result;
+  await call(panel, 'Page.bringToFront');
   await eventually(async () => {
-    if (!await evaluatePanel("Boolean(document.querySelector('#tasks'))"))
+    if (!await evaluatePanel(`Boolean(document.querySelector('tr[data-task-id="${first.taskId}"]'))`))
       throw Object.assign(new Error('Waiting for download panel'), {code:'PANEL_LOADING'});
   }, ['PANEL_LOADING', 'CDP_COMMAND_FAILED']);
 
-  async function observedFocus() {
-    const front = (await execute('/usr/bin/lsappinfo', ['front'])).stdout.trim();
-    const {tabs} = await callMailbox(connection, {method:'memory.snapshot'}, 15000);
-    return {front, tabs:tabs.filter(tab => tab.selected).map(tab => tab.tabId).sort()};
+  const appSerial = output => output.match(/ASN:0x[\da-f]+-0x[\da-f]+/i)?.[0];
+  const {stdout: devApp} = await execute('/usr/bin/lsappinfo', ['find', `pid=${connection.endpoint.pid}`]);
+  const devSerial = appSerial(devApp);
+  assert.ok(devSerial);
+  const foreground = new Set();
+  async function sampleFocus() {
+    foreground.add(appSerial((await execute('/usr/bin/lsappinfo', ['front'])).stdout));
   }
-  await execute('/usr/bin/open', ['-a', 'Finder']);
-  const originalFocus = await observedFocus();
-  assert.ok(!originalFocus.tabs.includes(first.tabId) && !originalFocus.tabs.includes(second.tabId));
+  async function selectedTabs() {
+    const {tabs} = await callMailbox(connection, {method:'memory.snapshot'}, 15000);
+    return tabs.filter(tab => tab.selected).map(tab => tab.tabId).sort();
+  }
+  const {stdout: windowState} = await execute('agent-desktop', ['list-windows', '--app', 'Ecom Dev']);
+  if (JSON.parse(windowState).data.some(window => window.is_focused)) {
+    await execute('/usr/bin/open', ['-a', 'Finder']);
+  }
+  await sampleFocus();
+  assert.ok(!foreground.has(devSerial), 'Ecom Dev must be in the background');
+  const originalTabs = await selectedTabs();
+  assert.ok(!originalTabs.includes(first.tabId) && !originalTabs.includes(second.tabId));
+  let focusMonitorError;
+  fixtureFocusMonitor = setInterval(() => {
+    sampleFocus().catch(error => { focusMonitorError = error; });
+  }, 150);
+  async function verifyFocus() {
+    await sampleFocus();
+    assert.ifError(focusMonitorError);
+    assert.ok(!foreground.has(devSerial), 'A background download activated Ecom Dev');
+    assert.deepEqual(await selectedTabs(), originalTabs);
+  }
+  await call(first, 'Page.getFrameTree');
   await snapshot(first);
   await call(first, 'Runtime.evaluate', {
     userGesture:true,
@@ -860,7 +910,7 @@ async function verifyTaskDownloads() {
     const page = await snapshot(task);
     const clicked = await action(task, 'click', page, find(page, 'Download shop export'));
     assert.equal(clicked.result.outcome, 'dispatched');
-    assert.deepEqual(await observedFocus(), originalFocus);
+    await verifyFocus();
   }
   await run('task', 'select', '--task-id', first.taskId, '--tab', String(first.tabId));
   const verifyRecord = (task, tabId, shop, expected) => eventually(async () => {
@@ -877,8 +927,9 @@ async function verifyTaskDownloads() {
     const [record] = receipt.downloads;
     const shown = row?.downloads[0];
     if (record?.status !== expected || shown?.status !== expected ||
+        (record.filename && shown.filename !== record.filename) ||
         (expected === 'in-progress' && (!record.receivedBytes || shown.received !== record.receivedBytes)))
-      throw Object.assign(new Error(`Waiting for ${shop} download: CLI ${record?.status}, panel ${shown?.status}`),
+      throw Object.assign(new Error(`Waiting for ${shop} download: CLI ${record?.status} ${record?.interruptReason || ''}, panel ${shown?.status}, target named ${Boolean(record?.filename)}`),
         {code:'PANEL_LOADING'});
     assert.equal(receipt.downloads.length, 1);
     assert.equal(row.downloads.length, 1);
@@ -888,24 +939,28 @@ async function verifyTaskDownloads() {
     assert.equal(record.tabId, tabId);
     assert.equal(shown.tabId, tabId);
     assert.equal(shown.id, record.downloadId);
-    assert.equal(record.filename, downloadName(shop));
-    assert.equal(shown.filename, record.filename);
+    if (record.filename) assert.equal(record.filename, downloadName(shop));
     const listed = (await run('task', 'list')).tasks.find(entry => entry.taskId === task.taskId);
     assert.deepEqual(listed.downloads, receipt.downloads);
     return record;
   }, ['PANEL_LOADING', 'CDP_COMMAND_FAILED']);
   const activeA = await verifyRecord(first, child.tabId, 'A', 'in-progress');
   const activeB = await verifyRecord(second, second.tabId, 'B', 'in-progress');
+  assert.equal(activeA.receivedBytes, downloadChunk.length);
+  assert.equal(activeB.receivedBytes, downloadChunk.length);
   assert.notEqual(activeA.downloadId, activeB.downloadId);
-  assert.deepEqual(await observedFocus(), originalFocus);
+  await verifyFocus();
   downloads.get('A').end(downloadChunk);
+  interruptedDownloads.add('B');
   downloads.get('B').destroy();
   const complete = await verifyRecord(first, child.tabId, 'A', 'completed');
   const failed = await verifyRecord(second, second.tabId, 'B', 'failed');
+  assert.equal(complete.filename, downloadName('A'));
   assert.equal(complete.receivedBytes, downloadChunk.length * 2);
   assert.ok(failed.interruptReason);
   assert.deepEqual(await readFile(fixtureDownloadPaths[0]), Buffer.concat([downloadChunk, downloadChunk]));
-  assert.deepEqual(await observedFocus(), originalFocus);
+  await verifyFocus();
+  clearInterval(fixtureFocusMonitor);
   for (const [task, method, extra] of [
     [first, 'finish', []],
     [second, 'fail', ['--params-json', '{"reason":"Fixture download was interrupted"}']],
@@ -913,7 +968,7 @@ async function verifyTaskDownloads() {
     const result = await run('task', method, '--task-id', task.taskId, ...extra);
     assert.equal(result.downloads.length, 1);
   }
-  console.log('Both shops: matching download IDs, source tabs and byte progress in CLI and panel. Shop A completed, shop B failed. Front app and selected tabs stayed unchanged.');
+  console.log('Both shops: matching download IDs, source tabs and byte progress in CLI and panel. Shop A completed, shop B failed. Ecom Dev stayed in the background and selected tabs stayed unchanged.');
 }
 
 try {
@@ -924,6 +979,7 @@ try {
   failure = error;
 } finally {
   const cleanupErrors = [];
+  clearInterval(fixtureFocusMonitor);
   for (const response of downloads.values()) response.destroy();
   for (const taskId of tasks) {
     try {
@@ -994,7 +1050,18 @@ try {
       if (error.code !== 'ENOENT') cleanupErrors.push(error);
     }
   }
-  await new Promise(resolve => fixture.close(resolve));
+  fixtureDownloadSession?.close();
+  if (fixtureDownloadDirectory) {
+    try {
+      await rmdir(fixtureDownloadDirectory);
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
+  }
+  await new Promise(resolve => {
+    fixture.close(resolve);
+    if (verifyDownloads) fixture.closeAllConnections();
+  });
   if (failure || cleanupErrors.length)
     throw new AggregateError([failure, ...cleanupErrors].filter(Boolean), 'Ecom task fixture failed');
   console.log('Closed both fixture tabs and removed both temporary containers.');
