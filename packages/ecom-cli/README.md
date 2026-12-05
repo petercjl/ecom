@@ -86,6 +86,8 @@ For a browser with `shopTaskTabsProtocol=1`, an allowed webpage popup in a task 
 
 On browsers with `shopTaskDownloadsProtocol=1`, trigger the page's download control from a task tab and read `downloads` in `task status` or `task list`. A click receipt only confirms dispatch. Identify the download by its new `downloadId` and original `tabId`, then check for `completed` or `failed` and its interruption reason before reporting the task result. An active download reports received bytes and a total when known. The panel displays the same receipt. Browser download prompts and review remain user-controlled. Each task keeps up to 32 download receipts and reports when some were omitted.
 
+On browsers with `shopTaskFramesProtocol=1`, use `task frames --task-id TASK` to list subframes in the selected task tab. Match the frame name, parent and origin to the intended action. Pass the listed `--frame ID` to `task snapshot`, `task click` and `task fill`. One fresh snapshot belongs to that task, selected tab, frame and current document. Re-list the frames and take a new snapshot after a reload or replacement. The panel and `task status` report the same `frameStatus`. The browser checks the selected frame's shop partition and excludes opaque origins and fenced frames. Click checks inside the frame use that document's controls and hit test.
+
 ### Shengyicanmou product report source identity
 
 `sycm item-overall`, `sycm item-roi`, and `sycm item-report --dataset` share the same source identity contract.

@@ -12,6 +12,14 @@ export function taskPayload(command, options) {
   const taskId = options['task-id'] ?? (action === 'open' ? randomUUID() : '');
   if (!uuid.test(taskId)) throw fail('INVALID_ARGUMENT', 'Specify a task UUID');
   const payload = {method:`task.${action}`, taskId};
+  if (options.frame !== undefined) {
+    const value = options.frame;
+    if (!['snapshot', 'click', 'fill'].includes(action) ||
+        !/^[1-9]\d{0,9}$/.test(value) || Number(value) > 2147483647) {
+      throw fail('INVALID_ARGUMENT', 'Specify a frame ID from task frames for snapshot, click or fill');
+    }
+    payload.frameId = Number(value);
+  }
   if (action === 'select' || options.tab !== undefined) {
     const value = options.tab ?? '';
     if (!/^\d+$/.test(value) || Number(value) > 2147483647)
@@ -107,6 +115,9 @@ export async function taskCommand(command, options) {
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build with native element waiting');
   if (payload.tabId !== undefined && connection.endpoint.shopTaskTabsProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that supports multiple tabs in a task');
+  if ((payload.frameId !== undefined || command === 'task frames') &&
+      connection.endpoint.shopTaskFramesProtocol !== 1)
+    throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that supports native task frames');
   if (command === 'task fail' && connection.endpoint.shopTaskFailureProtocol !== 1)
     throw fail('BROWSER_UPGRADE_REQUIRED', 'Use an Ecom build that can record failed tasks');
   if (['list', 'show', 'finish'].includes(command.slice(5)) || payload.deferActivation) {
@@ -132,6 +143,12 @@ export async function taskCommand(command, options) {
       (payload.containerId && result.containerId !== payload.containerId)) {
     throw fail('PROTOCOL_MISMATCH', 'Response did not match the selected task',
       {operationId:result.operationId, executed:'unknown'});
+  }
+  if ((payload.frameId !== undefined && result.frameId !== payload.frameId) ||
+      (command === 'task frames' && (!Array.isArray(result.frames) ||
+        result.frames.some(frame => !Number.isInteger(frame?.frameId) || frame.frameId <= 0)))) {
+    throw fail('PROTOCOL_MISMATCH', 'Ecom returned an invalid task frame receipt',
+      {operationId:result.operationId, executed:command === 'task frames' ? false : 'unknown'});
   }
   return {...result, instance:instanceOf(connection)};
 }

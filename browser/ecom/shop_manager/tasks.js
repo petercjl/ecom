@@ -59,6 +59,22 @@ const clickStates = {
   TASK_PAGE_CHANGED: t('页面已变化，请核对当前标签', 'Page changed. Check the current tab.'),
   TASK_ACTION_UNSUPPORTED: t('该控件不支持点击', 'Click is unsupported for this control'),
 }
+const frameStates = {
+  ...clickStates,
+  'snapshot-ready': t('已取得框架快照', 'Frame snapshot ready'),
+  running: t('正在操作框架', 'Working in frame'),
+  filled: t('已填写框架表单', 'Frame field filled'),
+  TASK_PAGE_NOT_READY: t('任务页面尚未就绪', 'The task page is still loading'),
+  TASK_ORIGIN_CHANGED: t('页面来源已变化，请核对当前标签', 'Page origin changed. Check the task tab.'),
+  TASK_FRAME_NOT_FOUND: t('当前标签找不到此框架，请重新列出框架', 'Frame not found in this tab. List the frames again.'),
+  TASK_FRAME_NOT_READY: t('框架尚未就绪，请重新检查', 'Frame is still loading. Check it again.'),
+  TASK_FRAME_UNSUPPORTED_ORIGIN: t('无法操作此框架的来源', 'This frame origin cannot be used'),
+  TASK_FRAME_CONTAINER_MISMATCH: t('框架会话分区与当前店铺不一致', 'Frame session does not match the shop'),
+  TASK_FRAME_SANDBOXED: t('此框架限制脚本操作', 'This frame restricts script execution'),
+  TASK_FRAME_TARGET_MISMATCH: t('快照属于其他框架，请重新取快照', 'Snapshot belongs to another frame. Take a new one.'),
+  TASK_FRAME_CHANGED: t('框架已重载或变化，请重新取快照', 'Frame reloaded or changed. Take a new snapshot.'),
+  INVALID_ARGUMENT: t('框架操作参数无效', 'Invalid frame action parameters'),
+}
 const downloadStates = {
   'in-progress': t('下载中', 'Downloading'),
   paused: t('下载已暂停', 'Download paused'),
@@ -142,6 +158,13 @@ function render() {
       detail.className = 'task-query-detail'
       detail.dataset.clickStatus = task.clickStatus
       state.append(detail)
+    }
+    if (task.frameStatus && task.frameId != null) {
+      const detail = node('small', frameStates[task.frameStatus] ?? task.frameStatus)
+      detail.className = 'task-query-detail'
+      detail.dataset.frameStatus = task.frameStatus
+      detail.dataset.frameId = String(task.frameId)
+      state.append(node('div', t(`框架 #${task.frameId}`, `Frame #${task.frameId}`)), detail)
     }
     if (task.panelState === 'failed') {
       const failure = node('p', task.failureReason)

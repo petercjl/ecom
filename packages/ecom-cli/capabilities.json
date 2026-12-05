@@ -190,6 +190,8 @@
         "shopTaskProtocol": 1
       },
       "output": {
+        "frameId": "Most recent subframe operation target, or null",
+        "frameStatus": "Most recent subframe operation state or blocker",
         "taskId": "UUID of the browser-owned task",
         "containerId": "Native bound container UUID",
         "targetId": "Native WebContents debug target identifier for diagnosis",
@@ -206,9 +208,41 @@
         "downloadsTruncated": "Whether older or excess task downloads were omitted"
       }
     },
-    "task snapshot": {
-      "description": "Read named controls and status text in the task's top document",
+    "task frames": {
+      "description": "List subframes of the selected task tab with browser frame IDs, origins and availability",
       "options": {
+        "--task-id": {
+          "type": "string",
+          "required": true
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Inspect frame metadata in the selected task tab",
+      "requires": {
+        "shopTaskProtocol": 1,
+        "shopTaskFramesProtocol": 1
+      },
+      "output": {
+        "taskId": "Browser-owned task UUID",
+        "containerId": "Bound shop container UUID",
+        "tabId": "Selected task tab",
+        "frames": "Subframe ID, parent ID (null for a direct child), name, serialized origin, same-origin flag and status",
+        "framesTruncated": "Whether the inventory reached its 100-frame limit"
+      }
+    },
+    "task snapshot": {
+      "description": "Read named controls and status text in the task's top document or explicitly selected subframe",
+      "options": {
+        "--frame": {"type": "string", "description": "Optional positive frame ID from task frames in the selected tab. Requires shopTaskFramesProtocol=1. Omit to use the top document."},
         "--task-id": {
           "type": "string",
           "required": true
@@ -229,6 +263,9 @@
         "shopTaskProtocol": 1
       },
       "output": {
+        "frameId": "Explicit native subframe ID, or null for the top document",
+        "frameOrigin": "Serialized origin of the subframe when available",
+        "frameStatus": "Latest subframe action state or blocker code shown by the task panel",
         "taskId": "UUID of the browser-owned task",
         "containerId": "Native bound container UUID",
         "targetId": "Native WebContents debug target identifier for diagnosis",
@@ -248,6 +285,7 @@
     "task click": {
       "description": "Dispatch one click after confirming the latest ref still identifies a visible, enabled and unobstructed control",
       "options": {
+        "--frame": {"type": "string", "description": "Optional positive frame ID from task frames in the selected tab. Requires shopTaskFramesProtocol=1. Omit to use the top document."},
         "--task-id": {
           "type": "string",
           "required": true
@@ -276,6 +314,9 @@
         "shopTaskProtocol": 1
       },
       "output": {
+        "frameId": "Explicit native subframe ID, or null for the top document",
+        "frameOrigin": "Serialized origin of the subframe when available",
+        "frameStatus": "Latest subframe action state or blocker code shown by the task panel",
         "taskId": "UUID of the browser-owned task",
         "containerId": "Native bound container UUID",
         "targetId": "Native WebContents debug target identifier for diagnosis",
@@ -294,6 +335,7 @@
     "task fill": {
       "description": "Fill an ordinary field by ref from the latest task snapshot",
       "options": {
+        "--frame": {"type": "string", "description": "Optional positive frame ID from task frames in the selected tab. Requires shopTaskFramesProtocol=1. Omit to use the top document."},
         "--task-id": {
           "type": "string",
           "required": true
@@ -327,6 +369,9 @@
         "shopTaskProtocol": 1
       },
       "output": {
+        "frameId": "Explicit native subframe ID, or null for the top document",
+        "frameOrigin": "Serialized origin of the subframe when available",
+        "frameStatus": "Latest subframe action state or blocker code shown by the task panel",
         "taskId": "UUID of the browser-owned task",
         "containerId": "Native bound container UUID",
         "targetId": "Native WebContents debug target identifier for diagnosis",
@@ -1944,7 +1989,7 @@
         },
         "--report": {
           "type": "string",
-          "enum": ["item_promotion", "crowd", "area", "campaign", "account", "creative"],
+          "enum": ["item_promotion", "crowd", "area", "campaign", "account", "creative", "adgroup"],
           "description": "Select an Alimama daily detail report on --operation alimama.report. Dates alone select item_promotion."
         },
         "--date": {

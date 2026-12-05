@@ -15,7 +15,7 @@ inline constexpr char kShopTaskScript[] = R"JS(
   const stateKey = '__ecomShopTaskSnapshot';
   const queryKey = '__ecomShopTaskQuery';
   const error = code => ({error: code});
-  if (location.origin !== args.origin) return error('TASK_ORIGIN_CHANGED');
+  if (self.origin !== args.origin) return error('TASK_ORIGIN_CHANGED');
 
   const supportedInput = 'input:is([type="text" i],[type="search" i],[type="email" i],'
     + '[type="tel" i],[type="url" i],[type="number" i],:not([type])),textarea';
