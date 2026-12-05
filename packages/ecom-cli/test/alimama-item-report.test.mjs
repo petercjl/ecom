@@ -45,8 +45,8 @@ function reportFixture(pages, reportType = 'item_promotion') {
         assert.deepEqual(params.queryDomains, ['province','city','date','campaign']);
         assert.equal(Object.hasOwn(params, 'subPromotionTypes'), false);
         assert.equal(Object.hasOwn(params, 'filterAppendSubwayChannel'), false);
-      } else if (reportType === 'campaign') {
-        assert.deepEqual(params.queryDomains, ['campaign','date']);
+      } else if (reportType === 'campaign' || reportType === 'account') {
+        assert.deepEqual(params.queryDomains, [reportType === 'account' ? 'scene' : 'campaign', 'date']);
         assert.equal(Object.hasOwn(params, 'subPromotionTypes'), false);
         assert.equal(Object.hasOwn(params, 'filterAppendSubwayChannel'), false);
       } else {
@@ -55,7 +55,7 @@ function reportFixture(pages, reportType = 'item_promotion') {
       }
       assert.equal(params.splitType, 'day');
       if (reportType === 'area') assert.ok([100,20].includes(params.pageSize));
-      else assert.equal(params.pageSize, reportType === 'campaign' ? 20 : 40);
+      else assert.equal(params.pageSize, ['campaign', 'account'].includes(reportType) ? 20 : 40);
       requestedPageSizes.push(params.pageSize);
       if (reportType === 'area' && !options.date) {
         assert.equal(params.startTime, params.endTime);
@@ -90,8 +90,23 @@ test('registered report advertises the fixed product mode and accepts only a com
   assert.deepEqual(operation.pageQuery.dimensions, ['product','campaign','date']);
   assert.equal(operation.pageQuery.grain, 'day');
   assert.equal(parse([...args, '--report', 'crowd', '--date', '2026-12-03']).options.report, 'crowd');
-  assert.deepEqual(Object.keys(operation.pageQueries), ['item_promotion','crowd','area','campaign']);
+  assert.deepEqual(Object.keys(operation.pageQueries), ['item_promotion','crowd','area','campaign','account']);
+  assert.deepEqual(operation.pageQueries.account.dimensions, ['scene','date']);
   assert.deepEqual(operation.pageQueries.crowd.dimensions, ['crowd','promotion','date','campaign','adgroup']);
+});
+
+test('account mode reads the last scene page and keeps the same scene across days', async () => {
+  const scene = (sceneId, thedate) => ({sceneId,thedate,scene1Name:'Example',charge:0});
+  const recent = Array.from({length:20}, (_, index) => scene(index + 1, period['end-date']));
+  const older = scene(1, period['start-date']);
+  const fixture = reportFixture([page(21,recent),page(0,[older])], 'account');
+  const report = await runRead({...options, report:'account', ...period}, fixture);
+  assert.deepEqual(fixture.events, [['read',0],['jitter',1000,2001],['wait',1437],['read',20]]);
+  assert.equal(report.pagination.pageCount, 2);
+  assert.deepEqual(report.data, {rowCount:21,days:[
+    {date:older.thedate,rows:[older]},
+    {date:period['end-date'],rows:recent},
+  ]});
 });
 
 test('daily product mode reads all pages with bounded random waits and preserves every field', async () => {

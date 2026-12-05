@@ -1,40 +1,40 @@
 {
   "language": "zh-CN",
-  "title": "Ecom CLI 配套 Skill · 万相台计划分日报表",
-  "summary": "在统一万相台报表入口读取计划和时间全选的推广分日明细。",
-  "revision": 20,
+  "title": "Ecom CLI 配套 Skill · 万相台营销场景分日报表",
+  "summary": "在统一万相台报表入口读取营销场景和时间全选的推广分日明细。",
+  "revision": 21,
   "status": "DELIVERED",
   "input": "指定 Ecom 店铺和某一天，或包含首尾的自定义日期范围。",
-  "output": "按日期分组的推广计划明细、总行数和分页回执。",
+  "output": "按日期分组的营销场景明细、总行数和分页回执。",
   "steps": [
     {
-      "name": "确定店铺、计划报表和日期",
+      "name": "确定店铺、营销场景报表和日期",
       "input": "店铺、报表名称、日期",
-      "work": "定位计划数据明细及查询期间",
+      "work": "定位营销场景数据明细及查询期间",
       "handoff": "指定店铺、报表和日期范围",
-      "method": "在选报表时按需读取计划报表参考。使用 alimama.report 并显式选择 campaign。",
-      "evidence": "9223 的计划数据明细维度菜单包含计划和时间。",
+      "method": "在选报表时按需读取营销场景报表参考。使用 alimama.report 并显式选择 account。",
+      "evidence": "9223 的营销场景数据明细维度菜单包含营销场景和时间。",
       "decision": "使用用户指定的单日或包含首尾日期的范围。",
       "exception": "缺店铺或日期时补齐输入。",
       "acceptance": "报表、店铺与日期可核对。"
     },
     {
-      "name": "读取计划分日明细",
+      "name": "读取营销场景分日明细",
       "input": "已选店铺和日期",
-      "work": "固定全选计划、时间，读取所有分页",
-      "handoff": "分日计划行与分页回执",
-      "method": "复用原生会话和完整分页，在每次翻页前按统一规则随机等待。",
+      "work": "固定全选营销场景、时间，读取所有分页",
+      "handoff": "分日营销场景行与分页回执",
+      "method": "请求固定 queryDomains 为 scene、date，按平台总行数顺序拉取，每次翻页随机等待 1–2 秒。",
       "evidence": "浏览器正常操作中观察维度和分页请求。",
-      "decision": "固定网页基准的归因、日期粒度和计划范围。",
+      "decision": "使用全部营销场景、末次点击归因、15 天累计数据和分日口径。",
       "exception": "平台限流、会话验证或分页持续异常时停止，依据回执按原范围恢复。",
-      "acceptance": "日期、推广计划标识和合计行数可核对。"
+      "acceptance": "日期、营销场景标识和合计行数可核对。"
     },
     {
       "name": "核对并交付",
       "input": "各页明细、行数及操作 ID",
       "work": "对照网页并交付分日明细",
-      "handoff": "可分析的计划分日结果",
-      "method": "校验业务行和总数，保留原值、零值和缺项。",
+      "handoff": "可分析的营销场景分日结果",
+      "method": "以日期和 sceneId 核对行数与重复项，保留原始业务字段、零值和缺项。",
       "evidence": "商家 Chrome 页面样本以及普通模式 Ecom Dev 的真实结果。",
       "decision": "按平台实际有明细的统计日期分组。",
       "exception": "数据不齐时报告原生回执，区分空报表与失败。",
@@ -47,15 +47,15 @@
     "wikiAccess": "not-requested",
     "entry": "references/index.md",
     "strategyFiles": [
-      "references/topics/alimama-campaign-report.md"
+      "references/topics/alimama-account-report.md"
     ]
   },
   "openDecisions": [],
-  "scope": "在现有配套 Skill 增加计划分日报表按需入口，保持同一 CLI 与分页流程。验收后补飞书说明，截图由用户后续提供。",
+  "scope": "在现有配套 Skill 增加营销场景分日报表按需入口，保持同一 CLI 与分页流程。验收后补飞书说明，截图由用户后续提供。",
   "verification": "核对 9223 全选口径、普通模式 Ecom Dev 单日和跨日、完整分页及指标回读，检查 Skill 和打包内容。",
   "template": {
     "name": "skill-flow-explainer",
-    "version": "0.1.2",
+    "version": "0.1.1",
     "sha256": "7e7b17c3b83dd8c05e9ea1a0bc15f6f4ed427649c1aebd7313862b6d9db7a72f"
   },
   "changeHistory": [
@@ -237,6 +237,15 @@
       "change": "在统一万相台报表入口增加计划分日模式。",
       "reason": "固定计划和时间两个维度，沿用完整分页和随机页间等待。",
       "validation": "macOS Ecom Dev 普通模式查询 2026-11-28 至 2026-12-04 返回 22 行、2 页、7 个日期分组，核对 9223 网页总数和首屏 20 行。12 月 4 日单日 3 行与区间同日的业务指标一致。后台取数前后标签状态一致。",
+      "skillVersion": "0.8.1"
+    },
+    {
+      "revision": 21,
+      "kind": "updated",
+      "date": "2026-12-05",
+      "change": "在统一万相台报表入口增加营销场景分日模式。",
+      "reason": "固定营销场景和时间维度，完整分页并随机等待。",
+      "validation": "macOS Ecom Dev 七天 7 行同网页一致，单日 1 行与同日指标一致，30 天返回 33 行及 2 页。原生取数前后标签状态一致。",
       "skillVersion": "0.8.1"
     }
   ]

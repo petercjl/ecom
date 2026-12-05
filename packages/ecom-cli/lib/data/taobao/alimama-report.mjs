@@ -65,6 +65,16 @@ const reports = {
     filters:{},
     pageSize:20,
   },
+  account:{
+    name:'万相台-报表-营销场景报表-营销场景数据明细',
+    aliases:['万相台营销场景报表', '万相台营销场景数据明细', '万相台营销场景分日报表'],
+    dimensions:['scene', 'date'],
+    queryDomains:['scene', 'date'],
+    requiredIds:['sceneId'],
+    rowKey:['sceneId'],
+    filters:{},
+    pageSize:20,
+  },
 };
 
 export const alimamaReportPageQueries = Object.fromEntries(
