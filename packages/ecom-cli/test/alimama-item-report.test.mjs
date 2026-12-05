@@ -45,13 +45,17 @@ function reportFixture(pages, reportType = 'item_promotion') {
         assert.deepEqual(params.queryDomains, ['province','city','date','campaign']);
         assert.equal(Object.hasOwn(params, 'subPromotionTypes'), false);
         assert.equal(Object.hasOwn(params, 'filterAppendSubwayChannel'), false);
+      } else if (reportType === 'campaign') {
+        assert.deepEqual(params.queryDomains, ['campaign','date']);
+        assert.equal(Object.hasOwn(params, 'subPromotionTypes'), false);
+        assert.equal(Object.hasOwn(params, 'filterAppendSubwayChannel'), false);
       } else {
         assert.deepEqual(params.queryDomains, ['promotion', 'campaign', 'date']);
         assert.deepEqual(params.subPromotionTypes, ['ITEM']);
       }
       assert.equal(params.splitType, 'day');
       if (reportType === 'area') assert.ok([100,20].includes(params.pageSize));
-      else assert.equal(params.pageSize, 40);
+      else assert.equal(params.pageSize, reportType === 'campaign' ? 20 : 40);
       requestedPageSizes.push(params.pageSize);
       if (reportType === 'area' && !options.date) {
         assert.equal(params.startTime, params.endTime);
@@ -78,7 +82,7 @@ test('registered report advertises the fixed product mode and accepts only a com
     ['--date', '2026-12-03', '--end-date', '2026-12-03'],
     ['--date', '2026-12-03', '--params-json', '{}'],
     ['--date', '2026-12-03', '--recover-login'],
-    ['--report', 'campaign', '--date', '2026-12-03'],
+    ['--report', 'creative', '--date', '2026-12-03'],
     ['--report', 'crowd'],
     ['--report', 'crowd', '--date', '2026-12-03', '--params-json', '{}'],
   ]) assert.throws(() => parse([...args, ...flags]), {code:'INVALID_ARGUMENT'});
@@ -86,7 +90,7 @@ test('registered report advertises the fixed product mode and accepts only a com
   assert.deepEqual(operation.pageQuery.dimensions, ['product','campaign','date']);
   assert.equal(operation.pageQuery.grain, 'day');
   assert.equal(parse([...args, '--report', 'crowd', '--date', '2026-12-03']).options.report, 'crowd');
-  assert.deepEqual(Object.keys(operation.pageQueries), ['item_promotion','crowd','area']);
+  assert.deepEqual(Object.keys(operation.pageQueries), ['item_promotion','crowd','area','campaign']);
   assert.deepEqual(operation.pageQueries.crowd.dimensions, ['crowd','promotion','date','campaign','adgroup']);
 });
 
@@ -215,4 +219,20 @@ test('area mode fails if counted pages remain inconsistent even at the smaller p
     code:'BUSINESS_RESPONSE_INVALID',
     message:'Alimama changed the reported row count at offset 100',
   });
+});
+
+test('campaign mode reads through the partial final page and preserves the same plan on different days', async () => {
+  const plan = (campaignId, thedate) => ({campaignId,thedate,charge:7});
+  const recent = Array.from({length:20}, (_, i) => plan(i+1, period['end-date']));
+  const older = [plan(1, period['start-date']), plan(2, period['start-date'])];
+  const fixture = reportFixture([page(22,recent),page(0,older)], 'campaign');
+  const report = await runRead({...options, report:'campaign', ...period}, fixture);
+  assert.equal(report.reportType, 'campaign');
+  assert.deepEqual(report.dimensions, ['campaign','date']);
+  assert.deepEqual(report.data, {rowCount:22,days:[
+    {date:period['start-date'],rows:older},
+    {date:period['end-date'],rows:recent},
+  ]});
+  assert.deepEqual(fixture.events, [['read',0],['jitter',1000,2001],['wait',1437],['read',20]]);
+  assert.equal(report.pagination.pageCount, 2);
 });

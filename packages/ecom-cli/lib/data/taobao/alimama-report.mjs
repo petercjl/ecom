@@ -55,6 +55,16 @@ const reports = {
     countEveryPage:true,
     partitionByDay:true,
   },
+  campaign:{
+    name:'万相台-报表-计划报表-计划数据明细',
+    aliases:['万相台计划报表', '万相台计划数据明细', '万相台计划分日报表'],
+    dimensions:['campaign', 'date'],
+    queryDomains:['campaign', 'date'],
+    requiredIds:['campaignId'],
+    rowKey:['campaignId'],
+    filters:{},
+    pageSize:20,
+  },
 };
 
 export const alimamaReportPageQueries = Object.fromEntries(
