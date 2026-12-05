@@ -1,44 +1,33 @@
 {
   "language": "zh-CN",
-  "title": "ecom-cli 配套 Skill · 点击卡点与千牛登录核对",
-  "summary": "指导 Agent 从最新快照点击网页控件，在原任务恢复点击，并在选定的 Ecom Dev 中核对千牛登录与取数。",
-  "revision": 16,
+  "title": "ecom-cli 配套 Skill · 修复三个查询路由",
+  "summary": "把三个现有查询入口连接到对应的本地专题说明，使 Agent 可按同一知识导航结构定位和执行。",
+  "revision": 17,
   "status": "DELIVERED",
-  "input": "目标 Ecom 实例、店铺容器、授权网页任务、当前快照，以及千牛只读回归的目标店铺。",
-  "output": "清楚的点击结果或卡点、原任务恢复路径，以及分别记录的登录状态与只读取数结果。",
+  "input": "千牛商品列表、万相台商品首次上架时间或拼多多商品概况的查询意图。",
+  "output": "可从原入口加载的专题说明、正确的 CLI 路径及通过知识层校验的配套 Skill。",
   "steps": [
     {
-      "name": "点击并说明卡点",
-      "input": "原店铺任务的最新快照和待点击控件。",
-      "work": "确认控件可见、可用且点击点未被遮挡。将回执与任务面板对应起来。",
-      "handoff": "成功发送后核对页面结果，未执行时将卡点交给下一步处理。",
-      "method": "沿用 task click 和 task query。根据 TASK_CLICK_NOT_VISIBLE、TASK_CLICK_DISABLED、TASK_CLICK_OBSCURED 和 executed 字段解释原因，通过 task status 和任务面板核对。点击已发送后检查页面结果。",
-      "evidence": "Ecom 原生点击契约及 Dev 点击回归。",
-      "decision": "控件禁用时先核对前置条件，遮挡时先查看遮罩或弹窗。必要时用原任务的 task wait 等待明确的页面条件。",
-      "exception": "执行结果未知时，检查原任务与页面结果后再判断是否重试。",
-      "acceptance": "正常点击只发送一次，禁用和加载遮罩均被拒绝，Agent 与面板提示一致。"
+      "name": "从原查询入口找到专题",
+      "input": "三个业务之一和已有查询入口。",
+      "work": "保留原入口路径和业务名称，从入口读取对应专题。",
+      "handoff": "将当前任务所需的专题说明交给执行步骤。",
+      "method": "沿用 references/queries 下的三个入口文件。把原有正文迁到各自的 references/topics 专题，入口保留触发意图、相对链接和执行后返回位置。",
+      "evidence": "当前三个入口内已有完整业务说明；同一 Skill 的生意参谋入口已有专题链接范例。",
+      "decision": "按用户请求选择唯一对应专题。",
+      "exception": "如果发现相对链接迁移后目标变化，按原实际指向修复并核对。",
+      "acceptance": "原入口仍可访问，三个入口各有可解析的本地专题链接。"
     },
     {
-      "name": "页面重绘后重新定位",
-      "input": "旧引用失效、控件变化或页面切换的回执。",
-      "work": "在原店铺和原标签重新获取快照，识别重绘后的控件。",
-      "handoff": "确认新引用对应用户要操作的对象后，回到第 1 步。",
-      "method": "收到 TASK_ELEMENT_STALE 或 TASK_SNAPSHOT_STALE 时获取新快照，核对控件名称、角色、页面上下文和允许的操作。",
-      "evidence": "同名控件替换的 Dev 测试和快照引用契约。",
-      "decision": "以新快照证据确定目标。出现多个同名候选时先消除歧义。",
-      "exception": "目标不再可用或需人工操作时保留原任务，报告实际卡点。",
-      "acceptance": "重绘后的旧引用没有执行点击，新引用准确点击一次。"
-    },
-    {
-      "name": "核对千牛登录并只读取数",
-      "input": "明确选择的固定 CDP Ecom Dev 和用户指定的千牛店铺容器。",
-      "work": "核对取数前的页面状态，必要时走现有的授权登录流程，再只读商品列表并回查状态。",
-      "handoff": "向用户说明取数前状态、是否提交登录，以及商品列表的实际结果。",
-      "method": "用 shops login-status 固定同一实例与容器。page-unavailable 时核对该店当前选中的商家标签。通过登录回执的 loginClick 区分已有后台与本轮登录，通过 taobao qianniu-products 的业务成功和数据回读确认会话实际可用。",
-      "evidence": "固定 CDP Dev 的 CLI 状态读回、现有桌面登录流程及千牛已验证的只读取数契约。",
-      "decision": "当前后台可用时复用会话。需要登录且已获授权时使用既有桌面入口。观察到人工验证时暂停并交还用户。",
-      "exception": "无法定位标签、登录结果未知或平台验证出现时，记录证据和实际卡点，避免重复提交登录。",
-      "acceptance": "在用户指定店铺读回一页在售商品，核对读取前后状态和是否执行登录，保留商家会话。"
+      "name": "沿用现有命令并核对输出",
+      "input": "专题中的页面路径、参数、命令、业务口径及验证规则。",
+      "work": "按既有说明执行相应查询，并按原规则回验结果。",
+      "handoff": "交付业务结果或实际卡点。",
+      "method": "核对迁移前后正文、命令和平台口径是否一致。用实际 CLI 的帮助和能力目录核对三项既有命令，并检查包中保留原入口和专题。",
+      "evidence": "已有三项命令契约、既有实测记录以及当前知识层校验的三个明确报错。",
+      "decision": "以知识层校验零错误、链接有效和现有契约可发现作为这次结构修复的验收依据。",
+      "exception": "校验失败时回到对应入口检查路径和正文完整性。",
+      "acceptance": "知识层三项缺项清零，格式、可移植性、能力契约与本地打包均通过。"
     }
   ],
   "knowledgeDesign": {
@@ -47,12 +36,14 @@
     "wikiAccess": "not-requested",
     "entry": "references/index.md",
     "strategyFiles": [
-      "references/topics/shop-tasks.md"
+      "references/topics/qianniu-products.md",
+      "references/topics/alimama-item-first-listed.md",
+      "references/topics/pinduoduo-product-overview.md"
     ]
   },
   "openDecisions": [],
-  "scope": "更新 canonical ecom-cli Skill 的入口、店铺网页任务参考、桌面登录参考、相关能力描述和规划台账。沿用现有浏览器与 CLI 命令，同步本机 Codex 托管 Skill。",
-  "verification": "核对格式、可移植性、能力契约和打包。从更新后 Skill 自带运行时在 macOS Ecom Dev 验证正常、禁用、遮罩和重绘四种点击情况，以及隐藏控件。比对 Agent 和面板，并在用户指定的真实店铺做一页千牛在售商品只读回归，记录取数前后登录状态。",
+  "scope": "修复三个查询入口及其专题文件，维护 canonical Skill 的规划台账，并同步本机 Codex 托管 Skill。保留现有平台接口和 CLI 契约。",
+  "verification": "核对迁移正文、相对链接、知识层与可移植性。检查本地 npm 制品和本机 Codex 托管安装能加载三个入口与专题，并用已安装 CLI 核对命令发现契约。",
   "template": {
     "name": "skill-flow-explainer",
     "version": "0.1.2",
@@ -201,6 +192,15 @@
       "change": "补充网页点击的可见、可用和遮挡检查、重绘后的新快照流程，以及固定 CDP Dev 下的千牛登录与取数核对。",
       "reason": "让 Agent 用结构化回执和面板提示解释卡点，并分别报告登录页面观察、提交动作和业务回读。",
       "validation": "macOS Ecom Dev 使用本地装载的候选 Skill 运行点击场景，验证禁用、隐藏、遮挡和重绘后的旧引用均未派发点击，新快照只派发一次，Agent 与面板一致。可移植性和能力契约通过。三个原有查询路由缺项可在第 15 版复现。",
+      "skillVersion": "0.8.1"
+    },
+    {
+      "revision": 17,
+      "kind": "updated",
+      "date": "2026-12-05",
+      "change": "把千牛我的商品、万相台商品首次上架时间、拼多多商品概况的完整说明迁入本地专题，并从原查询入口链接。",
+      "reason": "使三个已可用的业务入口符合本地知识层的查询到专题导航约定。",
+      "validation": "三个专题与迁移前查询正文逐字节一致。原查询路径和入口导航保留。知识层、格式、可移植性和能力契约检查通过，三个既有命令的帮助或操作 schema 可正常读取。",
       "skillVersion": "0.8.1"
     }
   ]
