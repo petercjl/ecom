@@ -16,11 +16,12 @@ const verifyWait = args.includes('--wait');
 const verifyMultitab = args.includes('--multitab');
 const verifyDownloads = args.includes('--downloads');
 const verifyFrames = args.includes('--frames');
+const verifyDialogs = args.includes('--dialogs');
 const verifyFailure = args.includes('--failure');
 const verifyToolbar = args.includes('--toolbar') || verifyWait || verifyFailure || verifyMultitab;
-const verifyPanel = args.includes('--panel') || verifyToolbar || verifyClickChecks || verifyDownloads || verifyFrames;
+const verifyPanel = args.includes('--panel') || verifyToolbar || verifyClickChecks || verifyDownloads || verifyFrames || verifyDialogs;
 const verifyQuery = args.includes('--query');
-const [skillRoot] = args.filter(value => !['--panel', '--query', '--toolbar', '--wait', '--click-checks', '--failure', '--multitab', '--downloads', '--frames'].includes(value));
+const [skillRoot] = args.filter(value => !['--panel', '--query', '--toolbar', '--wait', '--click-checks', '--failure', '--multitab', '--downloads', '--frames', '--dialogs'].includes(value));
 if (!profile || !path.isAbsolute(profile) || (skillRoot && !path.isAbsolute(skillRoot))) {
   throw new Error('Specify an absolute Ecom Dev profile and optionally an absolute installed Skill directory');
 }
@@ -37,6 +38,7 @@ if (verifyFailure) assert.equal(connection.endpoint.shopTaskFailureProtocol, 1);
 if (verifyMultitab) assert.equal(connection.endpoint.shopTaskTabsProtocol, 1);
 if (verifyDownloads) assert.equal(connection.endpoint.shopTaskDownloadsProtocol, 1);
 if (verifyFrames) assert.equal(connection.endpoint.shopTaskFramesProtocol, 1);
+if (verifyDialogs) assert.equal(connection.endpoint.shopTaskDialogsProtocol, 1);
 const cli = skillRoot ? path.join(skillRoot, '.runtime', 'bin', 'ecom-cli.mjs')
   : fileURLToPath(new URL('../packages/ecom-cli/bin/ecom-cli.mjs', import.meta.url));
 const execute = promisify(execFile);
@@ -56,6 +58,34 @@ let ownsPanel = true;
 
 const fixture = createServer((req, res) => {
   const fixtureUrl = new URL(req.url, 'http://127.0.0.1');
+  if (fixtureUrl.pathname === '/task-dialogs') {
+    const shop = fixtureUrl.searchParams.get('shop') === 'B' ? 'B' : 'A';
+    const tab = fixtureUrl.searchParams.get('tab') === 'child' ? 'child' : 'root';
+    const label = shop + '-' + tab;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end(`<!doctype html><title>Ecom task fixture - Dialogs</title>
+      <button id="alert">Open alert</button>
+      <button id="confirm">Open confirm</button>
+      <button id="prompt">Open prompt</button>
+      <output id="result">Waiting for ${label}</output>
+      <script>
+        const label = ${JSON.stringify(label)};
+        const result = document.querySelector('#result');
+        document.querySelector('#alert').onclick = () => {
+          alert('Alert ' + label + ' <b>plain text</b>');
+          result.textContent = 'Alert closed ' + label;
+        };
+        document.querySelector('#confirm').onclick = () => {
+          const accepted = confirm('Confirm ' + label);
+          result.textContent = 'Confirm ' + accepted + ' ' + label;
+        };
+        document.querySelector('#prompt').onclick = () => {
+          const value = prompt('Prompt ' + label, 'fixture default');
+          result.textContent = 'Prompt ' + value + ' ' + label;
+        };
+      </script>`);
+    return;
+  }
   if (fixtureUrl.pathname === '/task-frames') {
     const alternate = 'http://localhost:' + fixture.address().port;
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -1159,8 +1189,124 @@ async function verifyTaskFrames() {
   console.log('Both shops: same-origin and cross-origin frame snapshots, clicks and fills. Wrong frames, sandboxed frames and stale references were refused and matched the task panel. Fresh snapshot restored the reloaded frame.');
 }
 
+async function verifyTaskDialogs() {
+  const a = await open(await createContainer('Dialog fixture shop A'), origin + '/task-dialogs?shop=A');
+  const b = await open(await createContainer('Dialog fixture shop B'), origin + '/task-dialogs?shop=B');
+  for (const task of [a, b]) await call(task, 'Page.getFrameTree');
+  panel = (await browserCall('Target.createTarget', {
+    url:'chrome://shops/tasks.html', background:true,
+  })).result;
+  await call(panel, 'Page.bringToFront');
+  await snapshot(a);
+  await call(a, 'Runtime.evaluate', {userGesture:true, expression:
+    "const link = document.createElement('a'); link.href = '/task-dialogs?shop=A&tab=child'; link.target = '_blank'; document.body.append(link); link.click(); true"});
+  const child = await eventually(async () => {
+    const {tabs} = await run('task', 'status', '--task-id', a.taskId);
+    const member = tabs.find(tab => !tab.selected);
+    if (!member) throw Object.assign(new Error('Waiting for A child tab'), {code:'FIXTURE_LOADING'});
+    return member;
+  }, ['FIXTURE_LOADING']);
+  await run('task', 'select', '--task-id', a.taskId, '--tab', String(child.tabId));
+  const selectedTabs = async () => (await callMailbox(connection, {method:'memory.snapshot'}))
+    .tabs.filter(tab => tab.selected).map(tab => tab.tabId).sort();
+  const baseline = await selectedTabs();
+  async function openDialog(task, tabId, type, text) {
+    const page = await snapshot(task);
+    const ref = find(page, 'Open ' + type);
+    const result = await action(task, 'click', page, ref);
+    assert.equal(result.result.outcome, 'dialog-pending');
+    assert.equal(result.containerId, task.containerId);
+    assert.equal(result.busy, true);
+    const dialog = result.dialogs.find(item => item.status === 'pending');
+    assert.equal(dialog.tabId, tabId);
+    assert.equal(dialog.message, text);
+    assert.equal(dialog.origin, origin);
+    assert.equal(dialog.type, type);
+    return dialog;
+  }
+  const selector = (task, dialog) =>
+    `tr[data-task-id="${task.taskId}"] .task-dialog[data-dialog-id="${dialog.dialogId}"]`;
+  async function verifyDialog(task, dialog, expected, control = 'running') {
+    const cli = await run('task', 'status', '--task-id', task.taskId);
+    assert.equal(cli.panelState, control);
+    const expectedEntry = {...dialog, status:expected};
+    assert.deepEqual(cli.dialogs.find(entry => entry.dialogId === dialog.dialogId), expectedEntry);
+    const listed = (await run('task', 'list')).tasks.find(entry => entry.taskId === task.taskId);
+    assert.deepEqual(listed.dialogs, cli.dialogs);
+    await eventually(async () => {
+      const seen = await evaluatePanel(`(() => {
+        const box = document.querySelector(${JSON.stringify(selector(task, dialog))});
+        return box && {status:box.dataset.dialogStatus, tabId:Number(box.dataset.tabId),
+          text:box.querySelector('p').textContent, shop:box.closest('tr').cells[0].textContent,
+          injected:box.querySelector('p b') !== null, state:box.closest('tr').dataset.state};
+      })()`);
+      if (seen?.status !== expected || seen.state !== control)
+        throw Object.assign(new Error('Waiting for panel dialog: ' + expected), {code:'PANEL_LOADING'});
+      assert.equal(seen.tabId, dialog.tabId);
+      assert.equal(seen.shop, task.shopName);
+      assert.equal(seen.text, dialog.message);
+      assert.equal(seen.injected, false);
+    }, ['PANEL_LOADING', 'CDP_COMMAND_FAILED']);
+  }
+  const respond = (task, dialog, decision, value) => run('task', 'dialog-respond',
+    '--task-id', task.taskId, '--dialog-id', dialog.dialogId, '--decision', decision,
+    ...(value === undefined ? [] : ['--params-json', JSON.stringify({value})]));
+  const waitResult = (task, message) => eventually(async () => {
+    const page = await snapshot(task);
+    if (!page.result.entries.some(entry => entry.name === message))
+      throw Object.assign(new Error('Waiting for response in original webpage'), {code:'FIXTURE_LOADING'});
+    return page;
+  }, ['TASK_BUSY', 'FIXTURE_LOADING']);
+
+  const alert = await openDialog(a, child.tabId, 'alert', 'Alert A-child <b>plain text</b>');
+  const confirm = await openDialog(b, b.tabId, 'confirm', 'Confirm B-root');
+  assert.notEqual(alert.dialogId, confirm.dialogId);
+  await verifyDialog(a, alert, 'pending');
+  await verifyDialog(b, confirm, 'pending');
+  await assert.rejects(respond(a, confirm, 'accept'), {code:'TASK_DIALOG_UNAVAILABLE', executed:false});
+  await assert.rejects(snapshot(a), {code:'TASK_DIALOG_PENDING', executed:false});
+  await respond(a, alert, 'accept');
+  await waitResult(a, 'Alert closed A-child');
+  await verifyDialog(a, alert, 'accepted');
+  await verifyDialog(b, confirm, 'pending');
+  await respond(b, confirm, 'dismiss');
+  await waitResult(b, 'Confirm false B-root');
+  await verifyDialog(b, confirm, 'dismissed');
+  assert.deepEqual(await selectedTabs(), baseline);
+
+  const automatic = await openDialog(a, child.tabId, 'prompt', 'Prompt A-child');
+  await verifyDialog(a, automatic, 'pending');
+  await respond(a, automatic, 'accept', 'Agent reply');
+  await waitResult(a, 'Prompt Agent reply A-child');
+  await verifyDialog(a, automatic, 'accepted');
+  await assert.rejects(respond(a, alert, 'accept'), {code:'TASK_DIALOG_UNAVAILABLE', executed:false});
+  await run('task', 'select', '--task-id', a.taskId, '--tab', String(a.tabId));
+  find(await snapshot(a), 'Waiting for A-root');
+
+  const human = await openDialog(b, b.tabId, 'prompt', 'Prompt B-root');
+  await verifyDialog(b, human, 'pending');
+  const dialogBox = selector(b, human);
+  await clickPanel(dialogBox + ' [data-dialog-control="takeover"]');
+  await verifyDialog(b, human, 'pending', 'human');
+  await assert.rejects(respond(b, human, 'accept', 'Agent must not respond'),
+    {code:'TASK_HUMAN_CONTROL', executed:false});
+  const input = dialogBox + ' [data-dialog-control="input"]';
+  await evaluatePanel(`(() => {
+    const field = document.querySelector(${JSON.stringify(input)});
+    field.value = 'Human reply';
+    field.dispatchEvent(new Event('input', {bubbles:true}));
+  })()`);
+  await clickPanel(dialogBox + ' [data-dialog-control="accept"]');
+  await verifyDialog(b, human, 'accepted', 'human');
+  await clickPanel(`tr[data-task-id="${b.taskId}"] [data-action="resume"]`);
+  await waitResult(b, 'Prompt Human reply B-root');
+  await verifyDialog(b, human, 'accepted');
+  console.log('Two shops: alert accepted, confirm dismissed and prompt filled. Source tabs and panel receipts matched, cross-task and stale responses were refused, and manual takeover and return worked.');
+}
+
 try {
-  if (verifyFrames) await verifyTaskFrames();
+  if (verifyDialogs) await verifyTaskDialogs();
+  else if (verifyFrames) await verifyTaskFrames();
   else if (verifyDownloads) await verifyTaskDownloads();
   else if (verifyToolbar) await verifyTaskToolbar(origin);
   else await verifyTasks();
@@ -1173,6 +1319,26 @@ try {
   for (const taskId of tasks) {
     try {
       let status = await run('task', 'status', '--task-id', taskId);
+      if (verifyDialogs) {
+        for (const dialog of status.dialogs.filter(entry => entry.status === 'pending')) {
+          if (status.state === 'agent') {
+            await run('task', 'dialog-respond', '--task-id', taskId,
+              '--dialog-id', dialog.dialogId, '--decision', 'dismiss');
+          } else if (panel) {
+            const box = `tr[data-task-id="${taskId}"] .task-dialog[data-dialog-id="${dialog.dialogId}"]`;
+            if (status.panelState === 'waiting')
+              await clickPanel(box + ' [data-dialog-control="takeover"]');
+            const decision = dialog.type === 'alert' ? 'accept' : 'dismiss';
+            await clickPanel(box + ` [data-dialog-control="${decision}"]`);
+          }
+          status = await run('task', 'status', '--task-id', taskId);
+        }
+        status = await eventually(async () => {
+          const current = await run('task', 'status', '--task-id', taskId);
+          if (current.busy) throw Object.assign(new Error('Waiting for dialog action to finish'), {code:'TASK_BUSY'});
+          return current;
+        }, ['TASK_BUSY']);
+      }
       if (status.queryStatus === 'waiting' || status.waitStatus === 'waiting') {
         status = await eventually(() => run('task', 'handoff', '--task-id', taskId, '--defer'), ['TASK_BUSY']);
       }
@@ -1249,7 +1415,7 @@ try {
   }
   await new Promise(resolve => {
     fixture.close(resolve);
-    if (verifyDownloads || verifyFrames) fixture.closeAllConnections();
+    if (verifyDownloads || verifyFrames || verifyDialogs) fixture.closeAllConnections();
   });
   if (failure || cleanupErrors.length)
     throw new AggregateError([failure, ...cleanupErrors].filter(Boolean), 'Ecom task fixture failed');
