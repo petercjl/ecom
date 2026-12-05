@@ -15,11 +15,12 @@ const verifyClickChecks = args.includes('--click-checks');
 const verifyWait = args.includes('--wait');
 const verifyMultitab = args.includes('--multitab');
 const verifyDownloads = args.includes('--downloads');
+const verifyFrames = args.includes('--frames');
 const verifyFailure = args.includes('--failure');
 const verifyToolbar = args.includes('--toolbar') || verifyWait || verifyFailure || verifyMultitab;
-const verifyPanel = args.includes('--panel') || verifyToolbar || verifyClickChecks || verifyDownloads;
+const verifyPanel = args.includes('--panel') || verifyToolbar || verifyClickChecks || verifyDownloads || verifyFrames;
 const verifyQuery = args.includes('--query');
-const [skillRoot] = args.filter(value => !['--panel', '--query', '--toolbar', '--wait', '--click-checks', '--failure', '--multitab', '--downloads'].includes(value));
+const [skillRoot] = args.filter(value => !['--panel', '--query', '--toolbar', '--wait', '--click-checks', '--failure', '--multitab', '--downloads', '--frames'].includes(value));
 if (!profile || !path.isAbsolute(profile) || (skillRoot && !path.isAbsolute(skillRoot))) {
   throw new Error('Specify an absolute Ecom Dev profile and optionally an absolute installed Skill directory');
 }
@@ -35,6 +36,7 @@ if (verifyWait || verifyFailure) assert.equal(connection.endpoint.shopTaskWaitPr
 if (verifyFailure) assert.equal(connection.endpoint.shopTaskFailureProtocol, 1);
 if (verifyMultitab) assert.equal(connection.endpoint.shopTaskTabsProtocol, 1);
 if (verifyDownloads) assert.equal(connection.endpoint.shopTaskDownloadsProtocol, 1);
+if (verifyFrames) assert.equal(connection.endpoint.shopTaskFramesProtocol, 1);
 const cli = skillRoot ? path.join(skillRoot, '.runtime', 'bin', 'ecom-cli.mjs')
   : fileURLToPath(new URL('../packages/ecom-cli/bin/ecom-cli.mjs', import.meta.url));
 const execute = promisify(execFile);
@@ -53,6 +55,55 @@ let panel;
 let ownsPanel = true;
 
 const fixture = createServer((req, res) => {
+  const fixtureUrl = new URL(req.url, 'http://127.0.0.1');
+  if (fixtureUrl.pathname === '/task-frames') {
+    const alternate = 'http://localhost:' + fixture.address().port;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end(`<!doctype html><title>Ecom task fixture - Frames</title>
+      <h1>Ecom task fixture</h1>
+      <label>Frame note <input id="note"></label><button id="apply">Apply frame note</button>
+      <output id="top-result">Top control untouched</output>
+      <script>
+        window.fixtureFrames = {};
+        document.querySelector('#apply').addEventListener('click', () => {
+          document.querySelector('#top-result').textContent = 'Top control clicked';
+        });
+        addEventListener('message', event => {
+          if ([location.origin, ${JSON.stringify(alternate)}].includes(event.origin) &&
+              ['same', 'cross'].includes(event.data?.name)) {
+            window.fixtureFrames[event.data.name] = event.data.rev;
+          }
+        });
+      </script>
+      <iframe name="same" src="/frame-doc?name=same&rev=1"></iframe>
+      <iframe name="cross" src="${alternate}/frame-doc?name=cross&rev=1"></iframe>
+      <iframe name="blocked" sandbox srcdoc="<button>Blocked control</button>"></iframe>`);
+    return;
+  }
+  if (fixtureUrl.pathname === '/frame-doc') {
+    const name = fixtureUrl.searchParams.get('name') === 'cross' ? 'cross' : 'same';
+    const rev = fixtureUrl.searchParams.get('rev') === '2' ? '2' : '1';
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end(`<!doctype html><title>Frame fixture ${name} ${rev}</title>
+      <h1>Frame ${name} revision ${rev}</h1><label>Frame note <input id="note"></label>
+      <button id="apply">Apply frame note</button>
+      <output id="result"></output>
+      <label>Secret <input type="password" value="Fixture secret"></label>
+      <script>
+        const key = ${JSON.stringify(cookieName + '-' + name)};
+        const output = document.querySelector('#result');
+        function read() {
+          output.textContent = 'Stored: ' + (localStorage.getItem(key) || 'empty');
+        }
+        read();
+        document.querySelector('#apply').addEventListener('click', () => {
+          localStorage.setItem(key, document.querySelector('#note').value);
+          read();
+        });
+        parent.postMessage({name:${JSON.stringify(name)}, rev:${JSON.stringify(rev)}}, '*');
+      </script>`);
+    return;
+  }
   const downloadShop = /^\/task-download(?:-popup)?\?shop=([AB])$/.exec(req.url)?.[1];
   if (downloadShop) {
     if (!req.url.includes('-popup')) {
@@ -971,8 +1022,132 @@ async function verifyTaskDownloads() {
   console.log('Both shops: matching download IDs, source tabs and byte progress in CLI and panel. Shop A completed, shop B failed. Ecom Dev stayed in the background and selected tabs stayed unchanged.');
 }
 
+async function verifyTaskFrames() {
+  const shopA = await open(await createContainer('Frame fixture shop A'), origin + '/task-frames');
+  const shopB = await open(await createContainer('Frame fixture shop B'), origin + '/task-frames');
+  for (const task of [shopA, shopB]) await call(task, 'Page.getFrameTree');
+  panel = (await browserCall('Target.createTarget', {
+    url:'chrome://shops/tasks.html', background:true,
+  })).result;
+  await call(panel, 'Page.bringToFront');
+  const inventory = task => eventually(async () => {
+    const state = await run('task', 'frames', '--task-id', task.taskId);
+    const same = state.frames.find(frame => frame.name === 'same');
+    const cross = state.frames.find(frame => frame.name === 'cross');
+    const blocked = state.frames.find(frame => frame.name === 'blocked');
+    if (same?.status !== 'ready' || cross?.status !== 'ready' || !blocked)
+      throw Object.assign(new Error('Waiting for task frames: ' + JSON.stringify(state.frames)),
+        {code:'FIXTURE_LOADING'});
+    assert.equal(state.containerId, task.containerId);
+    assert.equal(state.tabId, task.tabId);
+    assert.equal(same.origin, origin);
+    assert.equal(same.sameOrigin, true);
+    assert.equal(cross.origin, 'http://localhost:' + fixture.address().port);
+    assert.equal(cross.sameOrigin, false);
+    assert.equal(same.parentFrameId, null);
+    assert.equal(cross.parentFrameId, null);
+    return {same, cross, blocked};
+  }, ['TASK_PAGE_NOT_READY', 'FIXTURE_LOADING']);
+  const a = await inventory(shopA);
+  const b = await inventory(shopB);
+  assert.equal(new Set([a.same.frameId, a.cross.frameId, b.same.frameId, b.cross.frameId]).size, 4);
+  const frameSnapshot = (task, frame) =>
+    run('task', 'snapshot', '--task-id', task.taskId, '--frame', String(frame.frameId));
+  async function panelStatus(task, frame, expected) {
+    const status = await run('task', 'status', '--task-id', task.taskId);
+    assert.equal(status.containerId, task.containerId);
+    assert.equal(status.tabId, task.tabId);
+    assert.equal(status.frameId, frame.frameId);
+    assert.equal(status.frameStatus, expected);
+    await eventually(async () => {
+      const shown = await evaluatePanel(`(() => {
+        const row = document.querySelector('tr[data-task-id="${task.taskId}"]');
+        const detail = row?.querySelector('[data-frame-status]');
+        return detail ? {shop:row.cells[0].textContent, frameId:Number(detail.dataset.frameId),
+          status:detail.dataset.frameStatus, text:detail.textContent} : null;
+      })()`);
+      if (shown?.status !== expected || shown.frameId !== frame.frameId)
+        throw Object.assign(new Error('Waiting for panel frame status ' + expected),
+          {code:'PANEL_LOADING'});
+      assert.equal(shown.shop, task.shopName);
+      assert.ok(shown.text && shown.text !== expected);
+    }, ['PANEL_LOADING', 'CDP_COMMAND_FAILED']);
+  }
+  const frameAction = (task, frame, name, page, ref, ...extra) =>
+    action(task, name, page, ref, '--frame', String(frame.frameId), ...extra);
+  async function fillAndClick(task, frame, value, before) {
+    const snap = await frameSnapshot(task, frame);
+    assert.equal(snap.frameId, frame.frameId);
+    assert.equal(snap.frameOrigin, frame.origin);
+    assert.ok(!snap.result.entries.some(entry => entry.name === 'Secret'));
+    find(snap, 'Stored: ' + before);
+    const filled = await frameAction(task, frame, 'fill', snap, find(snap, 'Frame note'),
+      '--params-json', JSON.stringify({value}));
+    assert.equal(filled.result.outcome, 'filled');
+    const next = await frameSnapshot(task, frame);
+    const clicked = await frameAction(task, frame, 'click', next, find(next, 'Apply frame note'));
+    assert.equal(clicked.result.outcome, 'dispatched');
+    find(await frameSnapshot(task, frame), 'Stored: ' + value);
+  }
+  const wrong = await frameSnapshot(shopA, a.same);
+  await assert.rejects(frameAction(shopA, a.cross, 'click', wrong, find(wrong, 'Apply frame note')),
+    {code:'TASK_FRAME_TARGET_MISMATCH', executed:false});
+  await panelStatus(shopA, a.cross, 'TASK_FRAME_TARGET_MISMATCH');
+  await assert.rejects(frameSnapshot(shopA, b.same), {code:'TASK_FRAME_NOT_FOUND', executed:false});
+  await panelStatus(shopA, b.same, 'TASK_FRAME_NOT_FOUND');
+  await assert.rejects(frameSnapshot(shopA, a.blocked), {code:'TASK_FRAME_SANDBOXED', executed:false});
+  await panelStatus(shopA, a.blocked, 'TASK_FRAME_SANDBOXED');
+
+  for (const [task, frames, shop] of [[shopA, a, 'A'], [shopB, b, 'B']]) {
+    await fillAndClick(task, frames.same, shop + '-same', 'empty');
+    await fillAndClick(task, frames.cross, shop + '-cross', 'empty');
+    find(await snapshot(task), 'Top control untouched');
+    const {result} = await call(task, 'Runtime.evaluate', {
+      expression:"document.querySelector('#note').value", returnByValue:true,
+    });
+    assert.equal(result.result.value, '');
+  }
+  for (const [task, frames, shop] of [[shopA, a, 'A'], [shopB, b, 'B']]) {
+    find(await frameSnapshot(task, frames.same), 'Stored: ' + shop + '-same');
+    find(await frameSnapshot(task, frames.cross), 'Stored: ' + shop + '-cross');
+  }
+  const disableButton = value => call(shopA, 'Runtime.evaluate', {expression:
+    `document.querySelector('iframe[name="same"]').contentDocument.querySelector('#apply').disabled = ${value}`});
+  const beforeDisabled = await frameSnapshot(shopA, a.same);
+  await disableButton(true);
+  await assert.rejects(frameAction(shopA, a.same, 'click', beforeDisabled,
+    find(beforeDisabled, 'Apply frame note')), {code:'TASK_CLICK_DISABLED', executed:false});
+  await panelStatus(shopA, a.same, 'TASK_CLICK_DISABLED');
+  await disableButton(false);
+  async function reloadAndRecover(task, frame, name, value, previous) {
+    const stale = await frameSnapshot(task, frame);
+    await call(task, 'Runtime.evaluate', {expression:`
+      const frame = document.querySelector(${JSON.stringify('iframe[name="' + name + '"]')});
+      frame.src = new URL(${JSON.stringify('?name=' + name + '&rev=2')}, frame.src).href;
+    `});
+    await eventually(async () => {
+      const {result} = await call(task, 'Runtime.evaluate', {
+        expression:`window.fixtureFrames[${JSON.stringify(name)}] === '2'`, returnByValue:true,
+      });
+      if (!result.result.value)
+        throw Object.assign(new Error('Waiting for frame reload'), {code:'FIXTURE_LOADING'});
+    }, ['FIXTURE_LOADING']);
+    await assert.rejects(frameAction(task, frame, 'fill', stale, find(stale, 'Frame note'),
+      '--params-json', '{"value":"stale write"}'), {code:'TASK_FRAME_CHANGED', executed:false});
+    await panelStatus(task, frame, 'TASK_FRAME_CHANGED');
+    const refreshed = (await inventory(task))[name];
+    find(await frameSnapshot(task, refreshed), 'Frame ' + name + ' revision 2');
+    await fillAndClick(task, refreshed, value, previous);
+  }
+  await reloadAndRecover(shopA, a.cross, 'cross', 'A-reloaded', 'A-cross');
+  await reloadAndRecover(shopB, b.same, 'same', 'B-reloaded', 'B-same');
+  find(await frameSnapshot(shopB, b.cross), 'Stored: B-cross');
+  console.log('Both shops: same-origin and cross-origin frame snapshots, clicks and fills. Wrong frames, sandboxed frames and stale references were refused and matched the task panel. Fresh snapshot restored the reloaded frame.');
+}
+
 try {
-  if (verifyDownloads) await verifyTaskDownloads();
+  if (verifyFrames) await verifyTaskFrames();
+  else if (verifyDownloads) await verifyTaskDownloads();
   else if (verifyToolbar) await verifyTaskToolbar(origin);
   else await verifyTasks();
 } catch (error) {
@@ -1060,7 +1235,7 @@ try {
   }
   await new Promise(resolve => {
     fixture.close(resolve);
-    if (verifyDownloads) fixture.closeAllConnections();
+    if (verifyDownloads || verifyFrames) fixture.closeAllConnections();
   });
   if (failure || cleanupErrors.length)
     throw new AggregateError([failure, ...cleanupErrors].filter(Boolean), 'Ecom task fixture failed');

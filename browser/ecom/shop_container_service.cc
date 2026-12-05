@@ -1570,15 +1570,20 @@ class ShopService final : public base::SupportsUserData::Data,
       }
       const auto* blocker = TaskFrameBlocker(*frame, main);
       const auto& origin = frame->GetLastCommittedOrigin();
-      frames.Append(base::DictValue()
-                        .Set("frameId", TaskFrameId(*frame))
-                        .Set("parentFrameId", frame->GetParent() == &main
-                                                  ? base::Value()
-                                                  : base::Value(TaskFrameId(*frame->GetParent())))
-                        .Set("name", base::TruncateUTF8ToByteSize(frame->GetFrameName(), 240))
-                        .Set("origin", blocker ? std::string() : origin.Serialize())
-                        .Set("sameOrigin", !blocker && origin.IsSameOriginWith(main.GetLastCommittedOrigin()))
-                        .Set("status", blocker ? blocker : "ready"));
+      auto parent_id = frame->GetParent() == &main
+                           ? base::Value()
+                           : base::Value(TaskFrameId(*frame->GetParent()));
+      frames.Append(
+          base::DictValue()
+              .Set("frameId", TaskFrameId(*frame))
+              .Set("parentFrameId", std::move(parent_id))
+              .Set("name",
+                   base::TruncateUTF8ToByteSize(frame->GetFrameName(), 240))
+              .Set("origin", blocker ? std::string() : origin.Serialize())
+              .Set("sameOrigin",
+                   !blocker &&
+                       origin.IsSameOriginWith(main.GetLastCommittedOrigin()))
+              .Set("status", blocker ? blocker : "ready"));
       return Iteration::kContinue;
     });
     return TaskReceipt(id, task)
@@ -1922,6 +1927,10 @@ class ShopService final : public base::SupportsUserData::Data,
     const auto refuse = [&](const char* code) {
       if (requested_frame) {
         SetTaskFrameStatus(task, code);
+      } else if ((action == "click" || action == "query") &&
+                 std::string_view(code) == "TASK_SNAPSHOT_STALE") {
+        task.click_status = code;
+        task.updated_at = base::Time::Now();
       }
       std::move(reply).Run(TaskError(code));
     };
@@ -1962,15 +1971,12 @@ class ShopService final : public base::SupportsUserData::Data,
     } else {
       const auto ref = request.FindInt("ref");
       if (snapshot_id.empty() || snapshot_id != task.snapshot_id) {
-        if (!requested_frame && (action == "click" || action == "query")) {
-          task.click_status = "TASK_SNAPSHOT_STALE";
-          task.updated_at = base::Time::Now();
-        }
         refuse("TASK_SNAPSHOT_STALE");
         return;
       }
       if (task.snapshot_frame_id != requested_frame) {
-        refuse(requested_frame ? "TASK_FRAME_TARGET_MISMATCH" : "TASK_SNAPSHOT_STALE");
+        refuse(requested_frame ? "TASK_FRAME_TARGET_MISMATCH"
+                               : "TASK_SNAPSHOT_STALE");
         return;
       }
       if (task.snapshot_document.AsRenderFrameHostIfValid() != frame ||
@@ -2266,7 +2272,8 @@ class ShopService final : public base::SupportsUserData::Data,
     auto* main = main_document.AsRenderFrameHostIfValid();
     if (!task.page || !frame || !main || !frame->IsActive() ||
         task.page->GetPrimaryMainFrame() != main || !value.is_dict()) {
-      const char* error = task.frame_id ? "TASK_FRAME_CHANGED" : "TASK_PAGE_CHANGED";
+      const char* error =
+          task.frame_id ? "TASK_FRAME_CHANGED" : "TASK_PAGE_CHANGED";
       if (task.frame_id) {
         SetTaskFrameStatus(task, error);
       } else if (click) {
@@ -2288,7 +2295,8 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     if (task.frame_id) {
-      SetTaskFrameStatus(task, snapshot ? "snapshot-ready" : click ? "dispatched" : "filled");
+      SetTaskFrameStatus(
+          task, snapshot ? "snapshot-ready" : click ? "dispatched" : "filled");
     } else if (click) {
       task.click_status = "dispatched";
       task.updated_at = base::Time::Now();
