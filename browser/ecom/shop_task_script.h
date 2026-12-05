@@ -27,6 +27,33 @@ inline constexpr char kShopTaskScript[] = R"JS(
   const visible = element => element.isConnected && element.getClientRects().length > 0 &&
     !element.closest('[hidden],[inert],[aria-hidden="true"]') &&
     getComputedStyle(element).visibility === 'visible';
+  const enabled = element => !element.matches(':disabled') &&
+    !element.closest('[aria-disabled="true"]');
+  const clickBlocker = element => {
+    if (!visible(element) ||
+        !element.checkVisibility({opacityProperty:true, visibilityProperty:true}))
+      return 'TASK_CLICK_NOT_VISIBLE';
+    if (!enabled(element)) return 'TASK_CLICK_DISABLED';
+
+    const point = () => {
+      for (const rect of element.getClientRects()) {
+        const left = Math.max(0, rect.left);
+        const top = Math.max(0, rect.top);
+        const right = Math.min(document.documentElement.clientWidth, rect.right);
+        const bottom = Math.min(document.documentElement.clientHeight, rect.bottom);
+        if (left < right && top < bottom) return [(left + right) / 2, (top + bottom) / 2];
+      }
+      return null;
+    };
+    let center = point();
+    if (!center) {
+      element.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'});
+      center = point();
+    }
+    if (!center) return 'TASK_CLICK_NOT_VISIBLE';
+    const hit = document.elementFromPoint(...center);
+    return hit && element.contains(hit) ? null : 'TASK_CLICK_OBSCURED';
+  };
   if (args.action === 'wait-read') {
     const {selector, state, login} = args.condition;
     try {
@@ -73,9 +100,7 @@ inline constexpr char kShopTaskScript[] = R"JS(
       : element.matches('a[href]') ? 'link'
       : element.matches('h1,h2,h3,h4,h5,h6') ? 'heading'
       : element.matches('output,[role="status"]') ? 'status' : 'button';
-    const enabled = !element.matches(':disabled') &&
-      !element.closest('[aria-disabled="true"]');
-    const action = !enabled ? '' : role === 'textbox'
+    const action = !enabled(element) ? '' : role === 'textbox'
       ? (element.readOnly ? '' : 'fill')
       : role === 'link' || role === 'button' ? 'click' : '';
     return {role, name: nameOf(element), action, type: element.type ?? '',
@@ -108,12 +133,19 @@ inline constexpr char kShopTaskScript[] = R"JS(
   if (!snapshot || snapshot.id !== args.snapshotId || snapshot.href !== location.href)
     return error('TASK_SNAPSHOT_STALE');
   const handle = snapshot.handles[args.ref - 1];
-  if (!handle || humanInput(handle.element) || !visible(handle.element))
+  if (!handle || !handle.element.isConnected || humanInput(handle.element))
     return error('TASK_ELEMENT_STALE');
+  const queryAction = args.action === 'query';
+  const clickAction = queryAction || args.action === 'click';
+  if (clickAction && ['button', 'link'].includes(handle.description.role)) {
+    if (!visible(handle.element)) return error('TASK_CLICK_NOT_VISIBLE');
+    if (!enabled(handle.element)) return error('TASK_CLICK_DISABLED');
+  } else if (!visible(handle.element)) {
+    return error('TASK_ELEMENT_STALE');
+  }
   const current = describe(handle.element);
   if (Object.keys(current).some(key => current[key] !== handle.description[key]))
     return error('TASK_ELEMENT_STALE');
-  const queryAction = args.action === 'query';
   if (current.action !== (queryAction ? 'click' : args.action))
     return error('TASK_ACTION_UNSUPPORTED');
   if (queryAction) {
@@ -159,18 +191,22 @@ inline constexpr char kShopTaskScript[] = R"JS(
       },
       observer:new MutationObserver(() => query.check()),
     };
-    clearQuery(globalThis[queryKey]?.id);
-    globalThis[queryKey] = query;
     if (marker(signals.login)) {
       query.check();
       return query.result;
     }
+    const blocked = clickBlocker(handle.element);
+    if (blocked) return error(blocked);
+    clearQuery(globalThis[queryKey]?.id);
+    globalThis[queryKey] = query;
     query.observer.observe(document, {childList:true, subtree:true, attributes:true, characterData:true});
     handle.element.click();
     query.check();
     return query.result;
   }
   if (args.action === 'click') {
+    const blocked = clickBlocker(handle.element);
+    if (blocked) return error(blocked);
     handle.element.click();
     return {outcome: 'dispatched'};
   }

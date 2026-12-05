@@ -76,6 +76,8 @@ For a query that updates the current page, use `task query` with the query butto
 
 Use `task wait` to observe a condition on the current task page without clicking. Pass `step`, `selector`, and `state` in `--params-json`. The states are `attached` (at least one match), `detached` (no matches), and `visible` (at least one visible match). The optional `timeoutMs` defaults to 10000, and the supported range is 500–60000. An optional `login` selector puts the task into waiting for takeover if a matching element is visible. The original tab stays in the background. The task status and panel show the same step and wait outcome. A different document or URL ends the wait, and manual takeover interrupts it. Check the outcome and use a new snapshot before the next page action.
 
+`task click` and the click in `task query` check that the original snapshot control is visible, enabled and unobstructed at the click point. The structured errors `TASK_CLICK_NOT_VISIBLE`, `TASK_CLICK_DISABLED`, `TASK_CLICK_OBSCURED` or `TASK_ELEMENT_STALE` report a refused click with `executed=false`. The panel and `task status` show the latest click blocker. After resolving the blocker, take a fresh snapshot before deciding whether to click again.
+
 ### Shengyicanmou product report source identity
 
 `sycm item-overall`, `sycm item-roi`, and `sycm item-report --dataset` share the same source identity contract.

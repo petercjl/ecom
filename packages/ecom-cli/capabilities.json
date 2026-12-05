@@ -168,7 +168,7 @@
       }
     },
     "task status": {
-      "description": "Read the current task owner, native target and latest monitored step",
+      "description": "Read the current task owner, native target, latest monitored step and any click blocker",
       "options": {
         "--task-id": {
           "type": "string",
@@ -244,7 +244,7 @@
       }
     },
     "task click": {
-      "description": "Dispatch one click by ref from the latest task snapshot",
+      "description": "Dispatch one click after confirming the latest ref still identifies a visible, enabled and unobstructed control",
       "options": {
         "--task-id": {
           "type": "string",
@@ -759,6 +759,7 @@
       }
     },
     "shops login-status": {
+      "description": "Observe the selected Qianniu tab in the specified container, including an explicitly selected local CDP-enabled Ecom Dev",
       "options": {
         "--container": {
           "type": "string",

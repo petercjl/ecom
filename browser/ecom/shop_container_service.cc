@@ -1209,6 +1209,7 @@ class ShopService final : public base::SupportsUserData::Data,
     std::string query_step;
     std::string query_status;
     std::string wait_status;
+    std::string click_status;
     std::unique_ptr<QueryWait> query;
     TaskControl control = TaskControl::kAgent;
     bool busy = false;
@@ -1269,6 +1270,7 @@ class ShopService final : public base::SupportsUserData::Data,
         .Set("step", task.query_step)
         .Set("queryStatus", task.query_status)
         .Set("waitStatus", task.wait_status)
+        .Set("clickStatus", task.click_status)
         .Set("busy", task.busy);
   }
 
@@ -1406,6 +1408,10 @@ class ShopService final : public base::SupportsUserData::Data,
     } else {
       const auto ref = request.FindInt("ref");
       if (snapshot_id.empty() || snapshot_id != task.snapshot_id) {
+        if (action == "click" || action == "query") {
+          task.click_status = "TASK_SNAPSHOT_STALE";
+          task.updated_at = base::Time::Now();
+        }
         std::move(reply).Run(TaskError("TASK_SNAPSHOT_STALE"));
         return;
       }
@@ -1428,13 +1434,20 @@ class ShopService final : public base::SupportsUserData::Data,
       StartTaskQuery(id, task, request, *frame, std::move(args), std::move(reply));
       return;
     }
+    if (action == "click") {
+      task.query_step.clear();
+      task.query_status.clear();
+      task.wait_status.clear();
+      task.click_status.clear();
+    }
     task.busy = true;
     task.snapshot_id.clear();
     frame->ExecuteJavaScriptInIsolatedWorld(
         base::UTF8ToUTF16(std::string(kShopTaskScript) + "(" +
                           base::WriteJson(args).value_or("{}") + ")"),
         base::BindOnce(&ShopService::TaskScriptDone, weak_.GetWeakPtr(), id,
-                       task.target_id, frame->GetWeakDocumentPtr(), snapshot, snapshot_id,
+                       task.target_id, frame->GetWeakDocumentPtr(), snapshot,
+                       action == "click", snapshot_id,
                        std::move(reply)),
         ISOLATED_WORLD_ID_CHROME_INTERNAL);
   }
@@ -1471,6 +1484,7 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     task.wait_status.clear();
+    task.click_status.clear();
     task.query_status = "waiting";
     const auto duration = base::Milliseconds(timeout);
     auto& query = BeginTaskWait(id, task, frame, step, duration, std::move(reply));
@@ -1509,6 +1523,7 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     task.query_status.clear();
+    task.click_status.clear();
     task.wait_status = "waiting";
     auto& wait = BeginTaskWait(id, task, frame, step, base::Milliseconds(timeout),
                                std::move(reply));
@@ -1620,6 +1635,7 @@ class ShopService final : public base::SupportsUserData::Data,
       auto query = std::move(task->query);
       if (query->condition.empty()) {
         task->query_status = "query-error";
+        task->click_status = *error;
       } else {
         task->wait_status = "wait-error";
       }
@@ -1667,6 +1683,7 @@ class ShopService final : public base::SupportsUserData::Data,
                       const std::string& target_id,
                       content::WeakDocumentPtr document,
                       bool snapshot,
+                      bool click,
                       const std::string& snapshot_id,
                       TaskReply reply,
                       base::Value value) {
@@ -1678,13 +1695,25 @@ class ShopService final : public base::SupportsUserData::Data,
     auto& task = found->second;
     task.busy = false;
     if (!task.page || !document.AsRenderFrameHostIfValid() || !value.is_dict()) {
+      if (click) {
+        task.click_status = "TASK_PAGE_CHANGED";
+        task.updated_at = base::Time::Now();
+      }
       std::move(reply).Run(TaskError("TASK_PAGE_CHANGED", !snapshot));
       return;
     }
     auto data = std::move(value.GetDict());
     if (const auto* error = data.FindString("error")) {
+      if (click) {
+        task.click_status = *error;
+        task.updated_at = base::Time::Now();
+      }
       std::move(reply).Run(TaskError(*error));
       return;
+    }
+    if (click) {
+      task.click_status = "dispatched";
+      task.updated_at = base::Time::Now();
     }
     auto receipt = TaskReceipt(id, task);
     if (snapshot) {

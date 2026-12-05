@@ -25,7 +25,7 @@ export function qianniuDesktopState(documents, pageNodes, address, insecure) {
 }
 
 export async function qianniuLoginStep(action, options) {
-  const connection=discover(options);
+  const connection=discover(options,{allowFixedDevCdp:action==='login-status'});
   const listed=await readMailbox(connection);
   const container=resolveContainer(listed.containers,options.container);
   const body=await callMailbox(connection,{method:'shops.'+action,containerId:container.id,

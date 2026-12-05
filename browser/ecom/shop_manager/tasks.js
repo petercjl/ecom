@@ -48,6 +48,16 @@ const waitStates = {
   'page-changed': t('等待时页面已变化', 'Page changed during the wait'),
   'wait-error': t('无法检查页面条件', 'Could not check the page condition'),
 }
+const clickStates = {
+  dispatched: t('点击已发送', 'Click dispatched'),
+  TASK_CLICK_NOT_VISIBLE: t('目标不可见，请重新查看页面', 'Target not visible. Inspect the page again.'),
+  TASK_CLICK_DISABLED: t('控件已禁用，请检查前置条件', 'Control disabled. Check its prerequisites.'),
+  TASK_CLICK_OBSCURED: t('目标被遮挡，请检查遮罩或弹窗', 'Target obstructed. Check for an overlay or dialog.'),
+  TASK_ELEMENT_STALE: t('页面控件已变化，请重新获取快照', 'Control changed. Take a new snapshot.'),
+  TASK_SNAPSHOT_STALE: t('快照已失效，请重新获取快照', 'Snapshot expired. Take a new snapshot.'),
+  TASK_PAGE_CHANGED: t('页面已变化，请核对当前标签', 'Page changed. Check the current tab.'),
+  TASK_ACTION_UNSUPPORTED: t('该控件不支持点击', 'Click is unsupported for this control'),
+}
 const errors = {
   TASK_BUSY: t('当前动作正在执行，稍后即可接管。', 'Wait for the current action to finish.'),
   TASK_STATE_CHANGED: t('任务状态已变化，已刷新列表。', 'The task state changed. The list was refreshed.'),
@@ -94,8 +104,10 @@ function render() {
     const badge = node('span', states[task.panelState])
     badge.className = 'task-state ' + task.panelState
     state.append(badge)
-    if (task.step || waiting) {
-      const step = node('div', task.step || t('等待人工处理', 'Waiting for manual action'))
+    const stepLabel = task.step || (waiting && t('等待人工处理', 'Waiting for manual action')) ||
+      (clickStates[task.clickStatus] && t('点击页面控件', 'Click page control'))
+    if (stepLabel) {
+      const step = node('div', stepLabel)
       step.className = 'task-query-step'
       state.append(step)
     }
@@ -109,6 +121,12 @@ function render() {
       const detail = node('small', waitStates[task.waitStatus])
       detail.className = 'task-query-detail'
       detail.dataset.waitStatus = task.waitStatus
+      state.append(detail)
+    }
+    if (clickStates[task.clickStatus]) {
+      const detail = node('small', clickStates[task.clickStatus])
+      detail.className = 'task-query-detail'
+      detail.dataset.clickStatus = task.clickStatus
       state.append(detail)
     }
     if (waiting) {
