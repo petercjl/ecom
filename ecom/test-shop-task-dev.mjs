@@ -92,12 +92,24 @@ const fixture = createServer((req, res) => {
       <script>
         const key = ${JSON.stringify(cookieName + '-' + name)};
         const output = document.querySelector('#result');
+        let value = 'empty';
+        let storage;
+        try {
+          storage = window.localStorage;
+          storage.getItem(key);
+        } catch {
+          storage = undefined;
+        }
+        const access = document.createElement('output');
+        access.textContent = storage ? 'Storage available' : 'Storage restricted';
+        output.after(access);
         function read() {
-          output.textContent = 'Stored: ' + (localStorage.getItem(key) || 'empty');
+          output.textContent = 'Stored: ' + (storage?.getItem(key) || value);
         }
         read();
         document.querySelector('#apply').addEventListener('click', () => {
-          localStorage.setItem(key, document.querySelector('#note').value);
+          value = document.querySelector('#note').value;
+          storage?.setItem(key, value);
           read();
         });
         parent.postMessage({name:${JSON.stringify(name)}, rev:${JSON.stringify(rev)}}, '*');
@@ -1136,8 +1148,10 @@ async function verifyTaskFrames() {
       '--params-json', '{"value":"stale write"}'), {code:'TASK_FRAME_CHANGED', executed:false});
     await panelStatus(task, frame, 'TASK_FRAME_CHANGED');
     const refreshed = (await inventory(task))[name];
-    find(await frameSnapshot(task, refreshed), 'Frame ' + name + ' revision 2');
-    await fillAndClick(task, refreshed, value, previous);
+    const current = await frameSnapshot(task, refreshed);
+    find(current, 'Frame ' + name + ' revision 2');
+    const restricted = current.result.entries.some(entry => entry.name === 'Storage restricted');
+    await fillAndClick(task, refreshed, value, restricted ? 'empty' : previous);
   }
   await reloadAndRecover(shopA, a.cross, 'cross', 'A-reloaded', 'A-cross');
   await reloadAndRecover(shopB, b.same, 'same', 'B-reloaded', 'B-same');
