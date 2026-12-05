@@ -75,6 +75,7 @@
         "step",
         "queryStatus",
         "waitStatus",
+        "clickStatus",
         "updatedAt",
         "operationId",
         "busy",

@@ -13,6 +13,19 @@ Ecom fills the saved Qianniu credentials. The CLI pins the exact window and cont
 
 If focus still fails, inspect the same container using `shops login-status --service qianniu`. Use a backend already available to continue the original task. When the original window and login form are available again, the CLI reported `LOGIN_FOCUS_FAILED` with `recovery.retryable=true`, and `error.executed=false` and `loginClick=not-attempted` establish that the form was untouched, one further CLI attempt is appropriate. If the focus failure persists, keep the original tab available and explain the specific foreground or permissions blocker. A delivered or uncertain login click requires readback in the same container before deciding how to proceed.
 
+### Observe Qianniu status in fixed-CDP Dev
+
+Through the installed Skill runtime, use `shops login-status --container EXACT_ACCOUNT_NAME --service qianniu --profile PATH --json` or select the same Dev with `--instance INSTANCE`. Keep the same selector for login and for the authorized read. This command observes the selected shop tab in the verified Ecom instance.
+
+| Observation | What to check next |
+| --- | --- |
+| `page-unavailable` | Check that the selected tab is the intended shop's Qianniu tab. Recheck after locating it. |
+| `login-page` | When sign-in is authorized, use the existing `shops open-login` flow in the original container. |
+| `backend-page` | The selected tab reached the merchant backend origin. Check the authorized business response to establish session usability. |
+| `loading` or `ambiguous` | Wait for the same tab to settle or resolve the intended window and shop before drawing a conclusion. |
+
+Use the desktop receipt's `loginClick` to report whether this run submitted a click. `delivered` records a click and `not-attempted` records that no click was sent. Confirm session usability through the authorized business read. For example, `taobao qianniu-products --container EXACT_ACCOUNT_NAME --pages 1 --profile PATH --json` reads one page. Check the shop, `businessStatus` and rows, and use `loginRecovered` to identify any login recovery during that read. Report page observations, login delivery and business results as separate evidence.
+
 ### Pinduoduo Merchant
 
 On `mms.pinduoduo.com/login/`, the CLI switches from QR sign-in to **Account login** when needed, waits for the existing Ecom credentials to fill, and checks that both fields are nonempty. The macOS password check observes only presence. A positive prefill check permits one headed click of **Login**. If either field is empty, `LOGIN_CREDENTIALS_MISSING` means sign-in cannot proceed until the owner saves both credentials in the original container. `LOGIN_PREFILL_UNVERIFIABLE` means presence could not be established, including on platforms without a supported secure-field check. Keep the form available for the user's manual action. Obtain any SMS or security verification from the user in the same container.
