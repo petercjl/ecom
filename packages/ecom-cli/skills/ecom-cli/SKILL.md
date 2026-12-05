@@ -121,6 +121,8 @@ For 「万相台 AI 无界 → 报表 → 计划报表 → 计划数据明细」
 
 For 「万相台 AI 无界 → 报表 → 营销场景报表 → 营销场景数据明细」, load the [Alimama marketing scene report reference](references/topics/alimama-account-report.md) and use `sycm run --operation alimama.report --report account` with the shop and date flags. Read all pages of daily marketing scene detail and verify the row count.
 
+For 「万相台 AI 无界 → 报表 → 创意报表 → 创意数据明细」, load the [Alimama creative report reference](references/topics/alimama-creative-report.md) and use `sycm run --operation alimama.report --report creative` with the shop and date flags. Read the complete daily detail by creative, promotion subject and campaign.
+
 For a named shop's business data, run the [shop data workflow](references/sycm.md#shop-data-workflow) end to end. The Agent owns opening Ecom if needed, selecting the requested container, recovering an eligible browser-managed login and fetching the data. Report the requested business result. Bring the user in if the platform requires manual login or verification. For mutation planning, follow its separate branch in the [business contract](references/sycm.md#mutation-plan-flow). The business registry is bundled with this runtime. Inspect `sycm schema --operation ID --json` for endpoint requirements and preserve the requested dates.
 
 `sycm open --operation ID --container VALUE --json` is the authorized page-preparation branch: background/reuse by default, `--foreground` for explicit visible login/verification. Opening is not proof of authentication; resume the same registered read after preparation. Prefer native initialization and honor the user's choice about page fallback.

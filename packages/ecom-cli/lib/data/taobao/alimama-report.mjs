@@ -75,6 +75,17 @@ const reports = {
     filters:{},
     pageSize:20,
   },
+  creative:{
+    name:'万相台-报表-创意报表-创意数据明细',
+    aliases:['万相台创意报表', '万相台创意数据明细', '万相台创意分日报表'],
+    dimensions:['creative', 'promotion', 'date', 'campaign'],
+    queryDomains:['creative', 'promotion', 'date', 'campaign'],
+    requiredIds:['creativeId', 'promotionId', 'campaignId'],
+    rowKey:['creativeId', 'promotionId', 'campaignId'],
+    filters:{},
+    pageSize:20,
+    countEveryPage:true,
+  },
 };
 
 export const alimamaReportPageQueries = Object.fromEntries(
