@@ -12,11 +12,12 @@ import {callMailbox, discover} from '../packages/ecom-cli/lib/browser/session.mj
 const [profile, ...args] = process.argv.slice(2);
 const verifyClickChecks = args.includes('--click-checks');
 const verifyWait = args.includes('--wait');
+const verifyMultitab = args.includes('--multitab');
 const verifyFailure = args.includes('--failure');
-const verifyToolbar = args.includes('--toolbar') || verifyWait || verifyFailure;
+const verifyToolbar = args.includes('--toolbar') || verifyWait || verifyFailure || verifyMultitab;
 const verifyPanel = args.includes('--panel') || verifyToolbar || verifyClickChecks;
 const verifyQuery = args.includes('--query');
-const [skillRoot] = args.filter(value => !['--panel', '--query', '--toolbar', '--wait', '--click-checks', '--failure'].includes(value));
+const [skillRoot] = args.filter(value => !['--panel', '--query', '--toolbar', '--wait', '--click-checks', '--failure', '--multitab'].includes(value));
 if (!profile || !path.isAbsolute(profile) || (skillRoot && !path.isAbsolute(skillRoot))) {
   throw new Error('Specify an absolute Ecom Dev profile and optionally an absolute installed Skill directory');
 }
@@ -30,6 +31,7 @@ if (verifyQuery || verifyToolbar) {
 }
 if (verifyWait || verifyFailure) assert.equal(connection.endpoint.shopTaskWaitProtocol, 1);
 if (verifyFailure) assert.equal(connection.endpoint.shopTaskFailureProtocol, 1);
+if (verifyMultitab) assert.equal(connection.endpoint.shopTaskTabsProtocol, 1);
 const cli = skillRoot ? path.join(skillRoot, '.runtime', 'bin', 'ecom-cli.mjs')
   : fileURLToPath(new URL('../packages/ecom-cli/bin/ecom-cli.mjs', import.meta.url));
 const execute = promisify(execFile);
@@ -40,10 +42,14 @@ let panel;
 let ownsPanel = true;
 
 const fixture = createServer((req, res) => {
-  if (req.url === '/products') {
+  const popupShop = /^\/products\?popup=([AB])$/.exec(req.url)?.[1];
+  if (req.url === '/products' || popupShop) {
+    const matched = popupShop && req.headers.cookie?.split(/;\s*/)
+      .includes(cookieName + '=' + popupShop);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.end(`<!doctype html><title>Ecom task fixture - Products</title>
       <h1>Shop products</h1><label>Product filter <input id="filter"></label>
+      ${popupShop ? `<output>Popup shop cookie: ${matched ? popupShop : 'mismatch'}</output>` : ''}
       <button id="query" type="button">Apply product filter</button>
       <p id="query-loading" hidden>Loading products</p>
       <table id="query-results"><thead><tr><th>Product</th></tr></thead>
@@ -447,8 +453,61 @@ async function verifyTaskToolbar(origin) {
   }
 
   const scenarios = [[first, '筛选店铺 A 的在售商品'], [second, '筛选店铺 B 的库存商品']];
+  const popups = new Map();
+  const popupSelector = task => verifyMultitab ? `[data-tab-id="${popups.get(task).tabId}"]` : '';
   let pending = baseline;
   for (const [task, step] of scenarios) {
+    if (verifyMultitab) {
+      const shop = task === first ? 'A' : 'B';
+      const before = await snapshot(task);
+      const openPopup = shop === 'A'
+        ? "window.open('/products?popup=A', '_blank', 'popup,width=600,height=450');"
+        : `const link = document.createElement('a');
+           link.href = '/products?popup=B';
+           link.target = '_blank';
+           document.body.append(link);
+           link.click();`;
+      await call(task, 'Runtime.evaluate', {userGesture:true, expression:
+        `document.cookie = ${JSON.stringify(cookieName + '=' + shop + '; Path=/')};
+         ${openPopup}
+         true;`});
+      const popup = await eventually(async () => {
+        const inventory = await run('task', 'status', '--task-id', task.taskId);
+        const member = inventory.tabs.find(tab => !tab.selected);
+        if (!member) throw Object.assign(new Error('Waiting for task popup'), {code:'FIXTURE_LOADING'});
+        assert.equal(inventory.tabs.length, 2);
+        assert.equal(inventory.tabId, task.tabId);
+        return member;
+      }, ['FIXTURE_LOADING']);
+      popups.set(task, popup);
+      assert.equal(await front(), originalFront);
+      assert.deepEqual(await selected(), originalSelection);
+      const selectedReceipt = await run('task', 'select', '--task-id', task.taskId, '--tab', String(popup.tabId));
+      assert.equal(selectedReceipt.tabId, popup.tabId);
+      assert.equal(selectedReceipt.containerId, task.containerId);
+      assert.deepEqual(await selected(), originalSelection);
+      await assert.rejects(action(task, 'click', before, find(before, 'Apply product filter')),
+        {code:'TASK_SNAPSHOT_STALE'});
+      const popupSnapshot = await eventually(async () => {
+        const reading = await snapshot(task);
+        if (!reading.result.entries.some(entry => entry.name === 'Popup shop cookie: ' + shop))
+          throw Object.assign(new Error('Waiting for the popup cookie marker'), {code:'FIXTURE_LOADING'});
+        return reading;
+      }, ['FIXTURE_LOADING']);
+      assert.equal(popupSnapshot.tabId, popup.tabId);
+      const {tabs} = await callMailbox(connection, {method:'memory.snapshot'});
+      const parent = tabs.find(tab => tab.tabId === task.tabId);
+      const child = tabs.find(tab => tab.tabId === popup.tabId);
+      assert.equal(child.containerId, parent.containerId);
+      assert.equal(child.windowId, parent.windowId);
+      await run('task', 'select', '--task-id', task.taskId, '--tab', String(task.tabId));
+      const result = await run('task', 'handoff', '--task-id', task.taskId, '--defer');
+      assert.equal(result.panelState, 'waiting');
+      await toolbar(++pending);
+      assert.equal(await front(), originalFront);
+      assert.deepEqual(await selected(), originalSelection);
+      continue;
+    }
     const before = await snapshot(task);
     await action(task, 'fill', before, find(before, 'Product filter'),
       '--params-json', '{"value":"signed-out"}');
@@ -477,6 +536,11 @@ async function verifyTaskToolbar(origin) {
     assert.deepEqual(await selected(), originalSelection);
     assert.deepEqual(await panelIds(), originalPanels);
   }
+  if (verifyMultitab) {
+    assert.notEqual(popups.get(first).tabId, popups.get(second).tabId);
+    await assert.rejects(run('task', 'select', '--task-id', first.taskId,
+      '--tab', String(popups.get(second).tabId)), {code:'TASK_TAB_UNAVAILABLE'});
+  }
   console.log(`Toolbar pending: ${baseline} → ${baseline + 1} → ${pending}; macOS front app and selected tabs stayed unchanged.`);
 
   await desktop('click', (await toolbar(pending)).ref_id);
@@ -501,28 +565,35 @@ async function verifyTaskToolbar(origin) {
     }, ['PANEL_LOADING', 'CDP_COMMAND_FAILED']);
   }
   for (const [task, step] of scenarios) {
-    const row = await panelRow(task, 'waiting', true,
-      {step, status:'login-required', wait:verifyWait && task === second});
-    assert.match(row.instruction, /请在任务标签登录|Sign in on the task tab/);
+    if (verifyMultitab) {
+      await panelRow(task, 'waiting');
+    } else {
+      const row = await panelRow(task, 'waiting', true,
+        {step, status:'login-required', wait:verifyWait && task === second});
+      assert.match(row.instruction, /请在任务标签登录|Sign in on the task tab/);
+    }
   }
   await assertCount(pending);
   for (const [task, step] of scenarios) {
     const row = `tr[data-task-id="${task.taskId}"]`;
-    const progress = status => ({step, status, wait:verifyWait && task === second});
-    await clickPanel(row + ' [data-action="show"]');
-    assert.ok((await selected()).includes(task.tabId));
+    const progress = status => verifyMultitab ? undefined : ({step, status, wait:verifyWait && task === second});
+    const target = verifyMultitab ? {...task, ...popups.get(task)} : task;
+    await clickPanel(row + ' [data-action="show"]' + popupSelector(task));
+    assert.ok((await selected()).includes(target.tabId));
     await panelRow(task, 'waiting', true, progress('login-required'));
     await assertCount(pending);
-    await clickPanel(row + ' [data-action="handoff"]');
-    assert.ok((await selected()).includes(task.tabId));
-    await panelRow(task, 'human', true, progress('login-required'));
+    await clickPanel(row + ' [data-action="handoff"]' + popupSelector(task));
+    assert.ok((await selected()).includes(target.tabId));
+    assert.equal((await run('task', 'status', '--task-id', task.taskId)).tabId, target.tabId);
+    await panelRow(target, 'human', true, progress('login-required'));
     await assertCount(--pending);
     if (verifyFailure) await assert.rejects(markFailed(task, 'Human is still in control'),
       {code:'TASK_HUMAN_CONTROL'});
     await assert.rejects(snapshot(task), {code:'TASK_HUMAN_CONTROL'});
-    await call(task, 'Runtime.evaluate', {expression:"document.querySelector('#login-confirm').click()"});
+    if (!verifyMultitab) await call(task, 'Runtime.evaluate',
+      {expression:"document.querySelector('#login-confirm').click()"});
     await clickPanel(row + ' [data-action="resume"]');
-    await panelRow(task, 'running', true, progress('resumed'));
+    await panelRow(target, 'running', true, progress('resumed'));
     await assertCount(pending);
     if (verifyFailure && task === first) {
       const blockedStep = '等待商品筛选控件';
@@ -552,16 +623,23 @@ async function verifyTaskToolbar(origin) {
       console.log('Failed task: retained step and reason, preserved inspection and other shop’s pending count, and blocked further actions.');
       continue;
     }
-    const completedQuery = await submitFilter(task, step);
+    if (verifyMultitab) {
+      const current = await snapshot(target);
+      assert.equal(current.tabId, target.tabId);
+      await action(target, 'fill', current, find(current, 'Product filter'),
+        '--params-json', '{"value":"in-stock"}');
+    }
+    const completedQuery = await submitFilter(target, step);
+    assert.equal(completedQuery.tabId, target.tabId);
     assert.equal(completedQuery.result.outcome, 'results');
-    assert.match(completedQuery.result.text, /After-login-200/);
+    assert.match(completedQuery.result.text, verifyMultitab ? /In-stock-100/ : /After-login-200/);
     if (verifyWait && task === first) await verifyElementWait(task);
     await run('task', 'finish', '--task-id', task.taskId);
     const completed = verifyWait && task === first
       ? {step:'确认商品结果仍然可见', status:'matched', wait:true} : {step, status:'results'};
-    await panelRow(task, 'completed', true, completed);
+    await panelRow(target, 'completed', true, completed);
     await assertCount(pending);
-    console.log(`Shop ${task === first ? 'A' : 'B'}: located its tab, took over, signed in, returned control; pending ${pending}.`);
+    console.log(`Shop ${task === first ? 'A' : 'B'}: located and took over the ${verifyMultitab ? 'popup' : 'task'} tab, then returned control; pending ${pending}.`);
   }
   assert.equal((await targets()).length, originalPanels.length + Number(ownsPanel));
 }
@@ -715,6 +793,10 @@ try {
         status = await eventually(() => run('task', 'handoff', '--task-id', taskId, '--defer'), ['TASK_BUSY']);
       }
       if (status.state === 'human') await run('task', 'resume', '--task-id', taskId);
+      for (const tab of status.tabs ?? []) {
+        if (tab.tabId !== status.tabId)
+          await run('task', 'close', '--task-id', taskId, '--tab', String(tab.tabId));
+      }
       await run('task', 'close', '--task-id', taskId);
       const terminal = ['completed', 'failed'].includes(status.panelState);
       await eventually(async () => {
@@ -722,7 +804,7 @@ try {
           const retained = await run('task', 'status', '--task-id', taskId);
           assert.equal(retained.panelState, status.panelState);
           assert.equal(retained.failureReason, status.failureReason);
-          if (!retained.tabOpen) return;
+          if (!retained.tabOpen && !retained.tabs?.length) return;
           throw Object.assign(new Error('Task still open'), {code:'FIXTURE_CLOSING'});
         }
         await assert.rejects(run('task', 'status', '--task-id', taskId), {code:'TASK_NOT_FOUND'})
@@ -741,6 +823,17 @@ try {
     try {
       const closed = await browserCall('Target.closeTarget', {targetId:panel.targetId});
       assert.equal(closed.result.success, true);
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
+  }
+  if (verifyMultitab && failure) {
+    try {
+      const targets = (await browserCall('Target.getTargets', {})).result.targetInfos;
+      for (const target of targets.filter(target =>
+        target.url === origin + '/products?popup=A' || target.url === origin + '/products?popup=B')) {
+        await browserCall('Target.closeTarget', {targetId:target.targetId});
+      }
     } catch (error) {
       cleanupErrors.push(error);
     }
