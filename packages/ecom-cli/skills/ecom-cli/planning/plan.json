@@ -1,44 +1,44 @@
 {
   "language": "zh-CN",
-  "title": "Ecom CLI 配套 Skill · 万相台营销场景分日报表",
-  "summary": "在统一万相台报表入口读取营销场景和时间全选的推广分日明细。",
-  "revision": 21,
+  "title": "ecom-cli 配套 Skill · 店铺任务多标签与接管",
+  "summary": "让 Agent 识别原任务中的后台新标签，并在同一店铺完成指定标签定位、接管和交回。",
+  "revision": 22,
   "status": "DELIVERED",
-  "input": "指定 Ecom 店铺和某一天，或包含首尾的自定义日期范围。",
-  "output": "按日期分组的营销场景明细、总行数和分页回执。",
+  "input": "指定的 Ecom 实例、店铺容器、网页任务，以及网页打开的新标签。",
+  "output": "原任务的标签清单、正确的操作目标与接管状态，以及在目标标签核对的业务结果。",
   "steps": [
     {
-      "name": "确定店铺、营销场景报表和日期",
-      "input": "店铺、报表名称、日期",
-      "work": "定位营销场景数据明细及查询期间",
-      "handoff": "指定店铺、报表和日期范围",
-      "method": "在选报表时按需读取营销场景报表参考。使用 alimama.report 并显式选择 account。",
-      "evidence": "9223 的营销场景数据明细维度菜单包含营销场景和时间。",
-      "decision": "使用用户指定的单日或包含首尾日期的范围。",
-      "exception": "缺店铺或日期时补齐输入。",
-      "acceptance": "报表、店铺与日期可核对。"
+      "name": "核对新标签归属",
+      "input": "原店铺任务、网页弹出的新标签和任务回执。",
+      "work": "确认新标签在后台加入原任务，并保持店铺和标签身份。",
+      "handoff": "将核对过的任务 ID、店铺容器和标签 ID 交给下一步。",
+      "method": "从更新后的 Skill 入口读取 CLI 能力，使用同一实例的 task status 查看 tabs。说明浏览器已放行且同容器的新标签自动加入，任务最多管理 8 个标签。",
+      "evidence": "原生多标签协议、已通过的 Dev 双店铺回环测试。",
+      "decision": "以任务 tabs 列表确认归属；根据明确的标签 ID 选择目标。",
+      "exception": "标签未出现、弹窗被拦截或归属不明时，回查原任务并报告实际卡点。",
+      "acceptance": "两店分别触发弹出窗口和新标签，前台应用及选中标签保持原位，隔离证据对应各自店铺。"
     },
     {
-      "name": "读取营销场景分日明细",
-      "input": "已选店铺和日期",
-      "work": "固定全选营销场景、时间，读取所有分页",
-      "handoff": "分日营销场景行与分页回执",
-      "method": "请求固定 queryDomains 为 scene、date，按平台总行数顺序拉取，每次翻页随机等待 1–2 秒。",
-      "evidence": "浏览器正常操作中观察维度和分页请求。",
-      "decision": "使用全部营销场景、末次点击归因、15 天累计数据和分日口径。",
-      "exception": "平台限流、会话验证或分页持续异常时停止，依据回执按原范围恢复。",
-      "acceptance": "日期、营销场景标识和合计行数可核对。"
+      "name": "定位指定标签并接管",
+      "input": "明确属于原任务的目标标签。",
+      "work": "用户从面板定位并接管指定标签，Agent 暂停原任务的网页操作。",
+      "handoff": "用户在对应标签完成所需人工操作。",
+      "method": "说明 task select --tab 只切换 Agent 的操作目标，task show --tab 和面板「定位」用于打开对应标签。用户通过该标签的「接管」按钮切换控制权。Agent 在待接管或人工控制期间读取状态。",
+      "evidence": "现有 task select、task show、面板 handoff 及任务归属验证。",
+      "decision": "按操作意图选择定位、切换 Agent 目标或接管。跨任务标签请求须被拒绝。",
+      "exception": "标签已关闭、状态变化或操作正在等待时，刷新任务后重新确认目标。",
+      "acceptance": "面板定位匹配目标标签，定位后待接管数量保持，接管后计数减一。"
     },
     {
-      "name": "核对并交付",
-      "input": "各页明细、行数及操作 ID",
-      "work": "对照网页并交付分日明细",
-      "handoff": "可分析的营销场景分日结果",
-      "method": "以日期和 sceneId 核对行数与重复项，保留原始业务字段、零值和缺项。",
-      "evidence": "商家 Chrome 页面样本以及普通模式 Ecom Dev 的真实结果。",
-      "decision": "按平台实际有明细的统计日期分组。",
-      "exception": "数据不齐时报告原生回执，区分空报表与失败。",
-      "acceptance": "结果通过单日、跨日和分页验收。"
+      "name": "交回后继续原标签操作",
+      "input": "面板交回控制后的任务和选中标签状态。",
+      "work": "Agent 在对应标签重新观察、继续操作并核对结果。",
+      "handoff": "交付核实的结果，按原任务上报完成。",
+      "method": "核对 task status 的控制状态和当前 tabId。切换目标或交回后获取新快照，再执行授权操作。回读结果后使用 task finish。",
+      "evidence": "原生控制权、快照失效和完成回执。",
+      "decision": "用当前标签和新快照确定后续操作目标。",
+      "exception": "交回失败、标签丢失或出现多个合理目标时保留现状并报告。",
+      "acceptance": "两店交回后均在各自新标签填筛选条件并查询，结果和最终状态与面板一致。"
     }
   ],
   "knowledgeDesign": {
@@ -47,15 +47,15 @@
     "wikiAccess": "not-requested",
     "entry": "references/index.md",
     "strategyFiles": [
-      "references/topics/alimama-account-report.md"
+      "references/topics/shop-tasks.md"
     ]
   },
   "openDecisions": [],
-  "scope": "在现有配套 Skill 增加营销场景分日报表按需入口，保持同一 CLI 与分页流程。验收后补飞书说明，截图由用户后续提供。",
-  "verification": "核对 9223 全选口径、普通模式 Ecom Dev 单日和跨日、完整分页及指标回读，检查 Skill 和打包内容。",
+  "scope": "更新 canonical ecom-cli Skill 的入口、店铺网页任务专题、参考索引、能力描述和规划台账。沿用已实现的浏览器与 CLI 多标签功能，仅同步本机 Codex 托管 Skill。 以主分支已提交的万相台计划分日报表第 20 版为基线，保留该条台账历史和报表入口。",
+  "verification": "验证格式、知识层、可移植性、能力契约与本地制品。从最终安装的 Skill 自带运行时，在 macOS Ecom Dev 运行两个回环测试店铺，核对焦点、容器归属、面板定位、接管计数和交回后的同标签继续操作。",
   "template": {
     "name": "skill-flow-explainer",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "sha256": "7e7b17c3b83dd8c05e9ea1a0bc15f6f4ed427649c1aebd7313862b6d9db7a72f"
   },
   "changeHistory": [
@@ -246,6 +246,15 @@
       "change": "在统一万相台报表入口增加营销场景分日模式。",
       "reason": "固定营销场景和时间维度，完整分页并随机等待。",
       "validation": "macOS Ecom Dev 七天 7 行同网页一致，单日 1 行与同日指标一致，30 天返回 33 行及 2 页。原生取数前后标签状态一致。",
+      "skillVersion": "0.8.1"
+    },
+    {
+      "revision": 22,
+      "kind": "updated",
+      "date": "2026-12-05",
+      "change": "补充同一店铺任务的后台弹出标签归属、指定标签定位、Agent 操作目标切换及接管交回。",
+      "reason": "让 Agent 和用户在同一店铺的多标签任务中核对目标、交接控制并用新快照恢复操作。 已确认的方案版本为 21，审阅稿 SHA-256 为 4682ad885d2c426adef49ab0107fc986e159efaf3e54a6dfe73a6db6bb313ec9。集成时顺延交付台账序号，以保留已合入的万相台场景报表记录。",
+      "validation": "macOS Ecom Dev 已从同一多标签流程的本机隔离托管 Skill 验证两个回环店铺。弹出窗口和链接新标签均在后台加入原任务并保持容器隔离，面板定位、接管和交回通过，两店交回后均在原弹出标签完成筛选。",
       "skillVersion": "0.8.1"
     }
   ]

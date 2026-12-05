@@ -10,6 +10,20 @@ Use this branch when the caller supplies a shop, a page and the webpage actions 
 
 For an uncertain open, inspect `task status` using the same instance and task ID. When retrying an open after reconciliation, reuse the exact task ID, container and URL. For `URL_CONTAINER_CONFLICT`, inspect the URL rule and resolve the intended account before opening a page. `BROWSER_UPGRADE_REQUIRED` calls for a compatible Ecom build.
 
+### Identify and select a tab in the same task
+
+Use this branch on a browser with `shopTaskTabsProtocol: 1`. When a task page opens a new tab that the browser allows in the same shop container, Ecom adds it to the original task in the background. The task can manage up to eight tabs, including the original one. Check `task status` for the live `tabs` list before using a popup. Each entry reports `tabId`, title, and whether it is the Agent's selected target. The top-level `tabId` is the target for task page actions.
+
+```text
+task status --instance INSTANCE --task-id TASK --json
+task select --instance INSTANCE --task-id TASK --tab TAB_ID --json
+task show --instance INSTANCE --task-id TASK --tab TAB_ID --json
+```
+
+Use `task select` when the Agent should act in that member tab. It changes the task target without activating the browser tab. Verify `tabId` and take a fresh snapshot after switching. Use `task show` or the panel's **Locate** action when the user needs to see a particular tab. This activates the requested tab and preserves the Agent's current target and control state.
+
+If the expected tab is absent, inspect the original task and report the observed blocker. The browser's popup policy applies. An unavailable, closed or foreign task tab requires reconciliation against the live `tabs` list. If an action or wait is already in progress, observe the task before changing the selected target.
+
 ## 2. Observe and act on the current page
 
 Run the commands below through the installed entry, with the same instance and task ID.
@@ -83,11 +97,11 @@ task wait --instance INSTANCE --task-id TASK --params-json '{"step":"Wait for pr
 ## 3. Request panel takeover and wait for return
 
 1. For a `login-required` query or element-wait outcome, verify the existing `panelState=waiting`. For a separate manual step, run `task handoff --defer --instance INSTANCE --task-id TASK --json` and check `panelState=waiting` and `tabActivated=false`. Tell the user the shop, task tab, blocked step and action to complete. The toolbar updates its pending count in the background without opening the panel or switching the active window or tab.
-2. Ask the user to open **Agent tasks** in the toolbar and match the shop, tab and step in the panel. **Locate tab** selects the bound tab and leaves the task waiting. **Take over** also selects the bound tab and changes `panelState` to `human`, shown as **User in control**. The toolbar and panel counts cover all tasks still waiting in the selected browser profile. Locating a tab leaves that count unchanged and taking over reduces it by one. While a task is waiting or under human control, use `task status` for the individual task or `task list` to inspect the queue, and keep its webpage actions paused. The CLI's `state=human` covers both `panelState=waiting` and `panelState=human`. Credentials, one-time codes and other human-only inputs stay in the browser.
-3. After the user finishes the manual step, ask them to click **Return control** in the panel. Check the same task for `panelState=running` and `state=agent`. The count continues to reflect only the other waiting tasks. Take a fresh snapshot and go back to step 2 of the workflow. If login interrupted a query, verify the page and filters, then run the query again with the new snapshot. If the task still shows waiting or human, or its tab has closed, report the actual state and keep that workflow paused.
+2. Ask the user to open **Agent tasks** in the toolbar and match the shop, tab and step in the panel. **Locate tab** activates the bound browser tab and leaves the task waiting. **Take over** also selects the bound tab and changes `panelState` to `human`, shown as **User in control**. For a multi-tab task, use the controls for the intended tab ID. Taking over that tab sets it as the task target. The toolbar and panel counts cover all tasks still waiting in the selected browser profile. Locating a tab leaves that count unchanged and taking over reduces it by one. While a task is waiting or under human control, use `task status` for the individual task or `task list` to inspect the queue, and keep its webpage actions paused. The CLI's `state=human` covers both `panelState=waiting` and `panelState=human`. Credentials, one-time codes and other human-only inputs stay in the browser.
+3. After the user finishes the manual step, ask them to click **Return control** in the panel. Check the same task for `panelState=running`, `state=agent` and the intended top-level `tabId`. The count continues to reflect only the other waiting tasks. Take a fresh snapshot and go back to step 2 of the workflow. If login interrupted a query, verify the page and filters, then run the query again with the new snapshot. If the task still shows waiting or human, or its tab has closed, report the actual state and keep that workflow paused.
 
 ## 4. Verify the result and report completion
 
 After reading back the requested page or business result, run `task finish --instance INSTANCE --task-id TASK --json`. Verify `panelState=completed` on the same task. The panel shows **Completed** and lets the user view the tab while it remains open. On an uncertain reply, read `task status` before deciding whether to repeat the completion request. Report any partial or unverified result with its actual status.
 
-If closing the completed task tab is authorized, run `task close` and verify `tabOpen=false` with `panelState=completed`. Closing an unfinished tab ends that tab's workflow. Completion is reported through `task finish`.
+If closing the completed task tab is authorized, run `task close` and verify `tabOpen=false` with `panelState=completed`. On multi-tab builds, use `task close --tab TAB_ID` for a specific member and confirm it disappears from `tabs`. Closing an unfinished tab ends that tab's workflow. Completion is reported through `task finish`.
