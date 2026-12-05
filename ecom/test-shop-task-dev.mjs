@@ -12,10 +12,11 @@ import {callMailbox, discover} from '../packages/ecom-cli/lib/browser/session.mj
 const [profile, ...args] = process.argv.slice(2);
 const verifyClickChecks = args.includes('--click-checks');
 const verifyWait = args.includes('--wait');
-const verifyToolbar = args.includes('--toolbar') || verifyWait;
+const verifyFailure = args.includes('--failure');
+const verifyToolbar = args.includes('--toolbar') || verifyWait || verifyFailure;
 const verifyPanel = args.includes('--panel') || verifyToolbar || verifyClickChecks;
 const verifyQuery = args.includes('--query');
-const [skillRoot] = args.filter(value => !['--panel', '--query', '--toolbar', '--wait', '--click-checks'].includes(value));
+const [skillRoot] = args.filter(value => !['--panel', '--query', '--toolbar', '--wait', '--click-checks', '--failure'].includes(value));
 if (!profile || !path.isAbsolute(profile) || (skillRoot && !path.isAbsolute(skillRoot))) {
   throw new Error('Specify an absolute Ecom Dev profile and optionally an absolute installed Skill directory');
 }
@@ -27,7 +28,8 @@ if (verifyQuery || verifyToolbar) {
   assert.ok(verifyPanel, 'Query validation requires --panel or --toolbar');
   assert.equal(connection.endpoint.shopTaskQueryProtocol, 1);
 }
-if (verifyWait) assert.equal(connection.endpoint.shopTaskWaitProtocol, 1);
+if (verifyWait || verifyFailure) assert.equal(connection.endpoint.shopTaskWaitProtocol, 1);
+if (verifyFailure) assert.equal(connection.endpoint.shopTaskFailureProtocol, 1);
 const cli = skillRoot ? path.join(skillRoot, '.runtime', 'bin', 'ecom-cli.mjs')
   : fileURLToPath(new URL('../packages/ecom-cli/bin/ecom-cli.mjs', import.meta.url));
 const execute = promisify(execFile);
@@ -178,6 +180,7 @@ function panelRow(task, state, tabOpen = true, queryProgress) {
         queryStatus:row.querySelector('[data-query-status]')?.dataset.queryStatus,
         waitStatus:row.querySelector('[data-wait-status]')?.dataset.waitStatus,
         instruction:row.querySelector('.task-next-action')?.textContent,
+        failureReason:row.querySelector('.task-failure-reason')?.textContent,
         controls:[...row.querySelectorAll('button')].map(button => button.dataset.action)} : null;
     })()`);
     if (row?.state !== state || row.controls.includes('show') !== tabOpen)
@@ -201,7 +204,7 @@ function panelRow(task, state, tabOpen = true, queryProgress) {
       assert.equal(agent.step, row.step);
       assert.equal(agent[field], row[field]);
     }
-    const owner = {running:'agent', waiting:'human', human:'human', completed:'completed'};
+    const owner = {running:'agent', waiting:'human', human:'human', failed:'failed', completed:'completed'};
     assert.equal(agent.state, owner[row.state]);
     return row;
   }, ['PANEL_LOADING', 'CDP_COMMAND_FAILED']);
@@ -265,6 +268,8 @@ async function verifyActionableClick(task) {
   console.log('Click checks: disabled, hidden, overlay, and identical redraw dispatched zero clicks; the fresh ref dispatched exactly one.');
 }
 
+const markFailed = (task, reason) => run('task', 'fail', '--task-id', task.taskId,
+  '--params-json', JSON.stringify({reason}));
 const waitElement = (task, step, selector, state = 'visible', extra = {}) =>
   run('task', 'wait', '--task-id', task.taskId, '--params-json',
     JSON.stringify({step, selector, state, ...extra}));
@@ -512,11 +517,41 @@ async function verifyTaskToolbar(origin) {
     assert.ok((await selected()).includes(task.tabId));
     await panelRow(task, 'human', true, progress('login-required'));
     await assertCount(--pending);
+    if (verifyFailure) await assert.rejects(markFailed(task, 'Human is still in control'),
+      {code:'TASK_HUMAN_CONTROL'});
     await assert.rejects(snapshot(task), {code:'TASK_HUMAN_CONTROL'});
     await call(task, 'Runtime.evaluate', {expression:"document.querySelector('#login-confirm').click()"});
     await clickPanel(row + ' [data-action="resume"]');
     await panelRow(task, 'running', true, progress('resumed'));
     await assertCount(pending);
+    if (verifyFailure && task === first) {
+      const blockedStep = '等待商品筛选控件';
+      const waited = await waitElement(task, blockedStep, '#missing-filter', 'visible', {timeoutMs:900});
+      assert.equal(waited.result.outcome, 'timeout');
+      await panelRow(task, 'running', true, {step:blockedStep, status:'timeout', wait:true});
+      const reason = '筛选控件等待超时，未找到可用控件';
+      const failure = await markFailed(task, reason);
+      assert.equal(failure.failureReason, reason);
+      assert.equal(failure.panelState, 'failed');
+      assert.equal(failure.tabId, task.tabId);
+      assert.equal(failure.tabOpen, true);
+      assert.equal((await markFailed(task, reason)).updatedAt, failure.updatedAt);
+      await assert.rejects(markFailed(task, 'Different reason'), {code:'TASK_FAILED'});
+      await assert.rejects(run('task', 'finish', '--task-id', task.taskId), {code:'TASK_FAILED'});
+      await assert.rejects(snapshot(task), {code:'TASK_FAILED'});
+      const failedRow = await panelRow(task, 'failed', true, {step:blockedStep, status:'timeout', wait:true});
+      assert.equal(failedRow.failureReason, reason);
+      assert.deepEqual(failedRow.controls, ['show']);
+      assert.ok((await run('task', 'list')).tasks.some(item => item.taskId === task.taskId &&
+        item.panelState === 'failed' && item.failureReason === reason));
+      const legacy = await callMailbox(connection, {method:'task.list'});
+      assert.ok(!legacy.tasks.some(item => item.taskId === task.taskId));
+      await assertCount(pending);
+      await clickPanel(row + ' [data-action="show"]');
+      assert.ok((await selected()).includes(task.tabId));
+      console.log('Failed task: retained step and reason, preserved inspection and other shop’s pending count, and blocked further actions.');
+      continue;
+    }
     const completedQuery = await submitFilter(task, step);
     assert.equal(completedQuery.result.outcome, 'results');
     assert.match(completedQuery.result.text, /After-login-200/);
@@ -681,18 +716,21 @@ try {
       }
       if (status.state === 'human') await run('task', 'resume', '--task-id', taskId);
       await run('task', 'close', '--task-id', taskId);
+      const terminal = ['completed', 'failed'].includes(status.panelState);
       await eventually(async () => {
-        if (status.panelState === 'completed') {
+        if (terminal) {
           const retained = await run('task', 'status', '--task-id', taskId);
-          assert.equal(retained.panelState, 'completed');
+          assert.equal(retained.panelState, status.panelState);
+          assert.equal(retained.failureReason, status.failureReason);
           if (!retained.tabOpen) return;
           throw Object.assign(new Error('Task still open'), {code:'FIXTURE_CLOSING'});
         }
         await assert.rejects(run('task', 'status', '--task-id', taskId), {code:'TASK_NOT_FOUND'})
           .catch(() => { throw Object.assign(new Error('Task still open'), {code:'FIXTURE_CLOSING'}); });
       }, ['FIXTURE_CLOSING']);
-      if (verifyPanel && status.panelState === 'completed') {
-        const closedRow = await panelRow(status, 'completed', false);
+      if (verifyPanel && terminal) {
+        const closedRow = await panelRow(status, status.panelState, false);
+        if (status.panelState === 'failed') assert.equal(closedRow.failureReason, status.failureReason);
         assert.deepEqual(closedRow.controls, []);
       }
     } catch (error) {
