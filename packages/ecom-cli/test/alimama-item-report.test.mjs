@@ -10,6 +10,26 @@ const sample = (id, date) => ({promotionId:id, campaignId:53, thedate:date, char
 const page = (count, list) => ({info:{ok:true}, data:{count, list}});
 const today = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Shanghai'}).format(new Date());
 
+const expectedItemFields = `
+  adPv click charge ctr ecpc ecpm
+  prepayInshopAmt prepayInshopNum prepayDirAmt prepayDirNum prepayIndirAmt prepayIndirNum gmvInshopNum gmvInshopAmt
+  alipayDirAmt alipayIndirAmt alipayInshopAmt alipayInshopNum alipayDirNum alipayIndirNum cvr roi alipayPrepayInshopRoi
+  alipayInshopCost inshopPotentialUv alipayInshopUv alipayInshopNumAvg alipayInshopAmtAvg
+  cartInshopNum cartDirNum cartIndirNum cartRate itemColInshopNum shopColDirNum shopColInshopCost colCartNum colCartCost
+  itemColCart itemColCartCost colNum itemColInshopCost itemColInshopRate cartCost itemColDirNum itemColIndirNum
+  couponShopNum shoppingNum shoppingAmt
+  wwNum
+  inshopPv inshopUv inshopPotentialUvRate inshopPvRate deepInshopPv avgAccessPageNum
+  rhRate rhNum hySgUv hyPayAmt hyPayNum
+  newAlipayInshopUv newAlipayInshopUvRate
+  naturalPayAmt orgNaturalPv
+  xxHxAlipayInshopAmt xxHxNewAlipayAmt xxHxItemNum xxHxNewAlipayNum
+`.trim().split(/\s+/);
+const sharedFields = [
+  'adPv', 'click', 'charge', 'ctr', 'ecpc', 'alipayInshopAmt', 'alipayInshopNum',
+  'cvr', 'cartInshopNum', 'itemColInshopNum', 'shopColDirNum', 'colNum', 'itemColInshopCost',
+];
+
 function reportFixture(pages, reportType = 'item_promotion', countedRecoveryRequest) {
   const connection = {endpoint:{businessReadProtocol:1, businessRouteProtocol:1}};
   const events = [];
@@ -39,6 +59,14 @@ function reportFixture(pages, reportType = 'item_promotion', countedRecoveryRequ
         attempts + 1 === countedRecoveryRequest;
       assert.equal(params.byPageWithoutCount, !usesCount);
       assert.equal(params.rptType, reportType);
+      if (reportType === 'item_promotion') {
+        assert.deepEqual(params.queryFieldIn, expectedItemFields);
+        assert.equal(params.unifyType, 'zhai');
+        assert.equal(params.effectEqual, 15);
+      } else if (reportType !== 'coupon') {
+        const expected = reportType === 'bidword' ? [...sharedFields, 'avgRank'] : sharedFields;
+        assert.deepEqual(params.queryFieldIn, expected);
+      }
       if (reportType === 'crowd') {
         assert.deepEqual(params.queryDomains, ['crowd','promotion','date','campaign','adgroup']);
         assert.equal(params.filterAppendSubwayChannel, true);
@@ -128,6 +156,13 @@ test('registered report advertises the fixed product mode and accepts only a com
   const {operation} = await main(['sycm', 'schema', '--operation', 'alimama.report']);
   assert.deepEqual(operation.pageQuery.dimensions, ['product','campaign','date']);
   assert.equal(operation.pageQuery.grain, 'day');
+  const {requestedFields, metricGroups} = operation.pageQuery;
+  assert.equal(new Set(requestedFields).size, 68);
+  assert.deepEqual(requestedFields, expectedItemFields);
+  assert.equal(Object.keys(metricGroups).length, 10);
+  assert.deepEqual(Object.values(metricGroups).flatMap(group => Object.keys(group)), requestedFields);
+  assert.equal(metricGroups['潜在转化'].shopColInshopCost, '店铺收藏成本');
+  assert.equal(Object.hasOwn(operation.pageQueries.crowd, 'requestedFields'), false);
   assert.deepEqual(operation.pageQuery.paging.countedPageRecovery, {maxAttempts:1,byPageWithoutCount:false});
   assert.equal(parse([...args, '--report', 'crowd', '--date', '2026-12-03']).options.report, 'crowd');
   assert.deepEqual(Object.keys(operation.pageQueries), ['item_promotion','crowd','area','campaign','account','creative','adgroup','bidword','other_promotion','coupon','real_time']);
@@ -264,7 +299,8 @@ test('account mode reads the last scene page and keeps the same scene across day
 
 test('daily product mode reads all pages with bounded random waits and preserves every field', async () => {
   const recent = Array.from({length:40}, (_, idx) => sample(idx + 1, period['end-date']));
-  const older = {...sample(1, period['start-date']), promotionName:'Test item', click:5};
+  recent[0] = {...recent[0],imgUrl:'https://example.com/item.png',shopColInshopCost:null};
+  const older = {...sample(1, period['start-date']), promotionName:'Test item', click:5, shopColInshopCost:0};
   const fixture = reportFixture([page(41, recent), page(0, []), page(0, [older])]);
   const report = await runRead({...options, ...period}, fixture);
   assert.deepEqual(fixture.events, [
@@ -272,6 +308,7 @@ test('daily product mode reads all pages with bounded random waits and preserves
     ['jitter', 2000, 3001], ['wait', 2437], ['read', 40],
   ]);
   assert.equal(report.operation, 'alimama.report');
+  assert.deepEqual(report.requestedFields, expectedItemFields);
   assert.equal(report.pagination.pageCount, 2);
   assert.deepEqual(report.pagination.operationIds, ['1', '2', '3']);
   assert.deepEqual(report.data, {rowCount:41, days:[
@@ -291,7 +328,12 @@ test('daily product mode rejects persistent truncation, duplicate IDs and out-of
     {code:'BUSINESS_RESPONSE_INVALID', message:'Alimama returned a duplicate dimension row for 2026-12-03'});
   const empty = await runRead(single, reportFixture([page(0, [])]));
   assert.deepEqual(empty.data, {rowCount:0, days:[]});
+  assert.deepEqual(empty.requestedFields, expectedItemFields);
   assert.equal(empty.pagination.pageCount, 1);
+  const dimensionsOnly = {promotionId:5,campaignId:6,thedate:single.date};
+  const noMetrics = await runRead(single, reportFixture([page(1, [dimensionsOnly])]));
+  assert.deepEqual(noMetrics.requestedFields, expectedItemFields);
+  assert.deepEqual(noMetrics.data.days[0].rows, [dimensionsOnly]);
 });
 
 test('daily product mode recovers a short page at the same offset then resumes normal pagination', async () => {
@@ -369,6 +411,7 @@ test('rate limit stops subsequent pages and generic Alimama queries preserve the
   });
   assert.equal(result.businessStatus, 'success');
   assert.deepEqual(result.data, page(0, []));
+  assert.equal(Object.hasOwn(result, 'requestedFields'), false);
 });
 
 test('crowd mode keeps five dimensions and separates rows by crowd, unit and date', async () => {

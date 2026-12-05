@@ -1,6 +1,9 @@
 import {randomInt} from 'node:crypto';
 import {setTimeout as pause} from 'node:timers/promises';
 import {fail} from '../../common.mjs';
+import itemReportMetricGroups from './alimama-item-report-fields.json' with {type:'json'};
+
+const itemReportFields = Object.values(itemReportMetricGroups).flatMap(group => Object.keys(group));
 
 export const alimamaReportOperation = 'alimama.report';
 const commonReport = {
@@ -31,7 +34,7 @@ const reports = {
     queryDomains:['promotion', 'campaign', 'date'],
     requiredIds:['promotionId', 'campaignId'],
     rowKey:['promotionId', 'campaignId'],
-    filters:{subPromotionTypes:['ITEM']},
+    filters:{subPromotionTypes:['ITEM'],queryFieldIn:itemReportFields},
   },
   crowd:{
     name:'万相台-报表-人群报表-人群数据明细',
@@ -159,6 +162,10 @@ const reports = {
 export const alimamaReportPageQueries = Object.fromEntries(
   Object.entries(reports).map(([reportType, {name, aliases, dimensions, grain = 'day', pageSize = commonReport.pageSize, fallbackPageSize, countEveryPage = false, partitionByDay = false}]) => [reportType, {
     name, aliases, reportType, dimensions, grain,
+    ...(reportType === 'item_promotion' ? {
+      requestedFields:[...itemReportFields],
+      metricGroups:itemReportMetricGroups,
+    } : {}),
     mode:reportType === 'real_time'
       ? 'Select --report real_time for hourly detail for today in Asia/Shanghai. The --date option is optional.'
       : 'Select --report and --date or --start-date and --end-date on sycm run',
@@ -342,6 +349,7 @@ async function readAlimamaReportWindow({reportType, period}, read, deps) {
     period,
     reportType,
     dimensions,
+    ...(itemReport ? {requestedFields:[...filters.queryFieldIn]} : {}),
     data:{
       rowCount,
       days:[...days.keys()].sort().map(date => ({date, rows:days.get(date)})),

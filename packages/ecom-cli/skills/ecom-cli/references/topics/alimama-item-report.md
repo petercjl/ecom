@@ -15,29 +15,23 @@
 | 自定义时间范围 | `--start-date YYYY-MM-DD --end-date YYYY-MM-DD`，包含首尾两日，以 Asia/Shanghai 日历日期为准。 |
 | Ecom 实例 | 多实例环境用 `--profile` 或 `--instance` 固定目标。浏览器需支持已注册的万相台报表原生读取。 |
 
-通过 `sycm schema --operation alimama.report --json` 查看商品分日报表模式。示例中的店铺名替换为实际容器名称。
+通过 `sycm schema --operation alimama.report --json` 查看商品分日报表模式。`operation.pageQueries.item_promotion.metricGroups` 列出页面 10 个分组及各字段键对应的中文名，`operation.pageQueries.item_promotion.requestedFields` 列出按请求顺序排列的 68 个指标键。示例中的店铺名替换为实际容器名称。
 
 ```text
 ecom-cli sycm run --operation alimama.report --report item_promotion --container "示例店铺" --date 2026-12-03 --json
 ecom-cli sycm run --operation alimama.report --report item_promotion --container "示例店铺" --start-date 2026-11-27 --end-date 2026-12-03 --json
 ```
 
-`data.days[]` 按日期升序排列，每组包含 `date` 和原始 `rows[]`。日期组来自平台实际返回的行。空报表返回 `rowCount: 0` 和空的 `days`。核对 `data.rowCount`、各组行数与 `pagination.pageCount`，各次原生读取回执在 `pagination.operationIds`。指标以平台原值交付，保留零值、缺项和空值的区别。
+`requestedFields` 是成功 JSON 的顶层数组，记录本次每页实际发送的 68 个指标键。即使平台只返回维度或整份报表没有数据，成功结果也包含该数组。用它核对请求口径。
 
-| 字段 | 页面口径 |
-| --- | --- |
-| `thedate`、`promotionId`、`promotionName` | 统计日期、商品 ID、商品名称 |
-| `campaignId`、`campaignName` | 推广计划 ID、名称 |
-| `adPv`、`click`、`charge` | 展现量、点击量、花费（元） |
-| `ctr`、`ecpc`、`cvr` | 点击率、平均点击花费（元）、点击转化率。原始比率为小数，例如 `0.05792` 对应页面的 5.79%。 |
-| `alipayInshopAmt`、`alipayInshopNum` | 总成交金额（元）、总成交笔数 |
-| `cartInshopNum`、`itemColInshopNum`、`shopColDirNum` | 总购物车数、收藏宝贝数、收藏店铺数 |
-| `colNum`、`itemColInshopCost` | 收藏合计、宝贝收藏成本（元） |
+`data.days[]` 按日期升序排列，每组包含 `date` 和平台原始 `rows[]`。每行保留维度字段、业务指标和 `imgUrl` 等随行属性。指标按平台原值交付，缺键、`null` 与 `0` 分别保留。例如 `shopColInshopCost` 可能只在部分行出现。空报表返回 `data.rowCount: 0` 和空的 `data.days`。
+
+核对 `data.rowCount` 与日期组行数，以及 `pagination.pageCount` 和 `pagination.operationIds`。各次原生请求共用相同的指标范围。
 
 ## 接口与分页
 
 - **操作**　`alimama.report`。使用 `sycm run --report item_promotion` 和单日或起止日期选择商品分日模式，按完整口径自动分页。只传日期也会选择商品报表。
-- **请求**　`POST https://one.alimama.com/report/query.json`，JSON 请求体。固定 `bizCode=universalBP`、`rptType=item_promotion`、`queryDomains=["promotion","campaign","date"]`、`splitType=day`、`subPromotionTypes=["ITEM"]`、`unifyType=zhai`、`effectEqual=15`。日期模式使用报表的固定字段和筛选。需要其他报表类型时，按相应的业务契约查询。Ecom 在指定容器内处理万相台认证。
+- **请求**　`POST https://one.alimama.com/report/query.json`，JSON 请求体。固定 `bizCode=universalBP`、`rptType=item_promotion`、`queryDomains=["promotion","campaign","date"]`、`splitType=day`、`subPromotionTypes=["ITEM"]`、`unifyType=zhai`、`effectEqual=15`。日期模式以 `queryFieldIn` 显式请求页面全部 68 个指标。其他报表类型使用各自的业务契约。Ecom 在指定容器内处理万相台认证。
 - **响应**　成功要求 `info.ok=true` 且 `data.list` 为数组。首页用 `data.count` 确定总行数。每页最多 40 行，后续页传入 `offset` 及 `byPageWithoutCount=true`。后续响应的 `count` 可为 0。CLI 串行校验页长、原请求日期和日期 × 商品 × 计划组合，正常翻页间隔为 1 至 2 秒。首页总数和行数均为 0 时交付空报表。
 
 ## 异常恢复与交付

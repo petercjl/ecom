@@ -1,0 +1,90 @@
+{
+  "基础指标": {
+    "adPv": "展现量",
+    "click": "点击量",
+    "charge": "花费",
+    "ctr": "点击率",
+    "ecpc": "平均点击花费",
+    "ecpm": "千次展现花费"
+  },
+  "成交意向": {
+    "prepayInshopAmt": "总预售成交金额",
+    "prepayInshopNum": "总预售成交笔数",
+    "prepayDirAmt": "直接预售成交金额",
+    "prepayDirNum": "直接预售成交笔数",
+    "prepayIndirAmt": "间接预售成交金额",
+    "prepayIndirNum": "间接预售成交笔数",
+    "gmvInshopNum": "拍下订单笔数",
+    "gmvInshopAmt": "拍下订单金额"
+  },
+  "成交转化": {
+    "alipayDirAmt": "直接成交金额",
+    "alipayIndirAmt": "间接成交金额",
+    "alipayInshopAmt": "总成交金额",
+    "alipayInshopNum": "总成交笔数",
+    "alipayDirNum": "直接成交笔数",
+    "alipayIndirNum": "间接成交笔数",
+    "cvr": "点击转化率",
+    "roi": "投入产出比",
+    "alipayPrepayInshopRoi": "含预售投产比",
+    "alipayInshopCost": "总成交成本",
+    "inshopPotentialUv": "引导访问潜客数",
+    "alipayInshopUv": "成交人数",
+    "alipayInshopNumAvg": "人均成交笔数",
+    "alipayInshopAmtAvg": "人均成交金额"
+  },
+  "潜在转化": {
+    "cartInshopNum": "总购物车数",
+    "cartDirNum": "直接购物车数",
+    "cartIndirNum": "间接购物车数",
+    "cartRate": "加购率",
+    "itemColInshopNum": "收藏宝贝数",
+    "shopColDirNum": "收藏店铺数",
+    "shopColInshopCost": "店铺收藏成本",
+    "colCartNum": "总收藏加购数",
+    "colCartCost": "总收藏加购成本",
+    "itemColCart": "宝贝收藏加购数",
+    "itemColCartCost": "宝贝收藏加购成本",
+    "colNum": "总收藏数",
+    "itemColInshopCost": "宝贝收藏成本",
+    "itemColInshopRate": "宝贝收藏率",
+    "cartCost": "加购成本",
+    "itemColDirNum": "直接收藏宝贝数",
+    "itemColIndirNum": "间接收藏宝贝数",
+    "couponShopNum": "优惠券领取量",
+    "shoppingNum": "购物金充值笔数",
+    "shoppingAmt": "购物金充值金额"
+  },
+  "线索信息": {
+    "wwNum": "旺旺咨询量"
+  },
+  "引导访问": {
+    "inshopPv": "引导访问量",
+    "inshopUv": "引导访问人数",
+    "inshopPotentialUvRate": "引导访问潜客占比",
+    "inshopPvRate": "引导访问率",
+    "deepInshopPv": "深度访问量",
+    "avgAccessPageNum": "平均访问页面数"
+  },
+  "会员获取（不包含超级直播）": {
+    "rhRate": "入会率",
+    "rhNum": "入会量",
+    "hySgUv": "会员首购人数",
+    "hyPayAmt": "会员成交金额",
+    "hyPayNum": "会员成交笔数"
+  },
+  "人群效果": {
+    "newAlipayInshopUv": "成交新客数",
+    "newAlipayInshopUvRate": "成交新客占比"
+  },
+  "广义效果（不包含超级短视频、超级直播以及货品全站推广）": {
+    "naturalPayAmt": "自然流量转化金额",
+    "orgNaturalPv": "自然流量曝光量"
+  },
+  "无界智惠券": {
+    "xxHxAlipayInshopAmt": "平台补贴金额",
+    "xxHxNewAlipayAmt": "补贴引导成交金额",
+    "xxHxItemNum": "发券补贴商品个数",
+    "xxHxNewAlipayNum": "补贴引导成交人数"
+  }
+}
