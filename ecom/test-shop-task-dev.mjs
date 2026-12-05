@@ -10,11 +10,12 @@ import {promisify} from 'node:util';
 import {callMailbox, discover} from '../packages/ecom-cli/lib/browser/session.mjs';
 
 const [profile, ...args] = process.argv.slice(2);
+const verifyClickChecks = args.includes('--click-checks');
 const verifyWait = args.includes('--wait');
 const verifyToolbar = args.includes('--toolbar') || verifyWait;
-const verifyPanel = args.includes('--panel') || verifyToolbar;
+const verifyPanel = args.includes('--panel') || verifyToolbar || verifyClickChecks;
 const verifyQuery = args.includes('--query');
-const [skillRoot] = args.filter(value => !['--panel', '--query', '--toolbar', '--wait'].includes(value));
+const [skillRoot] = args.filter(value => !['--panel', '--query', '--toolbar', '--wait', '--click-checks'].includes(value));
 if (!profile || !path.isAbsolute(profile) || (skillRoot && !path.isAbsolute(skillRoot))) {
   throw new Error('Specify an absolute Ecom Dev profile and optionally an absolute installed Skill directory');
 }
@@ -105,7 +106,7 @@ async function run(...args) {
   } catch (error) {
     if (!error.stdout) throw error;
     const body = JSON.parse(error.stdout);
-    throw Object.assign(new Error(body.error.code), {code:body.error.code});
+    throw Object.assign(new Error(body.error.code), {code:body.error.code, executed:body.error.executed});
   }
 }
 
@@ -215,6 +216,55 @@ const find = (snap, name) => {
 };
 const action = (task, name, snap, ref, ...extra) => run('task', name,
   '--task-id', task.taskId, '--snapshot-id', snap.snapshotId, '--ref', ref, ...extra);
+
+async function verifyActionableClick(task) {
+  const evaluate = async expression => (await call(task, 'Runtime.evaluate',
+    {expression, returnByValue:true})).result.result.value;
+  const matchState = async code => {
+    await eventually(async () => {
+      const selector = `tr[data-task-id="${task.taskId}"] [data-click-status]`;
+      const panelCode = await evaluatePanel(
+        `document.querySelector(${JSON.stringify(selector)})?.dataset.clickStatus`);
+      if (panelCode !== code)
+        throw Object.assign(new Error('Waiting for click status: ' + code), {code:'PANEL_LOADING'});
+    }, ['PANEL_LOADING', 'CDP_COMMAND_FAILED']);
+    const agent = await run('task', 'status', '--task-id', task.taskId);
+    assert.equal(agent.clickStatus, code);
+    assert.equal(agent.panelState, 'running');
+    await panelRow(task, 'running');
+  };
+  await evaluate(`window.fixtureClicks = 0;
+    document.addEventListener('click', e => { if (e.target.id === 'apply') window.fixtureClicks++; });`);
+  const button = 'Apply note';
+  const click = snap => action(task, 'click', snap, find(snap, button));
+  const refused = async (mutation, code) => {
+    const snap = await snapshot(task);
+    await evaluate(mutation);
+    await assert.rejects(click(snap), {code, executed:false});
+    assert.equal(await evaluate('window.fixtureClicks'), 0);
+    await matchState(code);
+  };
+  await refused("document.querySelector('#apply').disabled = true", 'TASK_CLICK_DISABLED');
+  const disabled = await snapshot(task);
+  await assert.rejects(click(disabled), {code:'TASK_CLICK_DISABLED', executed:false});
+  await evaluate("document.querySelector('#apply').disabled = false");
+  await refused("document.querySelector('#apply').hidden = true", 'TASK_CLICK_NOT_VISIBLE');
+  await evaluate("document.querySelector('#apply').hidden = false");
+  await refused(`const shade = document.createElement('div');
+    shade.id = 'wait-overlay';
+    shade.style.cssText = 'position:fixed;inset:0;z-index:100;background:#0005';
+    document.body.append(shade);`, 'TASK_CLICK_OBSCURED');
+  await evaluate("document.querySelector('#wait-overlay').remove()");
+  await refused(`const button = document.querySelector('#apply');
+    button.replaceWith(button.cloneNode(true));`, 'TASK_ELEMENT_STALE');
+  const fresh = await snapshot(task);
+  const receipt = await click(fresh);
+  assert.equal(receipt.result.outcome, 'dispatched');
+  assert.equal(await evaluate('window.fixtureClicks'), 1);
+  await matchState('dispatched');
+  console.log('Click checks: disabled, hidden, overlay, and identical redraw dispatched zero clicks; the fresh ref dispatched exactly one.');
+}
+
 const waitElement = (task, step, selector, state = 'visible', extra = {}) =>
   run('task', 'wait', '--task-id', task.taskId, '--params-json',
     JSON.stringify({step, selector, state, ...extra}));
@@ -266,6 +316,23 @@ async function verifyElementWait(task) {
 async function verifyProductQueries(task, origin) {
   await call(task, 'Page.navigate', {url:origin + '/products'});
   await call(panel, 'Page.bringToFront');
+  if (verifyClickChecks) {
+    const before = await snapshot(task);
+    await call(task, 'Runtime.evaluate', {expression:`const cover = document.createElement('div');
+      cover.id = 'query-cover';
+      cover.style.cssText = 'position:fixed;inset:0;z-index:100;background:#0005';
+      document.body.append(cover);`});
+    await assert.rejects(action(task, 'query', before, find(before, 'Apply product filter'),
+      '--params-json', JSON.stringify({step:'验证遮罩阻止查询点击', results:'#query-results',
+        empty:'#query-empty', login:'#query-login'})),
+    {code:'TASK_CLICK_OBSCURED', executed:false});
+    const agent = await run('task', 'status', '--task-id', task.taskId);
+    assert.equal(agent.clickStatus, 'TASK_CLICK_OBSCURED');
+    await panelRow(task, 'running', true, {step:'验证遮罩阻止查询点击', status:'query-error'});
+    const {result} = await call(task, 'Runtime.evaluate', {expression:`document.querySelector('#query-cover').remove();
+      typeof window.finishFixtureQuery;`, returnByValue:true});
+    assert.equal(result.result.value, 'undefined');
+  }
   async function filter(term, step, outcome, text) {
     const before = await snapshot(task);
     await action(task, 'fill', before, find(before, 'Product filter'),
@@ -522,6 +589,7 @@ async function verifyTasks() {
     const inventory = await run('task', 'list');
     assert.ok(inventory.tasks.some(task => task.taskId === first.taskId && task.tabId === first.tabId));
   }
+  if (verifyClickChecks) await verifyActionableClick(second);
   const beforeHandoff = await callMailbox(connection, {method:'memory.snapshot'}, 15000);
   const fixtureTabs = beforeHandoff.tabs.filter(tab => temporaryContainers.includes(tab.containerId));
   assert.equal(fixtureTabs.length, 2);
