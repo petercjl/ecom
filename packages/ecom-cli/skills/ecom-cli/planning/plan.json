@@ -1,44 +1,44 @@
 {
   "language": "zh-CN",
-  "title": "Ecom CLI 配套 Skill · 万相台关键词分日报表",
-  "summary": "在统一万相台报表入口读取全选关键词／词包、时间、计划和单元的分日推广明细。",
-  "revision": 27,
+  "title": "Ecom CLI 配套 Skill · 万相台内容分日报表",
+  "summary": "在统一万相台报表入口读取全选内容、时间和计划的分日推广明细。",
+  "revision": 28,
   "status": "DELIVERED",
   "input": "指定 Ecom 店铺和某一天，或包含首尾的自定义日期范围。",
-  "output": "按日期分组的单元明细、总行数和分页回执。",
+  "output": "按日期分组的内容明细、总行数和分页回执。",
   "steps": [
     {
-      "name": "确定店铺、关键词报表和日期",
+      "name": "确定店铺、内容报表和日期",
       "input": "店铺、报表名称、日期",
-      "work": "定位关键词数据明细及查询期间",
+      "work": "定位内容数据明细及查询期间",
       "handoff": "指定店铺、报表和日期范围",
-      "method": "在选报表时按需读取关键词报表参考。使用 alimama.report 并显式选择 bidword。",
-      "evidence": "9223 的关键词数据明细维度菜单包含关键词／词包、时间、计划和单元。",
+      "method": "在选报表时按需读取内容报表参考。使用 alimama.report 并显式选择 other_promotion。",
+      "evidence": "9223 的内容数据明细维度菜单包含内容、时间和计划。",
       "decision": "使用用户指定的单日或包含首尾日期的范围。",
       "exception": "缺店铺或日期时补齐输入。",
       "acceptance": "报表、店铺与日期可核对。"
     },
     {
-      "name": "读取关键词分日明细",
+      "name": "读取内容分日明细",
       "input": "已选店铺和日期",
-      "work": "固定全选关键词／词包、时间、计划和单元，读取所有分页",
-      "handoff": "分日单元行与分页回执",
-      "method": "固定 queryDomains 为 word、date、campaign、adgroup，沿用关键词推广和网页参数。按首页总行数取齐明细，页间随机等待 1–2 秒，保留平均排名字段。",
+      "work": "固定全选内容、时间和计划，读取所有分页",
+      "handoff": "分日内容行与分页回执",
+      "method": "固定 queryDomains 为 promotion、date、campaign，沿用网页内容筛选和计数方式。按首页总行数读取全部分页，页间随机等待 1–2 秒。",
       "evidence": "浏览器正常操作中观察维度和分页请求。",
-      "decision": "使用关键词数据明细、末次点击归因及 15 天累计数据。每页 100 行，使用网页提供的页长。",
+      "decision": "沿用内容数据明细的网页请求、末次点击归因和 15 天累计数据，按日展示。",
       "exception": "平台限流、会话验证或分页持续异常时停止，依据回执按原范围恢复。",
-      "acceptance": "以统计日期、关键词／词包、计划和单元的组合校验行数。"
+      "acceptance": "以统计日期、内容和计划的组合校验行数。"
     },
     {
       "name": "核对并交付",
       "input": "各页明细、行数及操作 ID",
       "work": "对照网页并交付分日明细",
-      "handoff": "可分析的关键词分日结果",
-      "method": "按日期、关键词／词包标识、计划 ID 和单元 ID 核对行数及重复项，保留原始业务字段、零值和缺项。",
+      "handoff": "可分析的内容分日结果",
+      "method": "按日期、内容 ID 和计划 ID 核对行数及重复项，保留原始业务字段、零值和缺项。",
       "evidence": "商家 Chrome 页面样本以及普通模式 Ecom Dev 的真实结果。",
       "decision": "按平台实际有明细的统计日期分组。",
       "exception": "数据不齐时报告原生回执，区分空报表与失败。",
-      "acceptance": "结果通过单日、跨日和分页验收。"
+      "acceptance": "以相同条件验证单日和跨日结果。无真实多页样本时记录实测范围，并用分页回归测试核对页长、尾页和延时。"
     }
   ],
   "knowledgeDesign": {
@@ -47,12 +47,12 @@
     "wikiAccess": "not-requested",
     "entry": "references/index.md",
     "strategyFiles": [
-      "references/topics/alimama-bidword-report.md"
+      "references/topics/alimama-other_promotion-report.md"
     ]
   },
   "openDecisions": [],
-  "scope": "在现有配套 Skill 增加关键词分日报表按需入口，保持同一 CLI 与分页流程。验收后补飞书说明，截图由用户后续提供。",
-  "verification": "核对 9223 全选口径、普通模式 Ecom Dev 单日和跨日、完整分页及指标回读，检查 Skill 和打包内容。",
+  "scope": "在现有配套 Skill 增加内容分日报表按需入口，保持同一 CLI 与分页流程。验收后补飞书说明，截图由用户后续提供。",
+  "verification": "核对 9223 全选口径、在 Ecom Dev 验证单日和日期范围、执行分页回归测试并核对打包。默认店铺近期网页报表为空，有真实明细时再对照明细字段和分页。",
   "template": {
     "name": "skill-flow-explainer",
     "version": "0.1.1",
@@ -300,6 +300,15 @@
       "change": "在统一万相台报表入口增加关键词和词包分日模式。",
       "reason": "固定关键词／词包、时间、计划和单元，保留平均排名，按首页总行数取齐分页。",
       "validation": "macOS Ecom Dev 原生取数验证，两天 1027 行及 11 页，单日 540 行及 6 页。单日总数及网页首屏 100 行和尾页 40 行指标吻合，跨日结果中的同日指标一致。取数前后标签状态一致。",
+      "skillVersion": "0.8.1"
+    },
+    {
+      "revision": 28,
+      "kind": "updated",
+      "date": "2026-12-05",
+      "change": "在统一万相台报表入口增加内容分日报表。",
+      "reason": "沿用网页内容筛选，固定内容、时间和计划三维，按总行数翻页并随机等待。",
+      "validation": "macOS Ecom Dev 单日及 30 天范围与 9223 网页一致，均为空报表；同一店铺近 90 天也无明细。后台取数未改变标签状态。用合成两页数据验证分日、随机等待和尾页。真实非空行字段与分页尚待样本对照。",
       "skillVersion": "0.8.1"
     }
   ]

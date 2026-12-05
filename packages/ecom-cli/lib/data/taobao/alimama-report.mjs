@@ -110,6 +110,19 @@ const reports = {
     },
     pageSize:100,
   },
+  other_promotion:{
+    name:'万相台-报表-内容报表-内容数据明细',
+    aliases:['万相台内容报表', '万相台内容数据明细', '万相台内容分日报表'],
+    dimensions:['content', 'date', 'campaign'],
+    queryDomains:['promotion', 'date', 'campaign'],
+    requiredIds:['promotionId', 'campaignId'],
+    rowKey:['promotionId', 'campaignId'],
+    filters:{
+      needCountAccelerate:false,
+      strategySubPromotionTypeNotIn:['11'],
+    },
+    pageSize:20,
+  },
 };
 
 export const alimamaReportPageQueries = Object.fromEntries(

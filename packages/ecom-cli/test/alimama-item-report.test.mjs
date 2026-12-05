@@ -56,6 +56,11 @@ function reportFixture(pages, reportType = 'item_promotion') {
         assert.deepEqual(params.bizCodeIn, ['onebpSearch']);
         assert.equal(params.isKeyWordNotContainChase, 'true');
         assert.ok(params.queryFieldIn.includes('avgRank'));
+      } else if (reportType === 'other_promotion') {
+        assert.deepEqual(params.queryDomains, ['promotion','date','campaign']);
+        assert.deepEqual(params.strategySubPromotionTypeNotIn, ['11']);
+        assert.equal(params.needCountAccelerate, false);
+        assert.equal(Object.hasOwn(params, 'subPromotionTypes'), false);
       } else if (reportType === 'campaign' || reportType === 'account') {
         assert.deepEqual(params.queryDomains, [reportType === 'account' ? 'scene' : 'campaign', 'date']);
         assert.equal(Object.hasOwn(params, 'subPromotionTypes'), false);
@@ -67,7 +72,7 @@ function reportFixture(pages, reportType = 'item_promotion') {
       assert.equal(params.splitType, 'day');
       if (reportType === 'area') assert.ok([100,20].includes(params.pageSize));
       else if (reportType === 'bidword') assert.equal(params.pageSize, 100);
-      else assert.equal(params.pageSize, ['campaign', 'account', 'creative', 'adgroup'].includes(reportType) ? 20 : 40);
+      else assert.equal(params.pageSize, ['campaign', 'account', 'creative', 'adgroup', 'other_promotion'].includes(reportType) ? 20 : 40);
       requestedPageSizes.push(params.pageSize);
       if (reportType === 'area' && !options.date) {
         assert.equal(params.startTime, params.endTime);
@@ -102,12 +107,13 @@ test('registered report advertises the fixed product mode and accepts only a com
   assert.deepEqual(operation.pageQuery.dimensions, ['product','campaign','date']);
   assert.equal(operation.pageQuery.grain, 'day');
   assert.equal(parse([...args, '--report', 'crowd', '--date', '2026-12-03']).options.report, 'crowd');
-  assert.deepEqual(Object.keys(operation.pageQueries), ['item_promotion','crowd','area','campaign','account','creative','adgroup','bidword']);
+  assert.deepEqual(Object.keys(operation.pageQueries), ['item_promotion','crowd','area','campaign','account','creative','adgroup','bidword','other_promotion']);
   assert.deepEqual(operation.pageQueries.account.dimensions, ['scene','date']);
   assert.deepEqual(operation.pageQueries.creative.dimensions, ['creative','promotion','date','campaign']);
   assert.equal(operation.pageQueries.creative.paging.countEveryPage, true);
   assert.deepEqual(operation.pageQueries.adgroup.dimensions, ['adgroup','date','campaign']);
   assert.deepEqual(operation.pageQueries.bidword.dimensions, ['word','date','campaign','adgroup']);
+  assert.deepEqual(operation.pageQueries.other_promotion.dimensions, ['content','date','campaign']);
   assert.deepEqual(operation.pageQueries.crowd.dimensions, ['crowd','promotion','date','campaign','adgroup']);
 });
 
@@ -157,6 +163,24 @@ test('bidword mode reads the final page and preserves keyword and package rows w
     {date:older.thedate,rows:[older]},
     {date:period['end-date'],rows:[...recent,wordPackage]},
   ]});
+});
+
+test('content mode reads all pages and preserves a successful empty report', async () => {
+  const recent = Array.from({length:20}, (_, index) => sample(index+1,period['end-date']));
+  const older = {...sample(1,period['start-date']), promotionName:'Example content'};
+  const otherPlan = {...recent[0],campaignId:54};
+  const fixture = reportFixture([page(22,recent),page(0,[older,otherPlan])], 'other_promotion');
+  const report = await runRead({...options, report:'other_promotion', ...period}, fixture);
+  assert.deepEqual(fixture.events, [['read',0],['jitter',1000,2001],['wait',1437],['read',20]]);
+  assert.equal(report.pagination.pageCount, 2);
+  assert.deepEqual(report.data, {rowCount:22,days:[
+    {date:older.thedate,rows:[older]},
+    {date:period['end-date'],rows:[...recent,otherPlan]},
+  ]});
+  const emptyFixture = reportFixture([page(0,[])], 'other_promotion');
+  const empty = await runRead({...options, report:'other_promotion', ...period}, emptyFixture);
+  assert.deepEqual(emptyFixture.events, [['read',0]]);
+  assert.deepEqual(empty.data, {rowCount:0,days:[]});
 });
 
 test('account mode reads the last scene page and keeps the same scene across days', async () => {
