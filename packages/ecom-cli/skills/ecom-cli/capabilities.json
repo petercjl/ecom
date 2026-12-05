@@ -40,6 +40,8 @@
         "transport",
         "pageClosed",
         "tabs",
+        "downloads",
+        "downloadsTruncated",
         "processes",
         "totals",
         "policy",

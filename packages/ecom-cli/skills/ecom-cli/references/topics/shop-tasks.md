@@ -94,6 +94,24 @@ task wait --instance INSTANCE --task-id TASK --params-json '{"step":"Wait for pr
 
 `TASK_WAIT_SELECTOR_INVALID` requires a corrected selector based on the current page. For authorized login with saved credentials, use [Desktop login](../desktop-login.md) in the same instance and container, then verify the merchant session and reconcile the original task. Credentials and security challenges stay in Ecom. If the user must finish a login or the task is already under human control, resume webpage actions only after the user returns control.
 
+### Track a download from the task
+
+Use this branch for an authorized download control on a task page. On a browser with `shopTaskDownloadsProtocol: 1`, `task status` and `task list` expose a `downloads` array on each task receipt, including an empty array before any downloads. If the field is absent, use a compatible browser for task download tracking.
+
+1. Read `task status --instance INSTANCE --task-id TASK --json` and note the existing download IDs. Confirm the selected task tab, take a fresh snapshot, and click the intended download control once. The click receipt can confirm dispatch. Read `task status` again to establish whether a download started.
+2. Match the new `downloadId` to the same `taskId`, `containerId` and the originating `tabId` within the download record. This tab ID stays with the download when the Agent selects a different tab. Use the ID and the filename when available to distinguish simultaneous downloads. In **Agent tasks**, find the same shop and task row and the download under its source tab ID.
+3. Recheck the identified download through `task status`, or `task list` for several tasks. Allow time between checks. Compare the panel with the same download and let its next refresh catch up after a state change. A task keeps up to 32 download receipts. `downloadsTruncated=true` or an ambiguous or absent receipt calls for reconciling with the task panel or browser download list before repeating an action.
+
+| Download `status` | What to report or do |
+| --- | --- |
+| `in-progress` | Report `receivedBytes` against `totalBytes` when it is known. With `totalBytes=null`, report the bytes received. The filename may appear after the browser chooses a destination. |
+| `paused` or `needs-review` | Report the actual state. For a save dialog or safety decision, tell the user which shop and download need attention and follow step 3 as appropriate. Check the same download ID after the user acts. Browser prompts and safety decisions stay in the browser. |
+| `completed` | The browser reports download completion. Verify the requested file or content when the task calls for it and report the verified result. |
+| `failed` | Report the original shop and tab and the browser's `interruptReason`. Before another attempt, confirm the source and whether a new download is appropriate. |
+| `unavailable` | Reconcile with the browser download list. This can occur for an archived download that was still active before restart. |
+
+A timeout leaves the result pending or unverified. Use the native terminal status even when the received bytes reach the reported total. Continue with step 4 once the requested result is established. If download failure prevents completing the task, use the failure branch and report its specific cause.
+
 ## 3. Request panel takeover and wait for return
 
 1. For a `login-required` query or element-wait outcome, verify the existing `panelState=waiting`. For a separate manual step, run `task handoff --defer --instance INSTANCE --task-id TASK --json` and check `panelState=waiting` and `tabActivated=false`. Tell the user the shop, task tab, blocked step and action to complete. The toolbar updates its pending count in the background without opening the panel or switching the active window or tab.

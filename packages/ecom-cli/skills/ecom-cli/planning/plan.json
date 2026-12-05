@@ -1,61 +1,61 @@
 {
   "language": "zh-CN",
-  "title": "Ecom CLI 配套 Skill · 万相台创意分日报表",
-  "summary": "在统一万相台报表入口读取全选创意、主体、时间和计划的分日推广明细。",
-  "revision": 23,
+  "title": "ecom-cli 配套 Skill · 店铺任务下载",
+  "summary": "在指定店铺的网页任务中发起下载、核对来源、跟踪进度，并按浏览器记录报告完成或失败。",
+  "revision": 24,
   "status": "DELIVERED",
-  "input": "指定 Ecom 店铺和某一天，或包含首尾的自定义日期范围。",
-  "output": "按日期分组的创意明细、总行数和分页回执。",
-  "steps": [
-    {
-      "name": "确定店铺、创意报表和日期",
-      "input": "店铺、报表名称、日期",
-      "work": "定位创意数据明细及查询期间",
-      "handoff": "指定店铺、报表和日期范围",
-      "method": "在选报表时按需读取创意报表参考。使用 alimama.report 并显式选择 creative。",
-      "evidence": "9223 的创意数据明细维度菜单包含创意、主体、时间和计划。",
-      "decision": "使用用户指定的单日或包含首尾日期的范围。",
-      "exception": "缺店铺或日期时补齐输入。",
-      "acceptance": "报表、店铺与日期可核对。"
-    },
-    {
-      "name": "读取创意分日明细",
-      "input": "已选店铺和日期",
-      "work": "固定全选创意、主体、时间和计划，读取所有分页",
-      "handoff": "分日创意行与分页回执",
-      "method": "固定 queryDomains 为 creative、promotion、date、campaign，按平台总行数顺序读取，页间随机等待 1–2 秒。",
-      "evidence": "浏览器正常操作中观察维度和分页请求。",
-      "decision": "沿用全部营销场景、末次点击归因和 15 天累计数据，按日展示。",
-      "exception": "平台限流、会话验证或分页持续异常时停止，依据回执按原范围恢复。",
-      "acceptance": "以统计日期、创意、主体和计划的组合校验行数。"
-    },
-    {
-      "name": "核对并交付",
-      "input": "各页明细、行数及操作 ID",
-      "work": "对照网页并交付分日明细",
-      "handoff": "可分析的创意分日结果",
-      "method": "按日期、创意 ID、主体 ID 和计划 ID 核对行数及重复项，保留原始业务字段、零值和缺项。",
-      "evidence": "商家 Chrome 页面样本以及普通模式 Ecom Dev 的真实结果。",
-      "decision": "按平台实际有明细的统计日期分组。",
-      "exception": "数据不齐时报告原生回执，区分空报表与失败。",
-      "acceptance": "结果通过单日、跨日和分页验收。"
-    }
-  ],
+  "input": "Ecom 实例、店铺任务、目标标签，以及用户授权的网页下载动作。",
+  "output": "归属已核对的下载回执、实际进度或终态、可用的文件名及失败原因，并核对任务面板显示。",
   "knowledgeDesign": {
     "mode": "hybrid",
     "profile": "shareable",
     "wikiAccess": "not-requested",
     "entry": "references/index.md",
     "strategyFiles": [
-      "references/topics/alimama-creative-report.md"
+      "references/topics/shop-tasks.md"
     ]
   },
+  "steps": [
+    {
+      "name": "发起下载并核对归属",
+      "input": "已固定的实例、店铺容器、任务和发起标签。",
+      "work": "从目标标签触发已授权的下载，并在任务中找到新下载记录。",
+      "handoff": "把已核对的下载 ID 和原始标签交给进度跟踪。",
+      "method": "按需读取店铺网页任务专题。确认下载协议支持，先记下已有下载 ID，从最新快照点击目标控件，再用 task status 取得新记录。",
+      "evidence": "原生按 WebContents 绑定下载来源的实现、CLI 下载字段和已通过的 Ecom Dev 双店铺实测。",
+      "decision": "用 downloadId、taskId、containerId 和记录中的 tabId 核对归属。切换 Agent 的当前目标后，继续按原始标签跟踪。",
+      "exception": "记录未出现、列表已截断或归属不明时，先在原任务和面板核对可能已执行的动作；需要选择保存位置或安全确认时，由用户在浏览器处理。",
+      "acceptance": "两个店铺各有独立下载记录。A 切回原标签后，下载仍指向实际发起的子标签；启动下载保持现有焦点和已选标签。"
+    },
+    {
+      "name": "跟踪进度并核对面板",
+      "input": "已匹配的下载 ID 和任务记录。",
+      "work": "读出当前下载进度、暂停或待确认状态。",
+      "handoff": "将同一条下载记录及其最新状态交给结果核验。",
+      "method": "通过 task status 或 task list 按合理间隔读回同一 downloadId，并在任务面板核对对应店铺和标签。使用 receivedBytes 和 totalBytes 说明进度。",
+      "evidence": "Agent 和任务面板共用原生下载回执。",
+      "decision": "已知总量时报告已收字节和总量；总量未知时只报告已收字节。in-progress、paused 和 needs-review 对应下载进行中、暂停和待确认。",
+      "exception": "状态暂时不可用或等待超时，保留下载 ID 并如实报告；浏览器要求人工操作时，按任务接管流程处理后回到当前记录继续核对。",
+      "acceptance": "两店下载同时进行时，CLI 和面板分别显示对应的下载 ID、来源标签和相同的字节进度。"
+    },
+    {
+      "name": "核对完成或失败并上报",
+      "input": "同一下载 ID 的最新原生状态和面板显示。",
+      "work": "核对完成文件或报告失败原因，然后按任务目标上报结果。",
+      "handoff": "交付已验证的下载结果、失败原因或待核对事项。",
+      "method": "用 completed 确认原生下载完成，并按任务需要回读产物。用 failed 和 interruptReason 报告失败。其余状态继续跟踪或保留为待核对。",
+      "evidence": "浏览器原生下载终态及 Ecom Dev 落盘内容回读。",
+      "decision": "任务要求的结果均确认后上报 task finish。下载失败导致任务无法继续时，按任务失败流程报告。",
+      "exception": "点击已派发、字节数到齐或下载确认超时，继续以原生状态为准；重复下载前核对原记录和上次执行结果。",
+      "acceptance": "店铺 A 完成并核对 CSV，店铺 B 网络中断后在 CLI 和面板均显示失败。全过程 Ecom Dev 保持后台，已选标签保持原位。"
+    }
+  ],
+  "scope": "更新 npm 包内 ecom-cli Skill 入口、店铺任务专题、参考索引、能力描述和交付台账。沿用现有 CLI 和原生下载协议，使用本地制品同步本机 Codex 的托管 Skill。",
+  "verification": "检查格式、知识层、可移植性、能力契约和本地制品。从更新后的托管 Skill 使用现有 Ecom Dev 双店铺回环脚本，覆盖下载发起、跨店隔离、子标签归属、字节进度、成功落盘、网络失败、焦点保持和测试资源清理。",
   "openDecisions": [],
-  "scope": "在现有配套 Skill 增加创意分日报表按需入口，保持同一 CLI 与分页流程。验收后补飞书说明，截图由用户后续提供。",
-  "verification": "核对 9223 全选口径、普通模式 Ecom Dev 单日和跨日、完整分页及指标回读，检查 Skill 和打包内容。",
   "template": {
     "name": "skill-flow-explainer",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "sha256": "7e7b17c3b83dd8c05e9ea1a0bc15f6f4ed427649c1aebd7313862b6d9db7a72f"
   },
   "changeHistory": [
@@ -264,6 +264,15 @@
       "change": "在统一万相台报表入口增加创意分日报表。",
       "reason": "固定创意、主体、时间和计划四维，逐页核对总数并随机等待。",
       "validation": "macOS Ecom Dev 原生取数验证，两天 467 行及 24 页，单日 232 行及 12 页。单日同网页总数与前 40 行指标吻合，跨日结果中的同日指标一致。取数前后标签状态一致。",
+      "skillVersion": "0.8.1"
+    },
+    {
+      "revision": 24,
+      "kind": "updated",
+      "date": "2026-12-05",
+      "change": "补充店铺任务下载的来源、进度和终态判断。",
+      "reason": "以原生下载 ID 核对发起任务、店铺与标签，并按回执核验内容或报告失败。 已确认方案版本 23，审阅稿 SHA-256 为 dd6c04dee12f871645b63cc9e06fdeec29ed7434166c4e2e8601202205dc48c1。顺延交付台账序号，保留已合入的万相台报表记录。",
+      "validation": "现有 macOS Ecom Dev 双店铺实测覆盖同时下载、后台焦点、独立容器、来源标签、成功落盘与下载失败。",
       "skillVersion": "0.8.1"
     }
   ]
