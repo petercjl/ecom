@@ -13,8 +13,7 @@ Use `ecom-cli dmp competitor-report --container SHOP --item-id ITEM_ID --json` i
 | Module | Request and output |
 | --- | --- |
 | Owned context | GET `/api/goods/analysis/item/list` reads the first page of owned products in the selected container. |
-| Success-item lookup | GET `/api/goods/grow/define/success/item/list` searches by competitor ID using the owned item context and latest date. |
-| Growth path | GET `/api/goods/grow/define/line/data` uses the owned and success-item IDs and returns trend points, growth stages and strategies. |
+| Growth path | GET `/api/goods/grow/define/line/data` uses the owned ID and the supplied competitor ID (`successItemId` in the request) and returns trend points, growth stages and strategies. |
 | Key indicators and new/returning customers | POST `/api_2/goods/grow/comparison/key/indicators` and `/api_2/goods/grow/comparison/key/crowd` use the owned ID and competitor ID array with comparison dates. |
 | Promotion and keywords | GET `/api/goods/grow/comparison/scene` and `/api/goods/grow/comparison/scene/keyword` use the owned ID, competitor ID and comparison dates. |
 | Audience profile | POST `/api/dmp/insight/tag/chart` reads gender, age, purchasing power, city tier and strategy segments, one native request per dimension. It uses the competitor ID, behavior and rolling window. |

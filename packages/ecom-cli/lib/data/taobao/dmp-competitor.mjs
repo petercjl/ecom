@@ -15,7 +15,6 @@ const marketplaceChecks = [
   ['promotion', 'dmp.growth-scenes'],
   ['keywords', 'dmp.growth-keywords'],
   ['customerComparison', 'dmp.growth-crowd'],
-  ['successItem', 'dmp.growth-success-items'],
   ['growthPath', 'dmp.growth-trend'],
 ];
 
@@ -58,7 +57,7 @@ export function dmpCompetitorOptions(options, now = new Date()) {
   });
   if (options['audience-days'] !== undefined && !/^[1-9]\d*$/.test(options['audience-days']))
     throw fail('INVALID_ARGUMENT', 'Specify --audience-days as 7, 15, 30 or 90');
-  return {itemId, anchorId, growth, comparison, audience, latest};
+  return {itemId, anchorId, growth, comparison, audience};
 }
 
 const rangeParams = ({startDate,endDate}) => ({startDate,endDate});
@@ -71,7 +70,7 @@ const idsFrom = (result, itemId) => {
 };
 
 export async function readDmpCompetitor(options, deps = {}) {
-  const {itemId, anchorId, growth, comparison, audience, latest} = dmpCompetitorOptions(options, deps.now?.());
+  const {itemId, anchorId, growth, comparison, audience} = dmpCompetitorOptions(options, deps.now?.());
   const connection = (deps.discover ?? discover)(options);
   const {containers} = await (deps.list ?? readMailbox)(connection);
   const container = resolveContainer(containers, options.container);
@@ -123,7 +122,6 @@ export async function readDmpCompetitor(options, deps = {}) {
     const body={itemId:ownedItemNumber,succItemIds:[itemId],...compare,
       succStartDate:comparison.startDate,succEndDate:comparison.endDate};
     const params=name==='growthPath' ? {itemId:ownedItemId,successItemId:itemId,...rangeParams(growth)}
-      : name==='successItem' ? {itemId:ownedItemId,keyword:itemId,page:'1',pageSize:'10',thedate:latest.replaceAll('-','')}
       : ['indicators','customerComparison'].includes(name) ? body : common;
     modules[name]=await read(name,operation,params);
   }

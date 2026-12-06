@@ -47,6 +47,10 @@ test('DMP growup reads preserve both product sides and all raw fields',async()=>
     return {data:raw,httpStatus:200,operationId:'receipt'};
   }});
   assert.equal(report.status,'complete');
+  assert.deepEqual(calls.map(([operation])=>operation),[
+    'dmp.competitor-audience', 'dmp.growth-owned-items', 'dmp.growth-indicators',
+    'dmp.growth-scenes', 'dmp.growth-keywords', 'dmp.growth-crowd', 'dmp.growth-trend',
+  ]);
   assert.equal(report.ownedItemContext.itemId,'34567');
   assert.equal(report.modules.audience.dimensions.age.data,raw);
   assert.equal(report.modules.promotion.response,raw);
