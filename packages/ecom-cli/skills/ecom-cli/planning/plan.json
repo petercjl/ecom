@@ -1,44 +1,33 @@
 {
   "language": "zh-CN",
-  "title": "Ecom CLI 万相台商品报表 68 个指标",
-  "summary": "商品分日报表使用页面完整指标清单，按平台原始行交付。",
-  "revision": 33,
+  "title": "Ecom CLI 千牛商品列表取数说明修订",
+  "summary": "让调用方找到完整的千牛商品列表响应，按业务需要使用其中的字段。",
+  "revision": 34,
   "status": "DELIVERED",
-  "input": "指定 Ecom 店铺容器和单日或起止日期，读取万相台商品数据明细。",
-  "output": "完整分日明细、顶层 requestedFields 字段回执、68 个指标的字段字典、分页回执或结构化失败回执。",
+  "input": "店铺容器与商品列表查询条件。",
+  "output": "完整分页接口响应、现有商品视图与查询回执。",
   "steps": [
     {
-      "name": "固定商品报表与指标",
-      "input": "店铺、日期和商品报表页面字段清单",
-      "work": "使用商品、计划和分日口径，明确请求页面的 68 个指标。",
-      "handoff": "独立的商品报表字段清单和原容器会话。",
-      "method": "项目维护唯一的字段目录，记录字段键、中文名和 10 个页面分组。商品报表从目录派生 queryFieldIn，CLI schema 和配套 Skill 提供对应字典。",
-      "evidence": "用户确认的页面字段面板和已授权只读样本。",
-      "decision": "只为商品报表选择完整字段。其他报表使用各自既有字段。",
-      "exception": "字段名或分组与页面证据不一致时先核对目录。",
-      "acceptance": "68 个键唯一，分组和标签与页面一致。"
+      "name": "定位并读取商品列表",
+      "input": "淘宝或天猫店铺容器及筛选条件。",
+      "work": "读取已选店铺的千牛出售中列表。",
+      "handoff": "带实例、容器、分页和接口响应的结果。",
+      "method": "沿用 taobao qianniu-products，先检查完整响应协议，再固定店铺运行。",
+      "evidence": "项目能力契约、已核对过的千牛请求和页面样本。",
+      "decision": "参数决定查询范围。完整响应作为默认结果交付。",
+      "exception": "浏览器不支持时识别升级提示。响应缺失或不匹配时按实际错误处理。",
+      "acceptance": "返回页面与校验过的店铺、商品 ID 和分页一致。"
     },
     {
-      "name": "完整读取并保留原行",
-      "input": "固定报表口径和完整字段清单",
-      "work": "按页读取，原样保留平台业务行和随行属性。",
-      "handoff": "完整分日结果及分页回执。成功 JSON 顶层以 requestedFields 交付本次提交的 68 个字段键，零行时同样返回。",
-      "method": "保持现有页长、带总数重读、日期与唯一组合校验。保留缺键、null、0 和随行属性的区别。",
-      "evidence": "分页请求参数、平台行、失败回执与独立测试。",
-      "decision": "以本次首页总数验收本次查询，各指标允许按行稀疏。",
-      "exception": "持续缺页交付结构化失败。登录或验证按原容器交接。",
-      "acceptance": "逐页核对长度、日期、唯一组合及成功页回执。核对有数据与零行两种成功输出的 requestedFields 都等于实际请求字段。"
-    },
-    {
-      "name": "核对覆盖并交付",
-      "input": "完整分日结果、字段目录和分页回执",
-      "work": "统计跨页指标覆盖并提供稳定版本合同。",
-      "handoff": "确切 npm 版本、字段目录和现场验证结果。",
-      "method": "选一个已授权日期运行整份报表，对比所有行键并核实稀疏指标。",
-      "evidence": "真实跨页结果、合成回归、公开包版本及完整性。",
-      "decision": "样本覆盖按整份报表的行键并集计算。交接使用 requestedFields 判定请求口径。",
-      "exception": "缺少样本字段时记录观察结果并区分平台稀疏与请求遗漏。",
-      "acceptance": "验证发布和本机托管安装。"
+      "name": "交付完整数据",
+      "input": "逐页响应和取数回执。",
+      "work": "保留原始业务字段供上层任务使用。",
+      "handoff": "完整字段及来源说明交给上层应用 Skill。",
+      "method": "从 pages[].response.body 读取平台数据。pages[].items 继续提供现有兼容视图。",
+      "evidence": "接口结构、catId 与独立发布时间的已观察样本。",
+      "decision": "上层应用决定筛选、分析和展示字段。",
+      "exception": "平台缺项按原值交付，凭证遵守既有脱敏边界。",
+      "acceptance": "已知及新增字段、未知嵌套值和缺项都完整保留，兼容字段继续可用。"
     }
   ],
   "knowledgeDesign": {
@@ -47,12 +36,12 @@
     "wikiAccess": "not-requested",
     "entry": "references/index.md",
     "strategyFiles": [
-      "references/topics/alimama-item-report.md"
+      "references/topics/qianniu-products.md"
     ]
   },
   "openDecisions": [],
-  "scope": "商品报表字段目录、商品报表请求、schema、回归测试和配套 Skill。保留原生传输和其他报表行为。候选 0.9.2，公开 npm latest。",
-  "verification": "核对 68 个键和 10 个分组，测试稀疏字段及缺页恢复，真实店铺完整单日跨页验收，核对准确 npm 版本、制品和当前 Codex。",
+  "scope": "更新 ecom-cli 配套 Skill 的千牛商品列表入口、接口输出与原有说明；通过能力发现识别适用浏览器，沿用平台和宿主适配。",
+  "verification": "核对 Skill 说明与真实 CLI 契约及结果结构，检查兼容路径、缺项与浏览器版本提示，验证配套 Skill 格式和规划账本。",
   "template": {
     "name": "skill-flow-explainer",
     "version": "0.1.2",
@@ -355,6 +344,14 @@
       "reason": "商品报表完整指标口径由平台页面字段目录确定，指标值可能按行稀疏。",
       "validation": "逐项核对 68 个键、中文名和 10 个分组。合成验证稀疏、空报表、旧调用及缺页恢复。授权单日真实回读覆盖全部字段和多个页面，核对了有效页回执和稀疏指标。",
       "skillVersion": "0.9.2"
+    },
+    {
+      "revision": 34,
+      "kind": "updated",
+      "date": "2026-12-06",
+      "change": "千牛商品列表交付逐页完整响应，沿用现有商品视图。",
+      "reason": "底层取数保留接口返回字段，由上层应用决定字段用途。",
+      "validation": "macOS Ecom Dev 实测两页共 38 件并对照原始响应，另验证商品 ID 筛选。CLI 测试 143 项通过。天猫容器待登录核验。"
     }
   ]
 }
