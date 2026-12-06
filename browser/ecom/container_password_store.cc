@@ -3,6 +3,7 @@
 // v. 2.0. https://mozilla.org/MPL/2.0/.
 #include "brave/browser/ecom/container_password_store.h"
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <optional>
@@ -16,6 +17,7 @@
 #include "base/supports_user_data.h"
 #include "base/time/time.h"
 #include "base/uuid.h"
+#include "brave/browser/ecom/shop_container_service.h"
 #include "brave/components/containers/core/browser/pref_names.h"
 #include "brave/components/containers/core/browser/prefs.h"
 #include "brave/components/containers/core/mojom/containers.mojom.h"
@@ -70,11 +72,13 @@ class ContainerLoginDatabase final : public password_manager::LoginDatabase {
   ContainerLoginDatabase(const base::FilePath& path,
                          std::string id,
                          std::string configured_origin,
+                         std::string effective_origin,
                          std::string configured_ciphertext)
       : LoginDatabase(path, password_manager::kProfileStore,
                       DeletingUndecryptablePasswordsEnabled(false)),
         id_(std::move(id)),
         configured_origin_(std::move(configured_origin)),
+        effective_origin_(std::move(effective_origin)),
         configured_ciphertext_(std::move(configured_ciphertext)) {}
 
   bool Init(OnUndecryptablePasswordsRemoved on_removed,
@@ -92,6 +96,20 @@ class ContainerLoginDatabase final : public password_manager::LoginDatabase {
     auto transaction = CreateTransaction();
     if (!transaction->Begin()) {
       return false;
+    }
+    // Keep a sign-in already saved for the actual login site.
+    if (effective_origin_ != configured_origin_) {
+      std::vector<StoredCredential> existing;
+      if (!GetLogins({login->scheme, login->signon_realm, login->url}, false,
+                     &existing)) {
+        return false;
+      }
+      if (std::ranges::any_of(existing, [&](const auto& saved) {
+            return !saved.blocked_by_user && saved.scheme == login->scheme &&
+                   saved.signon_realm == login->signon_realm;
+          })) {
+        return transaction->Commit();
+      }
     }
     AddCredentialError error = AddCredentialError::kNone;
     [[maybe_unused]] auto changes = AddLogin(std::move(*login), &error);
@@ -172,11 +190,12 @@ class ContainerLoginDatabase final : public password_manager::LoginDatabase {
         *origin != configured_origin_ || !username || !password) {
       return std::nullopt;
     }
-    return MakeConfiguredLogin(*origin, *username, *password);
+    return MakeConfiguredLogin(effective_origin_, *username, *password);
   }
 
   const std::string id_;
   const std::string configured_origin_;
+  const std::string effective_origin_;
   std::string configured_ciphertext_;
 };
 
@@ -213,7 +232,9 @@ public:
           item ? item->FindString("encryptedCredentials") : nullptr;
       auto database = std::make_unique<ContainerLoginDatabase>(
           profile_->GetPath().AppendASCII("Login Data Container " + id), id,
-          origin ? *origin : "", encrypted ? *encrypted : "");
+          origin ? *origin : "",
+          EffectiveContainerPasswordOrigin(profile_, id, origin ? *origin : ""),
+          encrypted ? *encrypted : "");
       store = base::MakeRefCounted<password_manager::PasswordStore>(
           std::make_unique<password_manager::PasswordStoreBuiltInBackend>(
               std::move(database),
@@ -230,6 +251,16 @@ private:
   std::map<std::string, scoped_refptr<password_manager::PasswordStore>> stores_;
 };
 } // namespace
+
+std::string EffectiveContainerPasswordOrigin(Profile* profile,
+                                             std::string_view id,
+                                             std::string_view saved_origin) {
+  if (saved_origin == kTaobaoBuyerStorefrontOrigin &&
+      IsTaobaoBuyerContainer(profile, id)) {
+    return kTaobaoBuyerLoginOrigin;
+  }
+  return std::string(saved_origin);
+}
 
 password_manager::PasswordStoreInterface *
 GetContainerPasswordStore(Profile *profile, const std::string &id) {

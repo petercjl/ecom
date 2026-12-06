@@ -3881,7 +3881,8 @@ class ShopSettingsHandler final : public content::WebUIMessageHandler {
         args[4].GetString().empty() && seller_account.empty()) {
       const auto* origin = shop ? shop->FindString("credentialOrigin") : nullptr;
       auto result = base::DictValue().Set("ok", true).Set(
-          "origin", origin ? *origin : "");
+          "origin",
+          EffectiveContainerPasswordOrigin(profile, id, origin ? *origin : ""));
       const auto* encrypted =
           shop ? shop->FindString("encryptedCredentials") : nullptr;
       result.Set("hasPassword", encrypted && !encrypted->empty());
@@ -3906,7 +3907,8 @@ class ShopSettingsHandler final : public content::WebUIMessageHandler {
       ResolveJavascriptCallback(reply, base::Value(Error("INVALID_CREDENTIALS")));
       return;
     }
-    const auto origin = url::Origin::Create(GURL(site)).Serialize();
+    const auto origin = EffectiveContainerPasswordOrigin(
+        profile, id, url::Origin::Create(GURL(site)).Serialize());
     if ((wangdiantong &&
          (seller_account.empty() || seller_account.size() > 1024 ||
           origin != url::Origin::Create(GURL(kWangdiantongLoginUrl)).Serialize())) ||
@@ -3952,14 +3954,15 @@ class ShopSettingsHandler final : public content::WebUIMessageHandler {
                            ->GetDict(containers::prefs::kShopContainers)
                            .FindDict(id);
     const auto* current = shop ? shop->FindString("encryptedCredentials") : nullptr;
+    const auto* saved_origin = shop ? shop->FindString("credentialOrigin") : nullptr;
     std::string ciphertext;
     std::string plaintext;
     if (current && *current == encrypted && encryptor &&
         base::Base64Decode(encrypted, &ciphertext) &&
         encryptor->DecryptString(ciphertext, &plaintext)) {
       auto data = base::JSONReader::ReadDict(plaintext, base::JSON_PARSE_RFC);
-      if (data && Field(*data, "containerId") == id &&
-          Field(*data, "origin") == Field(result, "origin")) {
+      if (data && saved_origin && Field(*data, "containerId") == id &&
+          Field(*data, "origin") == *saved_origin) {
         if (const auto* username = data->FindString("username")) {
           result.Set("username", *username);
         }

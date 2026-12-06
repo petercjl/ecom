@@ -11,6 +11,7 @@
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 #include "base/feature_list.h"
 #include "brave/browser/ecom/container_password_store.h"
+#include "brave/browser/ecom/shop_container_service.h"
 #include "brave/components/containers/core/browser/pref_names.h"
 #include "brave/components/containers/content/browser/storage_partition_utils.h"
 #include "brave/components/containers/core/common/features.h"
@@ -59,14 +60,18 @@ bool ChromePasswordManagerClient::CanAutofillConfiguredContainerLogin(
                          ->GetDict(containers::prefs::kShopContainers)
                          .FindDict(id);
   const auto* saved_origin = shop ? shop->FindString("credentialOrigin") : nullptr;
-  if (!saved_origin || origin.Serialize() != *saved_origin ||
-      !shop->FindString("encryptedCredentials")) {
+  if (!saved_origin || !shop->FindString("encryptedCredentials") ||
+      origin.Serialize() !=
+          ecom::EffectiveContainerPasswordOrigin(profile, id, *saved_origin)) {
     return false;
   }
   const auto top = GetLastCommittedOrigin();
   return top == origin ||
          (*saved_origin == "https://havanalogin.taobao.com" &&
-          top.Serialize() == "https://loginmyseller.taobao.com");
+          top.Serialize() == "https://loginmyseller.taobao.com") ||
+         (origin.Serialize() == ecom::kTaobaoBuyerLoginOrigin &&
+          top.Serialize() == ecom::kTaobaoBuyerStorefrontOrigin &&
+          ecom::IsTaobaoBuyerContainer(profile, id));
 #else
   return false;
 #endif

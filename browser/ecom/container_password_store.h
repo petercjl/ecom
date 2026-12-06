@@ -5,6 +5,7 @@
 #define BRAVE_BROWSER_ECOM_CONTAINER_PASSWORD_STORE_H_
 
 #include <string>
+#include <string_view>
 
 class Profile;
 
@@ -13,6 +14,14 @@ class PasswordStoreInterface;
 }
 
 namespace ecom {
+inline constexpr char kTaobaoBuyerStorefrontOrigin[] = "https://www.taobao.com";
+inline constexpr char kTaobaoBuyerLoginOrigin[] = "https://login.taobao.com";
+
+// Resolves the former Taobao storefront credential binding to its login site.
+std::string EffectiveContainerPasswordOrigin(Profile* profile,
+                                             std::string_view id,
+                                             std::string_view saved_origin);
+
 // Returns a profile-owned local store for a persistent container.
 password_manager::PasswordStoreInterface *
 GetContainerPasswordStore(Profile *profile, const std::string &id);
