@@ -60,13 +60,13 @@ export function audienceRequest({itemId, days, audienceType, dimension}) {
 export const dmpTerminalError = error =>
   ['RISK_VERIFICATION_REQUIRED', 'AUTH_OR_RISK_CHALLENGE', 'AUTH_REQUIRED',
     'AUTH_CONTEXT_REQUIRED', 'RATE_LIMITED', 'CONTAINER_PLATFORM_MISMATCH',
-    'BROWSER_UPGRADE_REQUIRED', 'INSTANCE_CHANGED', 'BUSINESS_ROUTE_MISMATCH',
+    'BROWSER_UPGRADE_REQUIRED', 'INSTANCE_CHANGED', 'PROTOCOL_MISMATCH', 'BUSINESS_ROUTE_UNSUPPORTED',
     'UNKNOWN_OPERATION', 'ROUTE_MISMATCH'].includes(error.code) || [401, 403, 429].includes(error.httpStatus);
 
 export function dmpFailure(error) {
   const {code, message, operationId, httpStatus, executed, platformResponse} = error;
   return {
     code: code ?? 'DMP_READ_FAILED', message, operationId, httpStatus, executed,
-    ...(platformResponse === undefined ? {} : {platformResponse}),
+    ...(platformResponse === undefined || dmpTerminalError(error) ? {} : {platformResponse}),
   };
 }

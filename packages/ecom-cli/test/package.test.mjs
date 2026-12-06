@@ -81,7 +81,10 @@ test('actual npm packed install, update repair, isolation, local-edits and docto
     fs.rmSync(bootstrap,{recursive:true});fs.rmSync(a,{recursive:true});
     const survivor=path.join(b,'.runtime/bin/ecom-cli.mjs');
     assert.equal(invoke(survivor,['version','--json']).version,pkg.version);
-    assert.equal(invoke(survivor,['sycm','operations','--json']).count,138);
+    const operations=invoke(survivor,['sycm','operations','--json']);
+    assert.equal(operations.count,loginHelp.businessIntegration.registeredReads);
+    assert.ok(operations.operations.some(({id,path})=>id==='dmp.competitor-audience'&&path==='/api/dmp/insight/tag/chart'));
+    assert.equal(invoke(survivor,['dmp','competitor-report','--help','--json']).options['--audience-days'].default,30);
     assert.equal(invoke(survivor,['sycm','schema','--operation','shop.trade-summary','--json']).operation.path,'/bda/tradinganaly/overview/get_summary.json');
     assert.equal(invoke(survivor,args('status',b,'custom-agent')).current,true);
     const workbookCheck=spawnSync(process.execPath,['--input-type=module','-e',`

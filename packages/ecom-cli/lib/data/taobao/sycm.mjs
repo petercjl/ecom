@@ -315,8 +315,10 @@ async function readAllDmpDimensions(options,audience,connection,read,deps) {
       if(dmpTerminalError(error))stopped=error.code;
     }
   }
-  const partial=Object.values(dimensions).some(x=>['unavailable','skipped'].includes(x.status));
-  return {ok:true,operation:competitorAudience.id,service:'dmp',instance:instanceOf(connection),container,
+  const results=Object.values(dimensions);
+  const partial=results.some(x=>['unavailable','skipped'].includes(x.status));
+  const ok=results.some(x=>['returned','empty'].includes(x.status));
+  return {ok,operation:competitorAudience.id,service:'dmp',instance:instanceOf(connection),container,
     itemId:audience.itemId,window:{kind:'rolling',days:audience.days,dateCoverage:'not-echoed'},
     audienceType:audience.audienceType,businessStatus:partial?'partial':'success',dimensions,
     ...(stopped?{stopped}:{}),fetchedAt:new Date().toISOString()};
@@ -356,7 +358,7 @@ async function readRegisteredOperation(op,browserOperation,params,connection,opt
     return {...result,...(flows.length?{dataFlows:sanitized(flows)}:{}),...(expanded?{resolvedResponse:expanded,completeness:{complete:!partial,scope:'registered-module-response',...(partial?{reason:'Platform data flows returned successfully but some template references have no returned value; inspect resolvedResponse and do not infer missing values.'}:{})}}:{}),operation:op.id,service:op.service,data,businessStatus:partial?'partial':'success',fetchedAt:new Date().toISOString(),dataDateVerification:'caller-must-check-requested-period-and-platform-update-time'};
   }catch(error){
     error.operationId=result.operationId;
-    if(op.service==='dmp'&&result.data)error.platformResponse=sanitized(result.data);
+    if(op.service==='dmp'&&result.data&&!dmpTerminalError(error))error.platformResponse=sanitized(result.data);
     throw error;
   }
 }

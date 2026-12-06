@@ -109,6 +109,8 @@ For 「生意参谋 → 自助分析 → 取数报表 → 商品 → 经营投�
 
 For 「生意参谋 → 商品 → 商品360 → 跳失去向分析」 or a request for one owned product's recent loss destinations and module metrics, load the [item loss command](references/topics/sycm-item-loss.md). Validate both returned tables for the selected shop and period.
 
+For 「达摩盘 → 货品 → 货品洞察 → 打爆路径」 or a request for a competitor's growth and demographic data, load the [DMP competitor command](references/topics/dmp-competitor.md). Preserve every module's platform fields, and keep the rolling audience window separate from historical growth and comparison dates.
+
 For 「生意参谋 → 自助分析 → 取数报表 → 商品 → 整体」, load the [item performance route](references/queries/sycm-item-overall.md) at operation selection. It handles overall terminal metrics and explicit grain or terminal choices. Return with the full JSON and cleanup result.
 
 For the other reports under 「生意参谋 → 自助分析 → 取数报表 → 商品」, load the [product table route](references/queries/sycm-item-tables.md). Match the exact page title, including the version of traffic reports. Use the live catalog for available dates, terminal and filters. Return with the complete JSON, actual coverage, and cleanup disposition for each requested report.
