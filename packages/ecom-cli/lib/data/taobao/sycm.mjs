@@ -41,7 +41,17 @@ const itemFirstListed = {
     itemSelectedMode: 'user_define', subPromotionType: 'item', promotionType: 'item',
   },
 };
-const browserOperations=()=>[...listOperations(),...legacyReads,itemFirstListed,...dmpReads];
+const keywordTrendEntry = 'https://one.alimama.com/index.html#!/insight/search/traffic-analysis/index';
+const keywordTrendModules = [
+  ['alimama.keyword-categories', 1571, ['originalWordList'], {bizCode:'onebpSearch',adgroupIds:''}],
+  ['alimama.keyword-market-trend', 1541, ['wordCategoryList','startTime','endTime','wordList','strategyBidwordNameEqual'],
+    {isShowWordVs:1,isShowAdgroupVs:0,isShowShopVs:0,vsName:'',campaignAdgroupText:'&nbsp;'}],
+].map(([id,moduleId,requiredParams,params]) => ({
+  id, moduleId, requiredParams, service:'alimama', method:'POST', path:'/cube/triggerDynamicModule.json',
+  entryUrl:keywordTrendEntry, encoding:'json', requestShape:'alimama-dynamic-module', sideEffect:'none',
+  bizCode:'universalBP', accessBizCode:'universalBP', defaultParams:{...params,needGray:true,sortGray:true},
+}));
+const browserOperations=()=>[...listOperations(),...legacyReads,itemFirstListed,...dmpReads,...keywordTrendModules];
 const dailyTrade={
   ...operationRegistry['shop.trade-summary'],
   id:'shop.trade-daily',
@@ -78,7 +88,7 @@ const resolveOperation=id=>{
   if(id===dailyTrade.id)return dailyTrade;
   if(id===competitorAudience.id)return competitorAudience;
   if(id===itemFirstListed.id)return itemFirstListed;
-  const found=legacyReads.find(x=>x.id===id)??dmpReads.find(x=>x.id===id)??(Object.hasOwn(operationRegistry,id)?operationRegistry[id]:null);
+  const found=legacyReads.find(x=>x.id===id)??dmpReads.find(x=>x.id===id)??keywordTrendModules.find(x=>x.id===id)??(Object.hasOwn(operationRegistry,id)?operationRegistry[id]:null);
   if(!found)throw fail('UNKNOWN_OPERATION','Choose a registered operation from sycm operations');
   return found;
 };
