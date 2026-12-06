@@ -2032,6 +2032,37 @@
         "device": "The platform terminal scope: overall, pc or wireless"
       }
     },
+    "dmp competitor-report": {
+      "description": "Read DMP product growth path and all five audience dimensions for one competitor product.",
+      "pageQuery": {
+        "pagePath": "达摩盘 → 货品 → 货品洞察 → 打爆路径",
+        "pageUrl": "https://dmp.taobao.com/index_new.html#!/items/growup-path",
+        "aliases": ["打爆路径", "竞品成长路径"]
+      },
+      "options": {
+        "--container": {"type": "string", "required": true},
+        "--item-id": {"type": "string", "required": true},
+        "--anchor-id": {"type": "string", "description": "Override the first eligible owned product selected in the pinned store."},
+        "--days": {"type": "integer", "min": 1, "max": 90, "default": 30},
+        "--start-date": {"type": "string", "format": "YYYY-MM-DD"},
+        "--end-date": {"type": "string", "format": "YYYY-MM-DD"},
+        "--comparison-start-date": {"type": "string", "format": "YYYY-MM-DD"},
+        "--comparison-end-date": {"type": "string", "format": "YYYY-MM-DD"},
+        "--audience-days": {"type": "integer", "enum": [7,15,30,90], "default": 30},
+        "--audience-type": {"type": "string", "enum": ["purchase","browse","favorite","cart","search"], "default": "purchase"},
+        "--profile": {"type": "string"},
+        "--instance": {"type": "string"},
+        "--json": {"type": "boolean"}
+      },
+      "sideEffects": "none",
+      "authorization": "Reads fixed, registered DMP endpoints in the named store container. Credentials stay in Ecom; platform verification stops the batch.",
+      "requires": {"businessReadProtocol": 1, "dmpGrowthRoutes": "compiled DMP growth and audience operations"},
+      "output": {
+        "status": "complete, partial, or unavailable",
+        "periods": "Growth dates, comparison dates, and an independently requested rolling audience window",
+        "modules": "Per-module request context, complete platform business response, and explicit status. Audience includes all five raw dimension responses."
+      }
+    },
     "sycm item-loss": {
       "description": "Read the last seven completed days of 商品360 jump-loss destination rankings and detail-module metrics for one owned Taobao/Tmall product.",
       "pageQuery": {

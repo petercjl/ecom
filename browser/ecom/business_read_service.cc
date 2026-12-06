@@ -861,8 +861,8 @@ private:
     if (Field(*spec_, "service") == "dmp") {
       const auto* statuses = json->GetDict().FindList("ret");
       if (statuses) {
-        for (const auto& status : *statuses) {
-          const auto* code = status.GetIfString();
+        for (const auto& entry : *statuses) {
+          const auto* code = entry.GetIfString();
           if (code &&
               (code->find("FAIL_SYS_USER_VALIDATE") != std::string::npos ||
                code->find("RGV587_ERROR") != std::string::npos)) {
