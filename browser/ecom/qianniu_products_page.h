@@ -33,13 +33,17 @@ inline constexpr char16_t kReadQianniuProducts[] = uR"JS((settings => {
     phase: 'initial', pages: [], ids: new Set(), earliest: performance.now() + 800
   };
   if (performance.now() < state.earliest) return pending();
-  const nextButtons = [...document.querySelectorAll('button[aria-label^="下一页，当前第"]')]
-    .filter(visible);
+  const nextSelector = 'button[aria-label^="下一页，当前第"]';
+  let scope = table ?? document.body;
+  while (scope?.parentElement && !scope.querySelector(nextSelector))
+    scope = scope.parentElement;
+  const nextButtons = [...(scope?.querySelectorAll(nextSelector) ?? [])].filter(visible);
   const currentPages = new Set(nextButtons.map(button =>
     Number(button.getAttribute('aria-label').match(/第(\d+)页/)?.[1])));
   if (currentPages.size > 1) return pending();
   const current = [...currentPages][0] ?? 1;
-  const totalMatches = [...body.matchAll(/共\s*([\d,]+)\s*件商品/g)]
+  const pageText = scope?.innerText ?? body;
+  const totalMatches = [...pageText.matchAll(/共\s*([\d,]+)\s*件商品/g)]
     .map(match => Number(match[1].replaceAll(',', '')));
   const totals = new Set(totalMatches);
   if (totals.size > 1 || (!totals.size && !empty)) return pending();

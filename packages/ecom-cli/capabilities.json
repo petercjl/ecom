@@ -1276,7 +1276,7 @@
       ]
     },
     "taobao qianniu-products": {
-      "description": "Read the Qianniu My Products on-sale table, including creation and publication time when the shop exposes both.",
+      "description": "Read the complete platform responses for the selected Qianniu My Products on-sale pages.",
       "options": {
         "--container": {
           "type": "string",
@@ -1310,11 +1310,16 @@
         }
       },
       "requires": {
-        "qianniuProductsProtocol": 1
+        "qianniuProductsRawProtocol": 1
       },
       "sideEffects": "read",
       "browserEffects": "Reads the shop page in a browser-owned background context without creating tabs",
-      "authorization": "Read the official My Products page in the selected Taobao or Tmall container."
+      "authorization": "Read the official My Products page in the selected Taobao or Tmall container.",
+      "output": {
+        "pagination": "Page size, platform total, returned pages and completeness.",
+        "pages[].response": "The captured HTTPS endpoint, HTTP status and entire platform JSON envelope. The JSON string at body.data.result is decoded. Browser credential values are redacted.",
+        "pages[].items": "Existing convenience view of the rendered product table. Read response for every platform field, including unprojected fields and nested values."
+      }
     },
     "pinduoduo product-overview": {
       "description": "Read the eight displayed 商品概况 metrics and matching trend for an exact Shanghai date or inclusive range.",

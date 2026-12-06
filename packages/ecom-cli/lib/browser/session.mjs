@@ -203,7 +203,9 @@ export async function callMailbox({folder,endpoint},payload,timeoutMs=10000) {
     if(exists(response)) {
       checkMailboxPath(response);
       const raw=fs.readFileSync(response,'utf8');
-      if(Buffer.byteLength(raw)>(['session.get','business.read','qianniu.products'].includes(payload.method)?2*1024*1024+65536:1024*1024)) throw fail('PROTOCOL_MISMATCH','Oversized response',{operationId:id,executed:'unknown'});
+      const limit=payload.method==='qianniu.products.raw'?24*1024*1024:
+        ['session.get','business.read','qianniu.products'].includes(payload.method)?2*1024*1024+65536:1024*1024;
+      if(Buffer.byteLength(raw)>limit) throw fail('PROTOCOL_MISMATCH','Oversized response',{operationId:id,executed:'unknown'});
       let body;try{body=JSON.parse(raw);}catch{await pause(25);continue;}
       if(body.schemaVersion!==1 || body.instanceId!==endpoint.instanceId || body.operationId!==id) throw fail('PROTOCOL_MISMATCH','Response does not match this operation',{operationId:id,executed:'unknown'});
       fs.unlinkSync(response);

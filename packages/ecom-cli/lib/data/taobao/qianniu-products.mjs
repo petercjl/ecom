@@ -26,6 +26,24 @@ export function qianniuProductsOptions(options) {
   return {maxPages:pages,all:options.all===true,filters,ids};
 }
 
+function validateResponse(page,total) {
+  const {response}=page;
+  const endpoint=/^https:\/\/h5api\.m\.taobao\.com\/h5\/mtop\.(taobao|tmall)\.sell\.pc\.manage\.(async|render)\/1\.0\/$/
+    .exec(response?.endpoint??'');
+  const body=response?.body;
+  const result=body?.data?.result;
+  const data=result?.data;
+  const section=name=>Array.isArray(data)?data.find(part=>part?.name===name):data?.[name];
+  const pagination=section('pagination');
+  const rows=section('table')?.dataSource;
+  if(!endpoint||response.httpStatus!==200||(!Array.isArray(body?.ret)||!/^SUCCESS/.test(body.ret[0]??''))||
+      result?.success!==true||pagination?.current!==page.page||pagination?.total!==total||
+      !Array.isArray(rows)||rows.length!==page.items.length||
+      rows.some((row,i)=>String(row?.itemId)!==page.items[i].itemId)){
+    throw fail('PROTOCOL_MISMATCH','The Qianniu raw response does not match the selected product page');
+  }
+}
+
 export function validateQianniuProductResult(result,containerId,input) {
   const {pagination,pages}=result;
   if(result.containerId!==containerId||result.visibleTabsCreated!==false||result.closeRequested!==true||
@@ -47,6 +65,7 @@ export function validateQianniuProductResult(result,containerId,input) {
       }
       seen.add(item.itemId);
     }
+    validateResponse(page,pagination.total);
   }
   if(pagination.complete!==(seen.size===pagination.total)||(input.all&&!pagination.complete))
     throw fail('PROTOCOL_MISMATCH','The Qianniu result does not cover the requested pages');
@@ -61,8 +80,8 @@ function tabState(snapshot) {
 export async function qianniuProducts(options) {
   const input=qianniuProductsOptions(options);
   const connection=discover(options,{allowFixedDevCdp:true});
-  if(connection.endpoint.qianniuProductsProtocol!==1)
-    throw fail('BROWSER_UPGRADE_REQUIRED','The selected Ecom build does not support reading My Products without opening browser tabs');
+  if(connection.endpoint.qianniuProductsRawProtocol!==1)
+    throw fail('BROWSER_UPGRADE_REQUIRED','The selected Ecom build does not support complete My Products responses');
   const {container}=await inspectInConnection(connection,options.container);
   if(container.platform!=='taobao')
     throw fail('CONTAINER_PLATFORM_MISMATCH','Use a Taobao or Tmall shop container');
@@ -76,7 +95,7 @@ export async function qianniuProducts(options) {
     await recoverLogin();
     recovered=true;
   }
-  const payload={method:'qianniu.products',containerId:container.id,
+  const payload={method:'qianniu.products.raw',containerId:container.id,
     maxPages:input.maxPages,all:input.all,...input.filters};
   let before,result;
   const snapshot=async()=>tabState(await readMemoryInConnection(connection));

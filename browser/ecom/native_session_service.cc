@@ -408,6 +408,7 @@ class NativeSessionService final : public ProfileObserver {
       metadata.Set("xhsPageSearchProtocol", 1);
       metadata.Set("backgroundPageProtocol", 1);
       metadata.Set("qianniuProductsProtocol", 1);
+      metadata.Set("qianniuProductsRawProtocol", 1);
       metadata.Set("taobaoSearchProtocol", 1);
       if (SupportsSignedBusinessRoutes()) {
         metadata.Set("signedBusinessRouteProtocol", 1);
@@ -548,6 +549,17 @@ class NativeSessionService final : public ProfileObserver {
     response.Set("instanceId", instance_);
     response.Set("operationId", id);
     auto text = base::WriteJson(response);
+    if (response.FindBool("qianniuRaw").value_or(false) &&
+        (!text || text->size() > QianniuProductsResponse::kMaxResponseBytes)) {
+      text = base::WriteJson(base::DictValue()
+          .Set("schemaVersion", 1)
+          .Set("instanceId", instance_)
+          .Set("operationId", id)
+          .Set("ok", false)
+          .Set("error", base::DictValue()
+              .Set("code", "QIANNIU_RESPONSE_TOO_LARGE")
+              .Set("executed", true)));
+    }
     if (text && PrivatePath(folder_, true)) {
       WriteExclusive(folder_.AppendASCII(id + ".response.json"), *text);
     }
@@ -592,7 +604,9 @@ class NativeSessionService final : public ProfileObserver {
       request.Set("url", TaobaoSearchPageUrl(*keyword).spec());
       method = request.FindString("method");
     }
-    const bool qianniu_products = method && *method == "qianniu.products";
+    const bool qianniu_raw = method && *method == "qianniu.products.raw";
+    const bool qianniu_products = qianniu_raw ||
+        (method && *method == "qianniu.products");
     if (qianniu_products) {
       request.Set("url", kQianniuProductsUrl);
       method = request.FindString("method");
@@ -717,7 +731,8 @@ class NativeSessionService final : public ProfileObserver {
         settings = std::move(*serialized);
       }
       const PageRead::Mode mode =
-          qianniu_products ? PageRead::Mode::kQianniuProducts
+          qianniu_raw ? PageRead::Mode::kQianniuProductsRaw
+          : qianniu_products ? PageRead::Mode::kQianniuProducts
           : taobao_search  ? PageRead::Mode::kTaobaoSearch
           : *method == "media.download" ? PageRead::Mode::kDownload
                                         : PageRead::Mode::kRead;
@@ -797,6 +812,17 @@ class NativeSessionService final : public ProfileObserver {
   }
 
   void PageFinished(std::string id, base::DictValue result) {
+    bool qianniu_raw = false;
+    if (auto* pages = result.FindList("pages")) {
+      for (auto& page : *pages) {
+        if (auto* response = page.GetDict().Find("response")) {
+          Redact(*response);
+          qianniu_raw = true;
+        }
+      }
+    }
+    if (qianniu_raw)
+      result.Set("qianniuRaw", true);
     Respond(id, std::move(result));
     pages_.erase(id);
   }
