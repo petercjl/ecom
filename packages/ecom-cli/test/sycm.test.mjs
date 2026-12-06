@@ -12,9 +12,9 @@ import {newerStableVersion} from '../lib/maintenance.mjs';
 test('complete source registry is physically bundled with license and checksum provenance',()=>{
   const dir=path.join(root,'lib/sycm-vendor'),meta=JSON.parse(fs.readFileSync(path.join(dir,'provenance.json')));
   for(const [name,hash]of Object.entries(meta.files))assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(dir,name))).digest('hex'),hash);
-  const result=inventory();assert.equal(result.operations.length,146);assert.equal(result.businessCapabilities.length,37);assert.equal(result.mutations.length,7);
+  const result=inventory();assert.equal(result.operations.length,148);assert.equal(result.businessCapabilities.length,37);assert.equal(result.mutations.length,7);
   assert.equal(result.operations.filter(x=>!x.browserOperation&&x.legacyTransport==='native-session-get').length,88);
-  assert.equal(result.operations.filter(x=>x.transport==='native-business-read').length,146);
+  assert.equal(result.operations.filter(x=>x.transport==='native-business-read').length,148);
   for(const item of result.operations){assert.equal(item.runtimeVerified,false);assert.ok(item.requiredParams);assert.equal(item.sideEffect,'none');}
   for(const item of result.mutations)assert.equal(item.automaticSubmission,false);
 });
@@ -36,7 +36,7 @@ test('real CLI parser exposes strict business commands and missing targets fail 
   assert.equal(parse(['sycm','open','--operation','alimama.access','--container','example','--foreground']).options.foreground,true);
   assert.equal(parse(['sycm','run','--operation','shop.trade-daily','--container','example','--recover-login']).options['recover-login'],true);
   assert.throws(()=>parse(['sycm','open','--operation','shop.trade-daily','--container','example','--recover-login']),{code:'INVALID_ARGUMENT'});
-  const result=await main(['sycm','operations','--json']);assert.equal(result.count,146);
+  const result=await main(['sycm','operations','--json']);assert.equal(result.count,148);
 });
 test('business errors and credential fields do not become false successes or leak diagnostics',async()=>{
   for(const body of [{content:{code:5810,data:null,message:'请登录'}},{hasError:true,content:{data:null}}, {code:5810,message:'请登录 https://example.com/?token=private'},{success:false,info:{message:'无权限'}},{code:1,message:'滑块验证'}])assert.throws(()=>businessResponse(body),e=>e.executed===true&&!e.message.includes('private'));
@@ -194,7 +194,7 @@ test('new native protocol dispatches every registered service without a Chrome r
     const result=await runRead({operation:op.id,container:'sample-container','params-json':JSON.stringify(params)},deps);
     assert.equal(result.businessStatus,'success');assert.equal(result.data.data.operation,op.id);
   }
-  assert.equal(calls,143);
+  assert.equal(calls,145);
 });
 
 test('item listing reads pin the Alimama material route and accept only bounded pagination', async () => {

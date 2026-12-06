@@ -101,6 +101,8 @@ Use this branch for ordinary image notes in a specified Xiaohongshu container. T
 
 ## Registered business operations
 
+For 「万相台 AI 无界 → 洞察 → 流量解析 → 市场数据趋势」 and one search term, load the [keyword market trend reference](references/topics/alimama-keyword-trend.md). Use the requested date window, or the past 30 days when omitted. Report coverage for every returned category.
+
 For ERP order data or the product cost reported with a Wangdiantong order, load [Wangdiantong orders](references/erp/wangdiantong-orders.md). Resolve the ERP container, preserve the payment-time filters, and report the order and line cost fields with their documented scope.
 
 For the shop product list, 商品创建时间, or 商品发布时间, use [Qianniu My Products](references/queries/qianniu-products.md). Read the complete platform response in each `pages[].response` and use the fields needed by the calling application. Keep creation and publication times separate and preserve missing platform values. For the explicitly requested 上架时间 column in 观数「智能选款」, load the [first listing date reference](references/queries/alimama-item-first-listed.md). Read the shop's Alimama material pages and match the requested product by item ID.

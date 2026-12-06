@@ -2063,6 +2063,33 @@
         "modules": "Per-module request context, complete platform business response, and explicit status. Audience includes all five raw dimension responses."
       }
     },
+    "alimama keyword-trend": {
+      "description": "Read daily market trends for one keyword across the industry categories offered by Alimama, including the platform's All option when present.",
+      "pageQuery": {
+        "pagePath": "万相台AI无界 → 洞察 → 流量解析 → 市场数据趋势",
+        "pageUrl": "https://one.alimama.com/index.html#!/insight/search/traffic-analysis/index",
+        "aliases": ["万相台关键词市场趋势", "流量解析市场数据趋势"]
+      },
+      "options": {
+        "--container": {"type": "string", "required": true},
+        "--keyword": {"type": "string", "required": true},
+        "--period": {"type": "string", "enum": ["yesterday", "7d", "14d", "30d", "1y", "13m"], "default": "30d"},
+        "--start-date": {"type": "string", "format": "YYYY-MM-DD", "description": "Inclusive custom start date in Asia/Shanghai. Supply with --end-date in place of --period."},
+        "--end-date": {"type": "string", "format": "YYYY-MM-DD", "description": "Inclusive custom end date in Asia/Shanghai, through yesterday."},
+        "--profile": {"type": "string"},
+        "--instance": {"type": "string"},
+        "--json": {"type": "boolean"}
+      },
+      "sideEffects": "none",
+      "authorization": "Reads fixed Alimama modules with the existing session of the selected container.",
+      "requires": {"businessReadProtocol": 1, "registeredModules": [1571, 1541]},
+      "output": {
+        "period": "Actual inclusive query bounds in Asia/Shanghai",
+        "status": "complete, partial or empty",
+        "categoryLookup": "Original platform category response and receipt for the exact keyword",
+        "results": "One entry per returned category with daily values under their original platform keys and the complete raw trend response"
+      }
+    },
     "sycm item-loss": {
       "description": "Read the last seven completed days of 商品360 jump-loss destination rankings and detail-module metrics for one owned Taobao/Tmall product.",
       "pageQuery": {
@@ -3800,7 +3827,7 @@
   "businessIntegration": {
     "sourcePackage": "@petercjl/sycmcli",
     "sourceVersion": "0.4.0",
-    "registeredReads": 146,
+    "registeredReads": 148,
     "nativeGetCandidates": 88,
     "serviceAdaptersRequired": 0,
     "mutationWorkflows": 7,
@@ -3818,7 +3845,7 @@
     "businessRouteProtocol": 1,
     "signedDevRouteProtocol": 1,
     "containerBinding": "Stable Ecom container ID, browser-owned session and native account verification; no separate Chrome store profile",
-    "nativeRegistryHash": "a2bcca2183d064b8d8b03c6e78943640078bdd27b14c450a2094919c94ccc57b",
+    "nativeRegistryHash": "499686dd32b775dc1b5b79516f31b6f66a7a617318a0aa6dff85650ffa012e5e",
     "pageFallback": {
       "command": "sycm open --operation ID --container VALUE",
       "requiredNativeCapability": "businessPageOpenProtocol=1",
