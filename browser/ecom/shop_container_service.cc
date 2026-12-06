@@ -124,6 +124,9 @@ constexpr size_t kTaskFrameListLimit = 100;
 constexpr auto kTaskDialogTimeout = base::Minutes(2);
 constexpr char kHome[] = "https://sycm.taobao.com/portal/home.htm";
 constexpr char kPinduoduoMerchantOrigin[] = "https://mms.pinduoduo.com/";
+constexpr char kPinduoduoLoginUrl[] = "https://mms.pinduoduo.com/login/";
+constexpr char kPinduoduoAccountLoginUrl[] =
+    "https://mms.pinduoduo.com/login/?tab=1";
 constexpr char kPinduoduoLoginApi[] =
     "https://mms.pinduoduo.com/janus/api/checkLogin";
 constexpr char kXiaohongshuMerchantOrigin[] = "https://ark.xiaohongshu.com/";
@@ -419,7 +422,7 @@ NAVIGATION_HANDLE_USER_DATA_KEY_IMPL(ShopHomepageLoginSetup);
 constexpr std::array<PlatformDefinition, 7> kPlatforms = {{
     {"taobao", "淘宝 / 天猫", "https://sycm.taobao.com/portal/home.htm"},
     {"douyin", "抖音", kDouyinLoginUrl},
-    {"pinduoduo", "拼多多", kPinduoduoMerchantOrigin},
+    {"pinduoduo", "拼多多", kPinduoduoAccountLoginUrl},
     {"jd", "京东", "https://shop.jd.com/jdm/home"},
     {"xiaohongshu", "小红书", "https://ark.xiaohongshu.com/"},
     {kWangdiantongPlatform, "旺店通", kWangdiantongLoginUrl},
@@ -470,6 +473,11 @@ std::string HomeUrl(const base::DictValue& metadata) {
     // Accounts created with the former Douyin preset saved the merchant root.
     if (id == "douyin" && url.spec() == "https://fxg.jinritemai.com/") {
       return kDouyinLoginUrl;
+    }
+    if (id == "pinduoduo" &&
+        (url.spec() == kPinduoduoMerchantOrigin ||
+         url.spec() == kPinduoduoLoginUrl)) {
+      return kPinduoduoAccountLoginUrl;
     }
     return url.spec();
   }

@@ -82,7 +82,7 @@ export const homePresets = [
   {
     id: 'pinduoduo',
     names: ['拼多多', 'Pinduoduo'],
-    url: 'https://mms.pinduoduo.com/',
+    url: 'https://mms.pinduoduo.com/login/?tab=1',
   },
   { id: 'jd', names: ['京东', 'JD'], url: 'https://shop.jd.com/jdm/home' },
   {
