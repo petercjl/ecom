@@ -412,11 +412,15 @@ public:
       Fail("CREDENTIAL_INPUT_REJECTED");
       return;
     }
-    if (Field(*spec_, "requestShape") == "signed-data-read") {
+    const auto service = Field(*spec_, "service");
+    if (Field(*spec_, "requestShape") == "signed-data-read" ||
+        service == "dmp") {
       const auto* shop = profile_->GetPrefs()
                              ->GetDict(containers::prefs::kShopContainers)
                              .FindDict(container_);
-      if (!shop || Field(*shop, "platform") != Field(*spec_, "platform")) {
+      const auto platform =
+          service == "dmp" ? "taobao" : Field(*spec_, "platform");
+      if (!shop || Field(*shop, "platform") != platform) {
         Fail("CONTAINER_PLATFORM_MISMATCH");
         return;
       }
@@ -446,7 +450,6 @@ public:
     timer_.Start(FROM_HERE, base::Seconds(50),
                  base::BindOnce(&Read::Fail, weak_.GetWeakPtr(),
                                 "BUSINESS_READ_TIMEOUT"));
-    const auto service = Field(*spec_, "service");
     if (service == "sycm" || service == "sycm-trade") {
       Network(GURL("https://sycm.taobao.com/portal/home.htm"), "GET", "",
               Stage::kSycm);
@@ -830,6 +833,10 @@ private:
         loader_->NetError() == net::OK && status == 200 && body;
     loader_.reset();
     if (!success) {
+      if (status == 429 && Field(*spec_, "service") == "dmp") {
+        Fail("RATE_LIMITED");
+        return;
+      }
       Fail(status == 401 || status == 403 ? "AUTH_OR_RISK_CHALLENGE"
                                           : "REQUEST_FAILED");
       return;
@@ -850,6 +857,20 @@ private:
     if (!json || !json->is_dict()) {
       Fail("NON_JSON_RESPONSE");
       return;
+    }
+    if (Field(*spec_, "service") == "dmp") {
+      const auto* statuses = json->GetDict().FindList("ret");
+      if (statuses) {
+        for (const auto& status : *statuses) {
+          const auto* code = status.GetIfString();
+          if (code &&
+              (code->find("FAIL_SYS_USER_VALIDATE") != std::string::npos ||
+               code->find("RGV587_ERROR") != std::string::npos)) {
+            Fail("RISK_VERIFICATION_REQUIRED");
+            return;
+          }
+        }
+      }
     }
     if (stage == Stage::kDmpUser) {
       const auto *data = json->GetDict().FindDict("data");
@@ -1012,7 +1033,8 @@ private:
       payload.Remove("csrfId");
       payload.Remove("loginPointId");
     }
-    if (signed_spec_ && method == "POST") {
+    if ((signed_spec_ || Field(*spec_, "service") == "dmp") &&
+        method == "POST") {
       for (const auto* key : {"bizCode", "_tb_token_", "_csrf", "csrfId"}) {
         url = net::AppendQueryParameter(url, key, Field(payload, key));
         payload.Remove(key);

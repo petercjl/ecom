@@ -2,13 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import {fileURLToPath} from 'node:url';
+import {setTimeout as pause} from 'node:timers/promises';
 import {fail,exists,privatePath,writeNew} from '../../common.mjs';
-import {discover,requestInConnection,registeredReadInConnection,openBusinessPageInConnection,callMailbox,readMailbox,resolveContainer,inspectInConnection} from '../../browser/session.mjs';
+import {discover,instanceOf,requestInConnection,registeredReadInConnection,openBusinessPageInConnection,callMailbox,readMailbox,resolveContainer,inspectInConnection} from '../../browser/session.mjs';
 import {alimamaReportOperation,alimamaReportPageQueries,alimamaRegisteredReportQuery,readAlimamaReport} from './alimama-report.mjs';
 import {openDesktopShop} from '../../login/open-shop.mjs';
 import {listOperations,operationRegistry,getService,validateOperationParams} from '../../sycm-vendor/operation-registry.mjs';
 import {businessCapabilities,mutationCapabilities} from '../../sycm-vendor/business-capabilities.mjs';
+import {audienceBehaviors,audienceDays,audienceDimensions,audienceOptions,audienceRequest,dmpFailure,dmpReads,dmpTerminalError} from './dmp-reads.mjs';
 
 const ORIGIN='https://sycm.taobao.com';
 // Additional first-class reads implemented outside the source registry in src/sycm.mjs.
@@ -40,7 +41,7 @@ const itemFirstListed = {
     itemSelectedMode: 'user_define', subPromotionType: 'item', promotionType: 'item',
   },
 };
-const browserOperations=()=>[...listOperations(),...legacyReads,itemFirstListed];
+const browserOperations=()=>[...listOperations(),...legacyReads,itemFirstListed,...dmpReads];
 const dailyTrade={
   ...operationRegistry['shop.trade-summary'],
   id:'shop.trade-daily',
@@ -65,36 +66,19 @@ const tradeOverviewPageQuery={
 const pageQueries=new Map(Object.values(tradeOverviewPageQuery.modes).map(
   ({operation})=>[operation,tradeOverviewPageQuery],
 ));
-const audienceEnvelope=JSON.parse(fs.readFileSync(fileURLToPath(new URL('./dmp-audience-dev.json',import.meta.url)),'utf8'));
-const audienceManifest=JSON.parse(audienceEnvelope.payload);
+const audienceDimension=dmpReads.at(-1);
 const competitorAudience={
-  id:audienceManifest.id,service:'dmp',method:audienceManifest.method,path:audienceManifest.path,
-  requiredParams:['itemId'],defaultParams:{days:30,audienceType:'purchase',dimension:'gender'},
-  signedDevRoute:true,sideEffect:'none',
+  ...audienceDimension,id:'dmp.competitor-audience',browserOperation:audienceDimension.id,
+  defaultParams:{days:30,audienceType:'purchase'},
+  dimensions:Object.keys(audienceDimensions),days:audienceDays,audienceTypes:Object.keys(audienceBehaviors),
+  behavior:'Omit dimension to retrieve all dimensions. Set dimension to preserve the single-response contract.',
 };
-const audienceTypes={browse:['1','浏览'],favorite:['2','收藏'],cart:['3','加购'],purchase:['4','购买'],search:['5','搜索']};
-const audienceDimensions={gender:114554,age:114555,consumption:163535,city:213510,segments:266238};
-function audienceRequest(params) {
-  const {itemId,days=30,audienceType='purchase',dimension='gender'}=params;
-  if(Object.keys(params).some(key=>!['itemId','days','audienceType','dimension'].includes(key))||
-      typeof itemId!=='string'||!/^[1-9]\d{0,29}$/.test(itemId)||
-      ![7,15,30,90].includes(days)||!Object.hasOwn(audienceTypes,audienceType)||
-      !Object.hasOwn(audienceDimensions,dimension)) {
-    throw fail('INVALID_ARGUMENT','Specify itemId as digits; use days 7/15/30/90, a known audienceType and dimension');
-  }
-  const [behavior,label]=audienceTypes[audienceType];
-  const select=(optionGroupId,values,names)=>({tagId:'283736',optionGroupId,tagName:'同行宝贝行为人群',values,names});
-  return {appCode:'dmpInsight',needUnknown:true,tagId:audienceDimensions[dimension],
-    selectTagOptionSetDTO:{operator:1,selectTagOptionSetDTO:[{operator:1,selects:[
-      select(303279,itemId,itemId),select(303280,behavior,label),select(303281,String(days),'最近'+days+'天'),
-    ]}]}};
-}
 const allOperations=()=>[...browserOperations(),dailyTrade,competitorAudience];
 const resolveOperation=id=>{
   if(id===dailyTrade.id)return dailyTrade;
   if(id===competitorAudience.id)return competitorAudience;
   if(id===itemFirstListed.id)return itemFirstListed;
-  const found=legacyReads.find(x=>x.id===id)??(Object.hasOwn(operationRegistry,id)?operationRegistry[id]:null);
+  const found=legacyReads.find(x=>x.id===id)??dmpReads.find(x=>x.id===id)??(Object.hasOwn(operationRegistry,id)?operationRegistry[id]:null);
   if(!found)throw fail('UNKNOWN_OPERATION','Choose a registered operation from sycm operations');
   return found;
 };
@@ -125,18 +109,19 @@ const transportFor=op=>op.method==='GET'&&getService(op.service).origin===ORIGIN
 export function operationSchema(id) {
   const op=resolveOperation(id), service=getService(op.service);
   const pageQuery=pageQueries.get(op.id);
-  return {...op,...(pageQuery?{pageQuery}:{}),origin:service.origin,entryUrl:service.entryUrl,tokenStrategy:service.tokenStrategy,transport:'native-business-read',legacyTransport:transportFor(op),runtimeVerified:false,
+  return {...op,...(pageQuery?{pageQuery}:{}),origin:op.origin??service.origin,entryUrl:op.entryUrl??service.entryUrl,tokenStrategy:service.tokenStrategy,transport:'native-business-read',legacyTransport:transportFor(op),runtimeVerified:false,
     ...(op===itemFirstListed?{pagination:{offset:{default:0,min:0,max:2147483647},pageSize:{default:50,min:1,max:200},totalPath:'data.data.count',rowsPath:'data.data.list'},resultFields:{itemId:'商品 ID',firstStartsTime:'商品首次上架时间，保留平台原值'}}:{}),
     ...(id===alimamaReportOperation?{
       pageQuery:alimamaReportPageQueries.item_promotion,
       pageQueries:alimamaReportPageQueries,
     }:{}),
-    minimumBrowserCapability:op.signedDevRoute?'signedBusinessRouteProtocol=1 (Ecom Dev)':'businessReadProtocol=1 with businessRouteProtocol=1 or matching legacy registry hash',limits:'Credentials remain native. Per-endpoint permissions, CSRF, date semantics and service login require real validation.'};
+    minimumBrowserCapability:'businessReadProtocol=1 with businessRouteProtocol=1 or matching legacy registry hash',limits:'Credentials remain native. Per-endpoint permissions, CSRF, date semantics and service login require real validation.'};
 }
 export function nativeRegistry() {
   return Object.fromEntries(browserOperations().map(({id})=>operationSchema(id)).map(op=>[op.id,{
     id:op.id,service:op.service,method:op.method,path:op.path,origin:op.origin,
-    entryUrl:op.entryUrl,tokenStrategy:op.tokenStrategy,requiredParams:op.requiredParams,
+    entryUrl:op.entryUrl,tokenStrategy:op.tokenStrategy,requiredParams:op.id===audienceDimension.id
+      ? ['appCode','needUnknown','tagId','selectTagOptionSetDTO'] : op.requiredParams,
     defaultParams:op.defaultParams??{},...(op.encoding?{encoding:op.encoding}:{}),
     ...(op.requestShape?{requestShape:op.requestShape,moduleId:op.moduleId,bizCode:op.bizCode,accessBizCode:op.accessBizCode}:{})
   }]));
@@ -272,7 +257,7 @@ export async function runRead(options,deps={}) {
     const container=resolveContainer(listed.containers,options.container);
     const selected={...options,container:container.id};
     return readAlimamaReport(query,params=>
-      readRegisteredOperation(op,browserOperation,params,null,connection,selected,deps),deps);
+      readRegisteredOperation(op,browserOperation,params,connection,selected,deps),deps);
   }
   const params=paramsObject(options['params-json']);
   if(op.id===dailyTrade.id) {
@@ -294,20 +279,51 @@ export async function runRead(options,deps={}) {
     }
   }
   assertPublicParams(params);validateOperationParams(resolveOperation(browserOperation),params);
-  const signedParams=op.signedDevRoute?audienceRequest(params):null;
+  const audience=browserOperation===audienceDimension.id ? audienceOptions(params) : null;
+  if(op===audienceDimension&&!audience.dimension)
+    throw fail('INVALID_ARGUMENT','Select a dimension or use dmp.competitor-audience for all dimensions');
   if(Buffer.byteLength(JSON.stringify(params))>24576)throw fail('INVALID_ARGUMENT','Read parameters exceed the native 24 KiB limit');
   if(options['recover-login']&&!['sycm','sycm-trade'].includes(op.service))
     throw fail('INVALID_ARGUMENT','--recover-login is available for Shengyicanmou reads.');
   const connection=(deps.discover??discover)(options);
-  const read=targetOptions=>readRegisteredOperation(op,browserOperation,params,signedParams,connection,targetOptions,deps);
+  if(audience) {
+    const readDimension=(target,dimension)=>readRegisteredOperation(op,browserOperation,
+      audienceRequest({...audience,dimension}),connection,target,deps);
+    if(audience.dimension)return readDimension(options,audience.dimension);
+    return readAllDmpDimensions(options,audience,connection,readDimension,deps);
+  }
+  const read=targetOptions=>readRegisteredOperation(op,browserOperation,params,connection,targetOptions,deps);
   return options['recover-login']?readWithSycmSignIn(options,connection,read,deps):read(options);
 }
-async function readRegisteredOperation(op,browserOperation,params,signedParams,connection,options,deps) {
+async function readAllDmpDimensions(options,audience,connection,read,deps) {
+  const listed=await (deps.list??readMailbox)(connection);
+  const container=resolveContainer(listed.containers,options.container);
+  const dimensions={};
+  let stopped;
+  for(const dimension of Object.keys(audienceDimensions)){
+    if(stopped){
+      dimensions[dimension]={status:'skipped',reason:stopped};
+      continue;
+    }
+    if(Object.keys(dimensions).length)await (deps.pause??pause)(4000);
+    try {
+      const result=await read({...options,container:container.id},dimension);
+      const chart=result.data.data?.result?.chartDataFull??result.data.data?.chartDataFull;
+      dimensions[dimension]={status:chart.length?'returned':'empty',...result};
+    }catch(error) {
+      dimensions[dimension]={status:'unavailable',error:dmpFailure(error)};
+      if(dmpTerminalError(error))stopped=error.code;
+    }
+  }
+  const partial=Object.values(dimensions).some(x=>['unavailable','skipped'].includes(x.status));
+  return {ok:true,operation:competitorAudience.id,service:'dmp',instance:instanceOf(connection),container,
+    itemId:audience.itemId,window:{kind:'rolling',days:audience.days,dateCoverage:'not-echoed'},
+    audienceType:audience.audienceType,businessStatus:partial?'partial':'success',dimensions,
+    ...(stopped?{stopped}:{}),fetchedAt:new Date().toISOString()};
+}
+async function readRegisteredOperation(op,browserOperation,params,connection,options,deps) {
   let result;
-  if(signedParams) {
-    result=await (deps.registeredRequest??registeredReadInConnection)(
-      connection,options,op.id,signedParams,undefined,undefined,audienceEnvelope);
-  } else if(connection.endpoint.businessReadProtocol===1) {
+  if(connection.endpoint.businessReadProtocol===1) {
     const supportsRoute=connection.endpoint.businessRouteProtocol===1;
     const effective=supportsRoute&&op!==itemFirstListed?{...op.defaultParams,...params}:params;
     assertPublicParams(effective);
@@ -332,17 +348,21 @@ async function readRegisteredOperation(op,browserOperation,params,signedParams,c
       throw fail('BUSINESS_RESPONSE_INVALID', 'Alimama did not return a material page with a count and a list', {executed:true});
     }
     const expanded=op.requestShape==='alimama-dynamic-module'&&hasTemplate(data)?resolveModuleResponse(data,flows):undefined;
-    if(signedParams&&(data.info?.ok!==true||
+    if(browserOperation===audienceDimension.id&&(data.info?.ok!==true||
         !Array.isArray(data.data?.result?.chartDataFull??data.data?.chartDataFull))) {
       throw fail('BUSINESS_RESPONSE_INVALID','DMP did not return a verified audience chart',{executed:true});
     }
     const partial=Boolean(expanded&&hasTemplate(expanded));
     return {...result,...(flows.length?{dataFlows:sanitized(flows)}:{}),...(expanded?{resolvedResponse:expanded,completeness:{complete:!partial,scope:'registered-module-response',...(partial?{reason:'Platform data flows returned successfully but some template references have no returned value; inspect resolvedResponse and do not infer missing values.'}:{})}}:{}),operation:op.id,service:op.service,data,businessStatus:partial?'partial':'success',fetchedAt:new Date().toISOString(),dataDateVerification:'caller-must-check-requested-period-and-platform-update-time'};
-  }catch(error){error.operationId=result.operationId;throw error;}
+  }catch(error){
+    error.operationId=result.operationId;
+    if(op.service==='dmp'&&result.data)error.platformResponse=sanitized(result.data);
+    throw error;
+  }
 }
 export async function openOperation(options,deps={}) {
   const op=operationSchema(options.operation);
-  if(op.signedDevRoute)throw fail('BUSINESS_PAGE_UNSUPPORTED','Signed routes support reads only');
+  if(op.id===competitorAudience.id)throw fail('BUSINESS_PAGE_UNSUPPORTED','The audience bundle is a read-only operation');
   const connection=(deps.discover??discover)(options);
   const supportsRoute=connection.endpoint.businessRouteProtocol===1;
   const browserOperation=op.browserOperation??op.id;

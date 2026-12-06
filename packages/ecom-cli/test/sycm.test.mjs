@@ -12,9 +12,9 @@ import {newerStableVersion} from '../lib/maintenance.mjs';
 test('complete source registry is physically bundled with license and checksum provenance',()=>{
   const dir=path.join(root,'lib/sycm-vendor'),meta=JSON.parse(fs.readFileSync(path.join(dir,'provenance.json')));
   for(const [name,hash]of Object.entries(meta.files))assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(dir,name))).digest('hex'),hash);
-  const result=inventory();assert.equal(result.operations.length,138);assert.equal(result.businessCapabilities.length,37);assert.equal(result.mutations.length,7);
+  const result=inventory();assert.equal(result.operations.length,146);assert.equal(result.businessCapabilities.length,37);assert.equal(result.mutations.length,7);
   assert.equal(result.operations.filter(x=>!x.browserOperation&&x.legacyTransport==='native-session-get').length,88);
-  assert.equal(result.operations.filter(x=>x.transport==='native-business-read').length,138);
+  assert.equal(result.operations.filter(x=>x.transport==='native-business-read').length,146);
   for(const item of result.operations){assert.equal(item.runtimeVerified,false);assert.ok(item.requiredParams);assert.equal(item.sideEffect,'none');}
   for(const item of result.mutations)assert.equal(item.automaticSubmission,false);
 });
@@ -36,7 +36,7 @@ test('real CLI parser exposes strict business commands and missing targets fail 
   assert.equal(parse(['sycm','open','--operation','alimama.access','--container','example','--foreground']).options.foreground,true);
   assert.equal(parse(['sycm','run','--operation','shop.trade-daily','--container','example','--recover-login']).options['recover-login'],true);
   assert.throws(()=>parse(['sycm','open','--operation','shop.trade-daily','--container','example','--recover-login']),{code:'INVALID_ARGUMENT'});
-  const result=await main(['sycm','operations','--json']);assert.equal(result.count,138);
+  const result=await main(['sycm','operations','--json']);assert.equal(result.count,146);
 });
 test('business errors and credential fields do not become false successes or leak diagnostics',async()=>{
   for(const body of [{content:{code:5810,data:null,message:'请登录'}},{hasError:true,content:{data:null}}, {code:5810,message:'请登录 https://example.com/?token=private'},{success:false,info:{message:'无权限'}},{code:1,message:'滑块验证'}])assert.throws(()=>businessResponse(body),e=>e.executed===true&&!e.message.includes('private'));
@@ -189,12 +189,12 @@ test('new native protocol dispatches every registered service without a Chrome r
     assert.equal(c,connection);assert.equal(options.container,'sample-container');assert.equal(hash,nativeRegistryHash());calls++;
     return {container:{id:'sample-container'},instance:{id:'sample-instance'},operationId:'sample-op',data:{code:0,data:{operation:id,...(id==='alimama.item-first-listed'?{count:0,list:[]}:{})}}};
   }};
-  for(const op of inventory().operations.filter(operation=>!operation.browserOperation&&!operation.signedDevRoute)){
+  for(const op of inventory().operations.filter(operation=>!operation.browserOperation&&operation.id!=='dmp.audience-dimension')){
     const params=Object.fromEntries(op.requiredParams.map(k=>[k,/Time$/.test(k)?'2026-11-01':'sample']));
     const result=await runRead({operation:op.id,container:'sample-container','params-json':JSON.stringify(params)},deps);
     assert.equal(result.businessStatus,'success');assert.equal(result.data.data.operation,op.id);
   }
-  assert.equal(calls,136);
+  assert.equal(calls,143);
 });
 
 test('item listing reads pin the Alimama material route and accept only bounded pagination', async () => {
@@ -282,14 +282,15 @@ test('transaction overview shares one page across daily and summary schemas and 
   assert.deepEqual(result.data,data);
 });
 
-test('signed DMP audience keeps the operation outside the native registry and requires a chart',async()=>{
+test('DMP audience preserves the existing single-dimension output and requires a chart',async()=>{
   const options={operation:'dmp.competitor-audience',container:'sample','params-json':'{"itemId":"123","audienceType":"browse","dimension":"age"}'};
   const deps={
-    discover:()=>({endpoint:{businessReadProtocol:1,signedBusinessRouteProtocol:1}}),
+    discover:()=>({endpoint:{businessReadProtocol:1,businessRouteProtocol:1}}),
     registeredRequest:async(_connection,_options,id,params,hash,route,envelope)=>{
       assert.equal(hash,undefined);
-      assert.equal(route,undefined);
-      assert.equal(JSON.parse(envelope.payload).id,id);
+      assert.equal(route.path,'/api/dmp/insight/tag/chart');
+      assert.equal(id,'dmp.audience-dimension');
+      assert.equal(envelope,undefined);
       assert.equal(params.tagId,114555);
       assert.equal(params.selectTagOptionSetDTO.selectTagOptionSetDTO[0].selects[1].values,'1');
       return {data:{info:{ok:true},data:{result:{chartDataFull:[]}}}};
