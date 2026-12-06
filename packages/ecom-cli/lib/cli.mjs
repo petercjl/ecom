@@ -21,6 +21,7 @@ import {alimamaRegisteredReportQuery} from './data/taobao/alimama-report.mjs';
 import {openDesktopShop} from './login/open-shop.mjs';
 import {desktopDependency} from './login/desktop-runtime.mjs';
 import {inventory,operationSchema,runRead,openOperation,planMutation,showPlan,authorizePlan,nativeRegistryHash} from './data/taobao/sycm.mjs';
+import {readItemLoss,validateItemLossOptions} from './data/taobao/item-loss.mjs';
 import {itemRoiCatalog,createItemRoiReport,readItemRoiReport,cleanupItemRoiReport,listItemTables,validateItemRoiOptions} from './data/taobao/item-roi.mjs';
 const itemRoiCommands = {catalog:itemRoiCatalog,create:createItemRoiReport,read:readItemRoiReport,cleanup:cleanupItemRoiReport};
 const isItemReport = command => /^(sycm item-(roi|overall|report)) (catalog|create|read|cleanup)$/.test(command);
@@ -45,6 +46,7 @@ export function parse(argv) {
   if(command!=='help')for(const key of Object.keys(options))if(!caps.commandContracts[command].options['--'+key])throw fail('INVALID_ARGUMENT','Option is not supported by this command: --'+key);
   if(options.name&&options.name!=='ecom-cli')throw fail('INVALID_ARGUMENT','Unknown Skill name');
   if(command==='item media')validateItemMediaOptions(options);
+  if(command==='sycm item-loss')validateItemLossOptions(options);
   if(command.startsWith('routing '))routingPayload(command.slice(8),options);
   if(command.startsWith('xhs note '))validateNoteOptions(command.slice(9),options);
   if(command==='xhs search'&&(!options.container||typeof options.keyword!=='string'||!options.keyword.trim()||Buffer.byteLength(options.keyword.trim())>180||options.via!=='page'))throw fail('INVALID_ARGUMENT','Specify --container, --keyword (up to 180 UTF-8 bytes), and --via page; Cookie-only search is not yet supported');
@@ -87,7 +89,7 @@ export function parse(argv) {
 export async function main(argv) {
   const {command,options,requested}=parse(argv);
   if(command.startsWith('routing ')){const update=await checkUpdate({automatic:true});if(update.available)process.stderr.write('Ecom CLI update available: '+update.latest+'\n');return routingCommand(command.slice(8),options);}
-  if(command==='help')return {ok:true,package:pkg.name,version:pkg.version,usage:'ecom-cli browser install | routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled | containers list|inspect|verify | shops open|open-login|login-status | taobao search|qianniu-products | xhs search --via page | xhs note preflight|open|upload|fill|verify|status|prepare|submit | item media | cdp endpoint|tabs|snapshot|call | task open|list|status|frames|dialog-respond|show|select|snapshot|click|fill|query|wait|handoff|resume|finish|fail|close | page read | media download | session request | data routes|schema|read | erp wangdiantong-orders | pinduoduo product-overview | sycm operations|schema|run|open|capabilities|item-roi catalog|create|read|cleanup|item-overall catalog|create|read|cleanup|item-report list|catalog|create|read|cleanup|mutation plan|show|apply | skill source|status|install|update|migrate | update check|install | doctor; use help --json for required options',...capabilities(),...(capabilities().commandContracts[requested]??{})};
+  if(command==='help')return {ok:true,package:pkg.name,version:pkg.version,usage:'ecom-cli browser install | routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled | containers list|inspect|verify | shops open|open-login|login-status | taobao search|qianniu-products | xhs search --via page | xhs note preflight|open|upload|fill|verify|status|prepare|submit | item media | cdp endpoint|tabs|snapshot|call | task open|list|status|frames|dialog-respond|show|select|snapshot|click|fill|query|wait|handoff|resume|finish|fail|close | page read | media download | session request | data routes|schema|read | erp wangdiantong-orders | pinduoduo product-overview | sycm operations|schema|run|open|capabilities|item-loss|item-roi catalog|create|read|cleanup|item-overall catalog|create|read|cleanup|item-report list|catalog|create|read|cleanup|mutation plan|show|apply | skill source|status|install|update|migrate | update check|install | doctor; use help --json for required options',...capabilities(),...(capabilities().commandContracts[requested]??{})};
   if(command==='item media')return collectItemMedia(options);
   if(command.startsWith('cdp '))return cdpCommand(command.slice(4),options);
   if(command.startsWith('task '))return taskCommand(command,options);
@@ -122,6 +124,7 @@ export async function main(argv) {
   }
   if(command==='shops open'||command==='shops login-status')return qianniuLoginStep(command.slice(6),options);
   if(command==='sycm capabilities')return inventory();
+  if(command==='sycm item-loss')return readItemLoss(options);
   if(command==='sycm item-report list')return listItemTables();
   if(isItemReport(command))
     return itemRoiCommands[command.split(' ')[2]](options,undefined,!command.startsWith('sycm item-roi '));

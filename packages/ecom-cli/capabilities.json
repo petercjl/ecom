@@ -2032,6 +2032,33 @@
         "device": "The platform terminal scope: overall, pc or wireless"
       }
     },
+    "sycm item-loss": {
+      "description": "Read the last seven completed days of 商品360 jump-loss destination rankings and detail-module metrics for one owned Taobao/Tmall product.",
+      "pageQuery": {
+        "pagePath": "生意参谋 → 商品 → 商品360 → 跳失去向分析",
+        "aliases": ["商品流失情况", "商品详情页流失", "跳失去向", "详情模块跳失"],
+        "relatedPagePath": "生意参谋 → 商品 → 商品360 → 商品详情",
+        "dateType": "recent7",
+        "timeZone": "Asia/Shanghai"
+      },
+      "options": {
+        "--container": {"type": "string", "required": true},
+        "--item-id": {"type": "string", "required": true, "format": "positive decimal product ID"},
+        "--profile": {"type": "string"},
+        "--instance": {"type": "string"},
+        "--recover-login": {"type": "boolean", "description": "Authorize the existing Ecom desktop sign-in flow if the first Sycm read needs it."},
+        "--json": {"type": "boolean"}
+      },
+      "sideEffects": "none",
+      "authorization": "Read two registered Sycm endpoints in one selected shop. Optional sign-in recovery may open the selected shop.",
+      "requires": {"businessReadProtocol": 1},
+      "output": {
+        "status": "complete or partial if the platform blocks a destination group",
+        "period": "Seven inclusive calendar dates ending yesterday in Asia/Shanghai",
+        "tables.destinations": "All detail modules. Separate bought and did-not-buy rankings with group pagination receipts and raw platform rows.",
+        "tables.modules": "One row per platform detail module with exposure, interaction, loss, loss rate and raw platform fields."
+      }
+    },
     "sycm item-overall read": {
       "description": "Get and validate the full 商品-整体 data file as JSON.",
       "options": {

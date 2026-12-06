@@ -1,33 +1,33 @@
 {
   "language": "zh-CN",
-  "title": "Ecom CLI 千牛商品列表取数说明修订",
-  "summary": "让调用方找到完整的千牛商品列表响应，按业务需要使用其中的字段。",
-  "revision": 34,
+  "title": "Ecom CLI 商品360跳失去向取数",
+  "summary": "在指定店铺查询单个商品最近 7 天的流失去向与详情模块指标。",
+  "revision": 35,
   "status": "DELIVERED",
-  "input": "店铺容器与商品列表查询条件。",
-  "output": "完整分页接口响应、现有商品视图与查询回执。",
+  "input": "商品所属的店铺容器、商品 ID 和可选实例。",
+  "output": "一个 JSON 中的流失去向商品表与各详情模块流失情况表。",
   "steps": [
     {
-      "name": "定位并读取商品列表",
-      "input": "淘宝或天猫店铺容器及筛选条件。",
-      "work": "读取已选店铺的千牛出售中列表。",
-      "handoff": "带实例、容器、分页和接口响应的结果。",
-      "method": "沿用 taobao qianniu-products，先检查完整响应协议，再固定店铺运行。",
-      "evidence": "项目能力契约、已核对过的千牛请求和页面样本。",
-      "decision": "参数决定查询范围。完整响应作为默认结果交付。",
-      "exception": "浏览器不支持时识别升级提示。响应缺失或不匹配时按实际错误处理。",
-      "acceptance": "返回页面与校验过的店铺、商品 ID 和分页一致。"
+      "name": "确认商品与查询日期",
+      "input": "精确店铺容器、商品 ID、运行时日期。",
+      "work": "固定 Ecom 实例、店铺容器和统计区间。",
+      "handoff": "固定实例、稳定容器 ID 和 7 天区间。",
+      "method": "以北京时间昨天为结束日，向前包含 7 个自然日。",
+      "evidence": "商品360 的最近 7 天口径。",
+      "decision": "同一次查询使用同一商品、容器和区间。",
+      "exception": "无唯一容器或商品 ID 无效时返回结构化错误。",
+      "acceptance": "输出给出实际起止日期和目标实例、容器。"
     },
     {
-      "name": "交付完整数据",
-      "input": "逐页响应和取数回执。",
-      "work": "保留原始业务字段供上层任务使用。",
-      "handoff": "完整字段及来源说明交给上层应用 Skill。",
-      "method": "从 pages[].response.body 读取平台数据。pages[].items 继续提供现有兼容视图。",
-      "evidence": "接口结构、catId 与独立发布时间的已观察样本。",
-      "decision": "上层应用决定筛选、分析和展示字段。",
-      "exception": "平台缺项按原值交付，凭证遵守既有脱敏边界。",
-      "acceptance": "已知及新增字段、未知嵌套值和缺项都完整保留，兼容字段继续可用。"
+      "name": "读取并交付两张表",
+      "input": "固定商品与 7 天统计区间。",
+      "work": "读取详情模块，然后读取购买和未购买的商品去向排行。",
+      "handoff": "附来源、分页和平台原值的两张表。",
+      "method": "通过浏览器原生只读接口串行取数，按账号和业务口径校验结果。",
+      "evidence": "已确认的商品360页面和两条既有接口。",
+      "decision": "排行使用全部模块口径并保留两组各自的顺序。",
+      "exception": "受限与空排行分别报告。日期、商品或分页不一致时停止。",
+      "acceptance": "样本排行两组各 50 条，详情模块 11 项，结果与已审阅样稿一致。"
     }
   ],
   "knowledgeDesign": {
@@ -36,12 +36,12 @@
     "wikiAccess": "not-requested",
     "entry": "references/index.md",
     "strategyFiles": [
-      "references/topics/qianniu-products.md"
+      "references/topics/sycm-item-loss.md"
     ]
   },
   "openDecisions": [],
-  "scope": "更新 ecom-cli 配套 Skill 的千牛商品列表入口、接口输出与原有说明；通过能力发现识别适用浏览器，沿用平台和宿主适配。",
-  "verification": "核对 Skill 说明与真实 CLI 契约及结果结构，检查兼容路径、缺项与浏览器版本提示，验证配套 Skill 格式和规划账本。",
+  "scope": "增加一个已有平台只读接口的组合命令和配套说明。",
+  "verification": "macOS Ecom Dev 实测并核对窗口标签、样稿与页面口径。运行候选 CLI 全套测试与包校验。",
   "template": {
     "name": "skill-flow-explainer",
     "version": "0.1.2",
@@ -352,6 +352,14 @@
       "change": "千牛商品列表交付逐页完整响应，沿用现有商品视图。",
       "reason": "底层取数保留接口返回字段，由上层应用决定字段用途。",
       "validation": "macOS Ecom Dev 实测两页共 38 件并对照原始响应，另验证商品 ID 筛选。CLI 测试 143 项通过。天猫容器待登录核验。"
+    },
+    {
+      "revision": 35,
+      "kind": "updated",
+      "date": "2026-12-06",
+      "change": "新增商品360最近 7 天流失查询入口和两张表的字段说明。",
+      "reason": "将商品去向和详情模块流失组合为一次查询。",
+      "validation": "macOS Ecom Dev 原生后台返回两组共 100 条排行及 11 项模块，和已审阅样稿相符。CLI 测试 146 项通过。"
     }
   ]
 }

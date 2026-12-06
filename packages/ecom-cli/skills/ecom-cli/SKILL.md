@@ -107,6 +107,8 @@ For the shop product list, 商品创建时间, or 商品发布时间, use [Qiann
 
 For 「生意参谋 → 自助分析 → 取数报表 → 商品 → 经营投产比」, load the [item ROI route](references/queries/sycm-item-roi.md) on demand at operation selection. It coordinates the item ROI catalog, creation, full read, and cleanup commands. Return to result validation once the run has a read result and a separate cleanup disposition. Keep unrelated references and maintenance provenance deferred.
 
+For 「生意参谋 → 商品 → 商品360 → 跳失去向分析」 or a request for one owned product's recent loss destinations and module metrics, load the [item loss command](references/topics/sycm-item-loss.md). Validate both returned tables for the selected shop and period.
+
 For 「生意参谋 → 自助分析 → 取数报表 → 商品 → 整体」, load the [item performance route](references/queries/sycm-item-overall.md) at operation selection. It handles overall terminal metrics and explicit grain or terminal choices. Return with the full JSON and cleanup result.
 
 For the other reports under 「生意参谋 → 自助分析 → 取数报表 → 商品」, load the [product table route](references/queries/sycm-item-tables.md). Match the exact page title, including the version of traffic reports. Use the live catalog for available dates, terminal and filters. Return with the complete JSON, actual coverage, and cleanup disposition for each requested report.
