@@ -113,6 +113,8 @@ source_set("core") {
       "ecom/memory_restore.h",
       "ecom/native_session_service.cc",
       "ecom/native_session_service.h",
+      "ecom/qianniu_products_response.cc",
+      "ecom/qianniu_products_response.h",
       "ecom/shop_container_service.cc",
       "ecom/shop_container_service.h",
       "ecom/shop_task_script.h",
