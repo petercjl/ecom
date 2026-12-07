@@ -41,6 +41,7 @@
 #include "brave/browser/ecom/shop_check_schedule.h"
 #include "brave/browser/ecom/shop_manager_ui.h"
 #include "brave/browser/ecom/shop_task_script.h"
+#include "brave/browser/ecom/taobao_task_page.h"
 #include "brave/components/containers/content/browser/storage_partition_utils.h"
 #include "brave/components/containers/core/browser/containers_settings_handler.h"
 #include "brave/components/containers/core/browser/pref_names.h"
@@ -1457,6 +1458,10 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(std::move(receipt));
       return;
     }
+    if (method == "task.taobao-page") {
+      ReadTaobaoTaskPage(id, task, request, std::move(reply));
+      return;
+    }
     if (method == "task.snapshot" || method == "task.click" ||
         method == "task.fill" || method == "task.query" ||
         method == "task.wait") {
@@ -1556,6 +1561,8 @@ class ShopService final : public base::SupportsUserData::Data,
     std::string finished_title;
     std::string failure_reason;
     std::string snapshot_id;
+    std::string followed_taobao_shop_id;
+    GURL verified_taobao_shop_url;
     content::WeakDocumentPtr snapshot_document;
     content::WeakDocumentPtr snapshot_main_document;
     std::optional<int> snapshot_frame_id;
@@ -2195,6 +2202,80 @@ class ShopService final : public base::SupportsUserData::Data,
     page->GetController().LoadURL(url, content::Referrer(),
                                   ui::PAGE_TRANSITION_FROM_API, {});
     return TaskReceipt(id, it->second);
+  }
+
+  void ReadTaobaoTaskPage(const std::string& id,
+                          PageTask& task,
+                          const base::DictValue& request,
+                          TaskReply reply) {
+    auto* frame = TaskMainFrame(task);
+    if (!frame) {
+      std::move(reply).Run(TaskError("TASK_PAGE_NOT_READY"));
+      return;
+    }
+    const GURL& url = frame->GetLastCommittedURL();
+    if (!url.SchemeIs("https") ||
+        (!url.DomainIs("taobao.com") && !url.DomainIs("tmall.com"))) {
+      std::move(reply).Run(TaskError("TAOBAO_TASK_ORIGIN_UNSUPPORTED"));
+      return;
+    }
+    const std::string href = Field(request, "href");
+    if (href.size() > 8192) {
+      std::move(reply).Run(TaskError("TAOBAO_SHOP_LINK_INVALID"));
+      return;
+    }
+    auto args = base::DictValue().Set("href", href);
+    task.busy = true;
+    task.script_reply = std::move(reply);
+    frame->ExecuteJavaScriptInIsolatedWorld(
+        base::UTF8ToUTF16(std::string(kTaobaoTaskPage) + "(" +
+                          base::WriteJson(args).value_or("{}") + ")"),
+        base::BindOnce(&ShopService::TaobaoTaskPageDone, weak_.GetWeakPtr(), id,
+                       task.target_id, frame->GetWeakDocumentPtr(), !href.empty()),
+        ISOLATED_WORLD_ID_CHROME_INTERNAL);
+  }
+
+  void TaobaoTaskPageDone(const std::string& id,
+                          const std::string& target_id,
+                          content::WeakDocumentPtr document,
+                          bool followed,
+                          base::Value value) {
+    auto found = tasks_.find(id);
+    if (found == tasks_.end() || found->second.target_id != target_id) {
+      return;
+    }
+    auto& task = found->second;
+    auto reply = std::move(task.script_reply);
+    task.busy = false;
+    auto* frame = document.AsRenderFrameHostIfValid();
+    if (!reply) {
+      return;
+    }
+    if (!TaskTabMatches(task) || !frame || !frame->IsActive() ||
+        task.page->GetPrimaryMainFrame() != frame || !value.is_dict()) {
+      std::move(reply).Run(TaskError("TASK_PAGE_CHANGED", followed));
+      return;
+    }
+    auto data = std::move(value.GetDict());
+    if (const auto* error = data.FindString("error")) {
+      std::move(reply).Run(TaskError(*error));
+      return;
+    }
+    if (const auto* shop_id = data.FindString("followedShopId")) {
+      task.followed_taobao_shop_id = *shop_id;
+      task.verified_taobao_shop_url = GURL();
+    }
+    if (data.FindBool("shelf").value_or(false) &&
+        !task.followed_taobao_shop_id.empty()) {
+      const auto& current = frame->GetLastCommittedURL();
+      if (task.verified_taobao_shop_url.is_empty()) {
+        task.verified_taobao_shop_url = current.GetWithoutRef();
+      }
+      if (task.verified_taobao_shop_url == current.GetWithoutRef()) {
+        data.Set("followedShopId", task.followed_taobao_shop_id);
+      }
+    }
+    std::move(reply).Run(TaskReceipt(id, task).Set("result", std::move(data)));
   }
 
   void ExecuteTask(const std::string& id,

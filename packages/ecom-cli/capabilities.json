@@ -6,6 +6,46 @@
     "ecom-cli"
   ],
   "commandContracts": {
+    "item open": {
+      "description": "Open or reuse a readable Taobao or Tmall product tab in the selected buyer container",
+      "options": {
+        "--container": {"type":"string","required":true},
+        "--item-id": {"type":"string","required":true},
+        "--url": {"type":"string"},
+        "--instance": {"type":"string"},
+        "--profile": {"type":"string"},
+        "--json": {"type":"boolean"}
+      },
+      "requires": {"taobaoTaskPageProtocol":1},
+      "sideEffects": "browser-operation",
+      "output": {"navigation":"ready or reused","tabId":"Native tab identifier","targetId":"DevTools target identifier","url":"Observed product URL","mainImageCount":"Observed gallery image count"}
+    },
+    "shop search": {
+      "description": "Find exact Taobao shop names using the buyer search page in one selected container",
+      "options": {
+        "--container": {"type":"string","required":true},
+        "--keyword": {"type":"string","required":true},
+        "--instance": {"type":"string"},
+        "--profile": {"type":"string"},
+        "--json": {"type":"boolean"}
+      },
+      "requires": {"taobaoTaskPageProtocol":1},
+      "sideEffects": "browser-operation",
+      "output": {"matches":"Exact-name shop records with shopId, name and url","noExactMatch":"True when the loaded page contains no exact shop result"}
+    },
+    "shop open": {
+      "description": "Open or reuse an exact Taobao or Tmall shop tab after confirming its product shelf is ready",
+      "options": {
+        "--container": {"type":"string","required":true},
+        "--target": {"type":"string","required":true},
+        "--instance": {"type":"string"},
+        "--profile": {"type":"string"},
+        "--json": {"type":"boolean"}
+      },
+      "requires": {"taobaoTaskPageProtocol":1},
+      "sideEffects": "browser-operation",
+      "output": {"navigation":"ready or reused","tabId":"Native tab identifier","targetId":"DevTools target identifier","url":"Observed final shop URL","itemCount":"Observed shelf item count"}
+    },
     "item media": {
       "description": "Collect ordered product media and any observed SKU prices. With an item ID alone, try the short URL first. If coverage is incomplete, search Taobao with the product title, open the first product card, and retry the requested item using mi_id from the landing page.",
       "options": {

@@ -1,0 +1,199 @@
+import {createHash, randomUUID} from 'node:crypto';
+import {setTimeout as pause} from 'node:timers/promises';
+import {callMailbox, discover, instanceOf, readMailbox, resolveContainer} from '../../browser/session.mjs';
+import {fail} from '../../common.mjs';
+import {isProductUrl} from './item-media.mjs';
+
+const digits = /^\d{1,30}$/;
+const searchHost = 's.taobao.com';
+const waitMs = 20000;
+
+function shopSearchUrl(keyword) {
+  return 'https://s.taobao.com/search?tab=shop&q=' + encodeURIComponent(keyword);
+}
+
+function readUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+        url.href.length <= 8192) return url;
+  } catch {}
+  return null;
+}
+
+export function buyerPageOptions(command, options) {
+  if (!options.container?.trim()) throw fail('INVALID_ARGUMENT', 'Select the buyer account with --container');
+  if (command === 'item open') {
+    const itemId = options['item-id'];
+    if (!digits.test(itemId ?? '') || (options.url && !isProductUrl(options.url, itemId)))
+      throw fail('INVALID_ARGUMENT', 'Specify --item-id and optionally a matching Taobao or Tmall product --url');
+    return {itemId, url: options.url ?? 'https://item.taobao.com/item.htm?id=' + itemId};
+  }
+  const value = (command === 'shop search' ? options.keyword : options.target)?.trim();
+  if (!value || /[\r\n\t]/.test(value) || Buffer.byteLength(value) > 8192)
+    throw fail('INVALID_ARGUMENT', 'Specify a shop name, or an explicit target for shop open');
+  if (command === 'shop open') {
+    if (digits.test(value)) return {shopId:value};
+    if (value.includes('://')) {
+      const url = readUrl(value);
+      if (!url || !/(^|\.)(taobao|tmall)\.com$/.test(url.hostname))
+        throw fail('INVALID_ARGUMENT', 'Specify a Taobao or Tmall shop or product URL');
+      const itemId = url.searchParams.get('id');
+      if (digits.test(itemId ?? '') && isProductUrl(url.href, itemId)) return {itemId, url:url.href};
+      const shopId = url.hostname.match(/^shop(\d{1,30})\.taobao\.com$/)?.[1];
+      if (!['/', '/category.htm', '/shop/view_shop.htm', '/index.htm'].includes(url.pathname))
+        throw fail('INVALID_ARGUMENT', 'Specify a shop homepage, category page, or item link');
+      return {url:url.href, shopId};
+    }
+  }
+  if (Buffer.byteLength(value) > 240) throw fail('INVALID_ARGUMENT', 'Shop names must be at most 240 UTF-8 bytes');
+  return {keyword:value};
+}
+
+export function exactShopMatches(rows, keyword) {
+  const matches = new Map();
+  for (const row of rows ?? []) {
+    if (row?.name?.trim() !== keyword || !digits.test(row.shopId ?? '')) continue;
+    const url = readUrl(row.url);
+    if (!url || url.hostname !== 'shop' + row.shopId + '.taobao.com') continue;
+    matches.set(row.shopId, {shopId:row.shopId, name:keyword, url:url.href});
+  }
+  return [...matches.values()];
+}
+
+function taskKey(instance, container, kind, identity) {
+  const hex = createHash('sha256').update(JSON.stringify([instance, container, kind, identity])).digest('hex');
+  return hex.slice(0,8) + '-' + hex.slice(8,12) + '-5' + hex.slice(13,16) +
+    '-8' + hex.slice(17,20) + '-' + hex.slice(20,32);
+}
+
+async function openTask(connection, container, taskId, url) {
+  const old = await callMailbox(connection, {method:'task.status', taskId}).catch(error => {
+    if (error.code !== 'TASK_NOT_FOUND') throw error;
+    return null;
+  });
+  if (old) {
+    if (!old.tabOpen || old.state !== 'agent' || old.containerId !== container.id)
+      throw fail('BUYER_TASK_UNAVAILABLE', 'Inspect the existing browser task before opening a replacement');
+    return {task:old, reused:true};
+  }
+  const task = await callMailbox(connection, {method:'task.open', taskId, containerId:container.id, url});
+  if (!task.tabOpen || task.containerId !== container.id || !task.targetId)
+    throw fail('PROTOCOL_MISMATCH', 'Ecom did not return the requested container tab');
+  return {task, reused:false};
+}
+
+async function observe(connection, taskId, accept, code) {
+  const deadline = Date.now() + waitMs;
+  do {
+    try {
+      const response = await callMailbox(connection, {method:'task.taobao-page', taskId});
+      const page = response.result;
+      if (page?.status === 'login') throw fail('TAOBAO_LOGIN_REQUIRED', 'Sign in manually in the selected container');
+      if (page?.status === 'restricted') throw fail('TAOBAO_ACCESS_RESTRICTED', 'Taobao requires manual verification');
+      if (page?.status === 'observed' && accept(page)) return {page, response};
+    } catch (error) {
+      if (!['TASK_PAGE_CHANGED', 'TASK_PAGE_NOT_READY', 'TASK_BUSY'].includes(error.code)) throw error;
+    }
+    await pause(450);
+  } while (Date.now() < deadline);
+  throw fail(code, 'The expected Taobao page did not become readable');
+}
+
+async function cleanup(connection, taskId, tabId) {
+  await callMailbox(connection, {method:'task.close', taskId, ...(tabId ? {tabId} : {})});
+}
+
+async function findShop(connection, taskId, keyword) {
+  const {page} = await observe(connection, taskId, p => p.host === searchHost && p.keyword === keyword &&
+      p.searchTab === 'shop' && p.loaded && (p.searchResults || p.empty), 'TAOBAO_SHOP_SEARCH_NOT_READY');
+  return exactShopMatches(page.shops, keyword);
+}
+
+const publicPage = (task, page, reused) => ({
+  taskId:task.taskId, tabId:task.tabId, targetId:task.targetId, url:page.url,
+  navigation:reused ? 'reused' : 'ready', background:true,
+});
+
+async function itemOpen(connection, container, intent) {
+  const taskId = taskKey(connection.endpoint.instanceId, container.id, 'item', intent.itemId);
+  const {task, reused} = await openTask(connection, container, taskId, intent.url);
+  try {
+    const {page} = await observe(connection, taskId, p => p.itemId === intent.itemId &&
+      p.loaded && p.titleReady && p.mainImageCount > 0, 'TAOBAO_PRODUCT_NOT_READY');
+    return {itemId:intent.itemId, mainImageCount:page.mainImageCount, ...publicPage(task, page, reused)};
+  } catch (error) {
+    if (!reused && !['TAOBAO_LOGIN_REQUIRED','TAOBAO_ACCESS_RESTRICTED'].includes(error.code))
+      await cleanup(connection, taskId, task.tabId);
+    throw error;
+  }
+}
+
+async function resolveShop(connection, container, intent) {
+  if (intent.keyword) return intent;
+  const taskId = randomUUID();
+  const url = intent.url ?? 'https://shop' + intent.shopId + '.taobao.com/category.htm';
+  await openTask(connection, container, taskId, url);
+  try {
+    const {page} = await observe(connection, taskId, p => p.loaded && (p.itemId || p.title), 'TAOBAO_SHOP_IDENTITY_UNAVAILABLE');
+    if (intent.itemId) {
+      const linked = page.itemId === intent.itemId && page.shops[0];
+      if (!linked) throw fail('TAOBAO_SHOP_IDENTITY_UNAVAILABLE', 'The product did not expose an identifiable shop link');
+      return {keyword:linked.name, shopId:linked.shopId};
+    }
+    const name = page.title?.match(/(?:^|[-–]\s*)([^-–]+(?:旗舰店|专卖店|专营店|店铺|店))(?=\s*[-–]|$)/)?.[1].trim();
+    if (!name) throw fail('TAOBAO_SHOP_IDENTITY_UNAVAILABLE', 'The landing page did not expose a shop name');
+    return {keyword:name, shopId:intent.shopId ?? page.shopId};
+  } finally {
+    await cleanup(connection, taskId);
+  }
+}
+
+async function shopOpen(connection, container, input) {
+  const {keyword, shopId} = await resolveShop(connection, container, input);
+  const taskId = taskKey(connection.endpoint.instanceId, container.id, 'shop', keyword);
+  const {task, reused} = await openTask(connection, container, taskId, shopSearchUrl(keyword));
+  try {
+    const first = await observe(connection, taskId, p => p.loaded && (p.host !== searchHost ||
+      (p.keyword === keyword && (p.searchResults || p.empty))), 'TAOBAO_SHOP_SEARCH_NOT_READY');
+    let match;
+    if (first.page.host === searchHost) {
+      const matches = exactShopMatches(first.page.shops, keyword);
+      if (matches.length !== 1) throw fail(matches.length ? 'TAOBAO_SHOP_AMBIGUOUS' : 'TAOBAO_SHOP_NOT_FOUND', 'Expected one exact shop result');
+      [match] = matches;
+      if (shopId && match.shopId !== shopId) throw fail('TAOBAO_SHOP_ID_MISMATCH', 'The shop search resolved a different shop ID');
+      await callMailbox(connection, {method:'task.taobao-page', taskId, href:match.url});
+    }
+    const {page, response} = await observe(connection, taskId, p => p.host !== searchHost &&
+      p.loaded && p.shelf && p.itemCount > 0, 'TAOBAO_SHOP_SHELF_NOT_READY');
+    const observedId = page.followedShopId ?? page.shopId;
+    if (!observedId || (shopId && observedId !== shopId) ||
+        (match && observedId !== match.shopId) ||
+        (page.shopId && observedId !== page.shopId))
+      throw fail('TAOBAO_SHOP_IDENTITY_UNAVAILABLE', 'Could not confirm the shop identity on the retained tab');
+    return {shopId:observedId, shopName:keyword, itemCount:page.itemCount, ...publicPage(response, page, reused)};
+  } catch (error) {
+    if (!reused && !['TAOBAO_LOGIN_REQUIRED','TAOBAO_ACCESS_RESTRICTED'].includes(error.code))
+      await cleanup(connection, taskId, task.tabId);
+    throw error;
+  }
+}
+
+export async function buyerPageCommand(command, options) {
+  const intent = buyerPageOptions(command, options);
+  const connection = discover(options);
+  if (connection.endpoint.taobaoTaskPageProtocol !== 1)
+    throw fail('BROWSER_UPGRADE_REQUIRED', 'This command requires Ecom native Taobao task page protocol 1');
+  const container = resolveContainer((await readMailbox(connection)).containers, options.container);
+  const base = {ok:true, schemaVersion:1, instance:instanceOf(connection), container};
+  if (command === 'item open') return {...base, ...await itemOpen(connection, container, intent)};
+  if (command === 'shop open') return {...base, ...await shopOpen(connection, container, intent)};
+  const taskId = randomUUID();
+  await openTask(connection, container, taskId, shopSearchUrl(intent.keyword));
+  try {
+    const matches = await findShop(connection, taskId, intent.keyword);
+    return {...base, keyword:intent.keyword, matches, noExactMatch:matches.length === 0};
+  } finally {
+    await cleanup(connection, taskId);
+  }
+}

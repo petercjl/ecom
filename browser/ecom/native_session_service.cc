@@ -377,6 +377,7 @@ class NativeSessionService final : public ProfileObserver {
     metadata.Set("urlRoutingProtocol", 1);
     metadata.Set("itemMediaTargetProtocol", 1);
     metadata.Set("shopTaskProtocol", 1);
+    metadata.Set("taobaoTaskPageProtocol", 1);
     metadata.Set("shopTaskPanelProtocol", 1);
     metadata.Set("shopTaskQueryProtocol", 1);
     metadata.Set("shopTaskWaitProtocol", 1);

@@ -7,6 +7,7 @@ import {qianniuLoginStep} from './login/qianniu.mjs';
 import {cdpCommand} from './browser/cdp.mjs';
 import {taskCommand} from './browser/task.mjs';
 import {collectItemMedia,validateItemMediaOptions} from './data/taobao/item-media.mjs';
+import {buyerPageCommand,buyerPageOptions} from './data/taobao/buyer-pages.mjs';
 import {pageCommand,validatePageOptions} from './browser/page.mjs';
 import {searchXhs} from './data/xiaohongshu/search.mjs';
 import {noteCommand,validateNoteOptions} from './actions/xiaohongshu/note.mjs';
@@ -30,6 +31,7 @@ import {itemRoiCatalog,createItemRoiReport,readItemRoiReport,cleanupItemRoiRepor
 const itemRoiCommands = {catalog:itemRoiCatalog,create:createItemRoiReport,read:readItemRoiReport,cleanup:cleanupItemRoiReport};
 const isItemReport = command => /^(sycm item-(roi|overall|report)) (catalog|create|read|cleanup)$/.test(command);
 const pageCommands = ['page read', 'media download', 'taobao search'];
+const buyerPageCommands = ['item open', 'shop search', 'shop open'];
 export const capabilities=()=>JSON.parse(fs.readFileSync(path.join(root,'capabilities.json'),'utf8'));
 export function parse(argv) {
   const positions=[],options={}, caps=capabilities();
@@ -50,6 +52,7 @@ export function parse(argv) {
   if(command!=='help')for(const key of Object.keys(options))if(!caps.commandContracts[command].options['--'+key])throw fail('INVALID_ARGUMENT','Option is not supported by this command: --'+key);
   if(options.name&&options.name!=='ecom-cli')throw fail('INVALID_ARGUMENT','Unknown Skill name');
   if(command==='item media')validateItemMediaOptions(options);
+  if(buyerPageCommands.includes(command))buyerPageOptions(command,options);
   if(command==='sycm item-loss')validateItemLossOptions(options);
   if(command==='sycm shop-overview')validateSycmShopOverviewOptions(options);
   if(command==='sycm chat-records')chatRecordOptions(options);
@@ -99,6 +102,7 @@ export async function main(argv) {
   if(command.startsWith('routing ')){const update=await checkUpdate({automatic:true});if(update.available)process.stderr.write('Ecom CLI update available: '+update.latest+'\n');return routingCommand(command.slice(8),options);}
   if(command==='help')return {ok:true,package:pkg.name,version:pkg.version,usage:'ecom-cli browser install | routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled | containers list|inspect|verify | shops open|open-login|login-status | taobao search|qianniu-products | xhs search --via page | xhs note preflight|open|upload|fill|verify|status|prepare|submit | item media | cdp endpoint|tabs|snapshot|call | task open|list|status|frames|dialog-respond|show|select|snapshot|click|fill|query|wait|handoff|resume|finish|fail|close | page read | media download | session request | data routes|schema|read | dmp competitor-report | erp wangdiantong-orders | pinduoduo product-overview | alimama keyword-trend | sycm operations|schema|run|open|capabilities|item-loss|shop-overview|chat-records|item-roi catalog|create|read|cleanup|item-overall catalog|create|read|cleanup|item-report list|catalog|create|read|cleanup|mutation plan|show|apply | skill source|status|install|update|migrate | update check|install | doctor; use help --json for required options',...capabilities(),...(capabilities().commandContracts[requested]??{})};
   if(command==='item media')return collectItemMedia(options);
+  if(buyerPageCommands.includes(command))return buyerPageCommand(command,options);
   if(command.startsWith('cdp '))return cdpCommand(command.slice(4),options);
   if(command.startsWith('task '))return taskCommand(command,options);
   if(pageCommands.includes(command))return pageCommand(command,options);
