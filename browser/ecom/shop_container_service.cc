@@ -1563,6 +1563,7 @@ class ShopService final : public base::SupportsUserData::Data,
     std::string failure_reason;
     std::string snapshot_id;
     std::string followed_taobao_shop_id;
+    GURL followed_taobao_shop_url;
     GURL verified_taobao_shop_url;
     content::WeakDocumentPtr snapshot_document;
     content::WeakDocumentPtr snapshot_main_document;
@@ -2221,11 +2222,12 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     const std::string href = Field(request, "href");
-    if (href.size() > 8192) {
+    const std::string keyword = Field(request, "keyword");
+    if (href.size() > 8192 || keyword.size() > 240) {
       std::move(reply).Run(TaskError("TAOBAO_SHOP_LINK_INVALID"));
       return;
     }
-    auto args = base::DictValue().Set("href", href);
+    auto args = base::DictValue().Set("href", href).Set("keyword", keyword);
     task.busy = true;
     task.script_reply = std::move(reply);
     frame->ExecuteJavaScriptInIsolatedWorld(
@@ -2262,21 +2264,40 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(TaskError(*error));
       return;
     }
-    if (const auto* shop_id = data.FindString("followedShopId");
-        followed && shop_id) {
-      task.followed_taobao_shop_id = *shop_id;
+    if (const auto* started_url = data.FindString("followedShopUrl");
+        followed && started_url) {
+      task.followed_taobao_shop_url = GURL(*started_url);
+      task.followed_taobao_shop_id = Field(data, "followedShopId");
       task.verified_taobao_shop_url = GURL();
     }
     if (data.FindBool("shelf").value_or(false) &&
-        !task.followed_taobao_shop_id.empty()) {
+        task.followed_taobao_shop_url.is_valid()) {
       const auto& current = frame->GetLastCommittedURL();
       const auto* entry = task.page->GetController().GetLastCommittedEntry();
-      const std::string expected = "shop" + task.followed_taobao_shop_id + ".taobao.com";
-      if (task.verified_taobao_shop_url.is_empty() && entry &&
-          std::ranges::any_of(entry->GetRedirectChain(), [&](const GURL& hop) {
-            return hop.SchemeIs("https") && hop.host() == expected;
-          })) {
-        task.verified_taobao_shop_url = current.GetWithoutRef();
+      if (task.verified_taobao_shop_url.is_empty() && entry) {
+        const auto& chain = entry->GetRedirectChain();
+        const auto start = std::ranges::find(
+            chain, task.followed_taobao_shop_url.GetWithoutRef());
+        if (start != chain.end()) {
+          for (auto hop = start; hop != chain.end(); ++hop) {
+            std::string_view host = hop->host();
+            if (!hop->SchemeIs("https") || !host.starts_with("shop") ||
+                !host.ends_with(".taobao.com")) {
+              continue;
+            }
+            host.remove_prefix(4);
+            host.remove_suffix(11);
+            if (host.empty() || host.size() > 30 ||
+                !base::ContainsOnlyChars(host, "0123456789") ||
+                (!task.followed_taobao_shop_id.empty() &&
+                 task.followed_taobao_shop_id != host)) {
+              continue;
+            }
+            task.followed_taobao_shop_id = host;
+            task.verified_taobao_shop_url = current.GetWithoutRef();
+            break;
+          }
+        }
       }
       if (task.verified_taobao_shop_url == current.GetWithoutRef()) {
         data.Set("followedShopId", task.followed_taobao_shop_id);

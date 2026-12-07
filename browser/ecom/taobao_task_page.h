@@ -3,7 +3,7 @@
 
 namespace ecom {
 
-inline constexpr char kTaobaoTaskPage[] = R"JS((({href}) => {
+inline constexpr char kTaobaoTaskPage[] = R"JS((({href, keyword}) => {
   const current = new URL(location.href);
   const text = document.body?.innerText ?? '';
   if (/^(login|passport)([.-]|$)/.test(current.hostname)) return {status: 'login'};
@@ -22,30 +22,37 @@ inline constexpr char kTaobaoTaskPage[] = R"JS((({href}) => {
   };
   const shopLink = url => url && /^shop\d{1,30}\.taobao\.com$/.test(url.hostname) &&
     ['/category.htm', '/shop/view_shop.htm', '/'].includes(url.pathname);
+  const storeLink = url => url?.hostname === 'store.taobao.com' &&
+    url.pathname === '/category.htm' && Boolean(url.searchParams.get('appUid'));
+  const storeName = anchor => anchor.querySelector('[class*="shopNameText"]')?.textContent.trim();
   const links = [...document.querySelectorAll('a[href]')];
   if (href) {
     const destination = asUrl(href);
     if (current.hostname !== 's.taobao.com' || current.pathname !== '/search' ||
-        !shopLink(destination)) return {error: 'TAOBAO_SHOP_LINK_INVALID'};
-    const anchor = links.find(link => link.href === destination.href);
+        !(shopLink(destination) || storeLink(destination))) return {error: 'TAOBAO_SHOP_LINK_INVALID'};
+    const gateway = storeLink(destination);
+    const anchor = links.find(link => link.href === destination.href &&
+      (!gateway || (keyword === current.searchParams.get('q') && keyword === storeName(link))));
     if (!anchor) return {error: 'TAOBAO_SHOP_LINK_CHANGED'};
     anchor.target = '_self';
     setTimeout(() => { if (anchor.isConnected) anchor.click(); }, 0);
-    return {status: 'started', followedShopId: destination.hostname.match(/^shop(\d+)/)[1]};
+    return {status: 'started', followedShopUrl: destination.href,
+      followedShopId: destination.hostname.match(/^shop(\d+)/)?.[1] ?? ''};
   }
   const shops = [];
   const shopProducts = [];
+  const storeEntries = [];
   for (const anchor of links) {
     const url = asUrl(anchor.href);
-    if (current.hostname === 's.taobao.com' && url?.hostname === 'store.taobao.com' &&
-        url.pathname === '/category.htm' && shopProducts.length < 40) {
-      const label = anchor.querySelector('[class*="shopNameText"]');
+    if (current.hostname === 's.taobao.com' && storeLink(url) && storeEntries.length < 40) {
+      const name = storeName(anchor);
+      if (!name || name.length > 240) continue;
+      storeEntries.push({name, url: url.href});
       const card = anchor.closest('a[class*="CardWrapper"], a[class*="cardWrapper"]') ??
         anchor.parentElement?.closest('[class*="CardWrapper"], [class*="cardWrapper"]');
       const item = asUrl(card?.href || card?.querySelector('a[href]')?.href);
-      const name = label?.textContent.trim();
       const itemId = item?.searchParams.get('id');
-      if (name && name.length <= 240 && item && product(item) && digitId(itemId)) {
+      if (item && product(item) && digitId(itemId)) {
         shopProducts.push({name, itemId, url: item.origin + item.pathname + '?id=' + itemId});
       }
     }
@@ -63,8 +70,9 @@ inline constexpr char kTaobaoTaskPage[] = R"JS((({href}) => {
     result.keyword = current.searchParams.get('q');
     result.searchTab = current.searchParams.get('tab');
     result.shopProducts = shopProducts;
+    result.storeEntries = storeEntries;
     result.empty = /没有找到|未找到相关|暂无相关|没有相关|没有搜索到/.test(text);
-    result.searchResults = shops.length > 0 ||
+    result.searchResults = shops.length > 0 || storeEntries.length > 0 ||
       !!document.querySelector('[class*="CardWrapper"], [class*="cardWrapper"]');
     return result;
   }
@@ -81,11 +89,12 @@ inline constexpr char kTaobaoTaskPage[] = R"JS((({href}) => {
     if (source && source.length < 512) result.url += '&mi_id=' + encodeURIComponent(source);
     return result;
   }
-  const shelf = document.querySelector('#shopProductShelfArea, [id*="shopProductShelfArea"]');
-  result.shelf = Boolean(shelf);
+  const shelf = document.querySelector('#shopProductShelfArea, [id*="shopProductShelfArea"]') ??
+    document.querySelector('#ice-container');
   result.itemCount = new Set([...((shelf ?? document).querySelectorAll('a[href]'))]
     .map(a => asUrl(a.href)).filter(url => url && product(url))
     .map(url => url.searchParams.get('id')).filter(digitId)).size;
+  result.shelf = Boolean(shelf) && result.itemCount > 0;
   const navShop = current.hostname.match(/^shop(\d{1,30})\.taobao\.com$/);
   const explicit = current.searchParams.get('shopId') ?? current.searchParams.get('shop_id');
   result.shopId = navShop?.[1] ?? (digitId(explicit) ? explicit : null);

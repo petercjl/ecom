@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import {parse} from '../lib/cli.mjs';
-import {buyerPageOptions, exactShopMatches} from '../lib/data/taobao/buyer-pages.mjs';
+import {buyerPageOptions, exactShopMatches, exactStoreEntries} from '../lib/data/taobao/buyer-pages.mjs';
 
 test('buyer page commands require an explicit container and reject mismatched product URLs', () => {
   assert.equal(parse(['item','open','--container','account','--item-id','12']).command,'item open');
@@ -46,4 +46,26 @@ test('native buyer probe recognizes genuine shop links and distinguishes shelf a
   assert.equal(followed,true);
   assert.equal(probe('https://example.tmall.com/category.htm', page).shelf,false);
   assert.equal(probe('https://login.taobao.com/member/login.jhtml', page).status,'login');
+});
+
+test('shop open selects the original exact store link and deduplicates repeated merchant cards', () => {
+  const url = 'https://store.taobao.com/category.htm?appUid=platform-id&topIds=123';
+  assert.deepEqual(exactStoreEntries([
+    {name:'目标旗舰店',url},
+    {name:'目标旗舰店',url:url.replace('123','456')},
+    {name:'其他旗舰店',url:url.replace('platform-id','other')},
+    {name:'目标旗舰店',url:'https://store.taobao.com.example.org/category.htm?appUid=123'},
+  ], '目标旗舰店'), [url]);
+
+  const source = fs.readFileSync(new URL('../../../browser/ecom/taobao_task_page.h', import.meta.url), 'utf8')
+    .match(/R"JS\(([\s\S]+)\)JS"/)[1];
+  const item = {href:'https://detail.tmall.com/item.htm?id=12'};
+  const shelf = {querySelectorAll:()=>[item, item]};
+  const result = vm.runInNewContext(source+'({})', {
+    URL, location:new URL('https://example.tmall.com/category.htm'),
+    document:{querySelector:selector=>selector==='#ice-container' ? shelf : null,
+      querySelectorAll:()=>[item], title:'目标旗舰店', readyState:'complete'},
+  });
+  assert.equal(result.shelf,true);
+  assert.equal(result.itemCount,1);
 });

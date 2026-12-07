@@ -8,8 +8,9 @@ const digits = /^\d{1,30}$/;
 const searchHost = 's.taobao.com';
 const waitMs = 20000;
 
-function shopSearchUrl(keyword) {
-  return 'https://s.taobao.com/search?tab=shop&q=' + encodeURIComponent(keyword);
+function shopSearchUrl(keyword, shopsOnly = true) {
+  return 'https://s.taobao.com/search?' + (shopsOnly ? 'tab=shop&' : '') +
+    'q=' + encodeURIComponent(keyword);
 }
 
 function readUrl(value) {
@@ -59,6 +60,18 @@ export function exactShopMatches(rows, keyword) {
     matches.set(row.shopId, {shopId:row.shopId, name:keyword, url:url.href});
   }
   return [...matches.values()];
+}
+
+export function exactStoreEntries(rows, keyword) {
+  const entries = new Map();
+  for (const row of rows ?? []) {
+    if (row.name !== keyword) continue;
+    const url = readUrl(row.url);
+    const merchant = url?.searchParams.get('appUid');
+    if (url?.hostname === 'store.taobao.com' && url.pathname === '/category.htm' &&
+        merchant && !entries.has(merchant)) entries.set(merchant, url.href);
+  }
+  return [...entries.values()];
 }
 
 function taskKey(instance, container, kind, identity) {
@@ -171,23 +184,26 @@ async function resolveShop(connection, container, intent) {
 async function shopOpen(connection, container, input) {
   const {keyword, shopId} = await resolveShop(connection, container, input);
   const taskId = taskKey(connection.endpoint.instanceId, container.id, 'shop', keyword);
-  const {task, reused} = await openTask(connection, container, taskId, shopSearchUrl(keyword));
+  const {task, reused} = await openTask(connection, container, taskId, shopSearchUrl(keyword, false));
   try {
     const first = await observe(connection, taskId, p => p.loaded && (p.host !== searchHost ||
       (p.keyword === keyword && (p.searchResults || p.empty))), 'TAOBAO_SHOP_SEARCH_NOT_READY');
-    let match;
     if (first.page.host === searchHost) {
-      const matches = exactShopMatches(first.page.shops, keyword);
-      if (matches.length !== 1) throw fail(matches.length ? 'TAOBAO_SHOP_AMBIGUOUS' : 'TAOBAO_SHOP_NOT_FOUND', 'Expected one exact shop result');
-      [match] = matches;
-      if (shopId && match.shopId !== shopId) throw fail('TAOBAO_SHOP_ID_MISMATCH', 'The shop search resolved a different shop ID');
-      await callMailbox(connection, {method:'task.taobao-page', taskId, href:match.url});
+      const entries = exactStoreEntries(first.page.storeEntries, keyword);
+      if (entries.length > 1) throw fail('TAOBAO_SHOP_AMBIGUOUS', 'More than one shop has the requested exact name');
+      const matches = entries.length ? [] : exactShopMatches(first.page.shops, keyword);
+      if (matches.length > 1) throw fail('TAOBAO_SHOP_AMBIGUOUS', 'More than one shop has the requested exact name');
+      const match = matches[0];
+      const href = entries[0] ?? match?.url;
+      if (!href) throw fail('TAOBAO_SHOP_NOT_FOUND', 'The search did not expose an exact shop entry');
+      if (shopId && match && match.shopId !== shopId)
+        throw fail('TAOBAO_SHOP_ID_MISMATCH', 'The shop search resolved a different shop ID');
+      await callMailbox(connection, {method:'task.taobao-page', taskId, href, keyword});
     }
     const {page, response} = await observe(connection, taskId, p => p.host !== searchHost &&
       p.loaded && p.shelf && p.itemCount > 0, 'TAOBAO_SHOP_SHELF_NOT_READY');
-    const observedId = page.followedShopId ?? page.shopId;
+    const observedId = page.followedShopId;
     if (!observedId || (shopId && observedId !== shopId) ||
-        (match && observedId !== match.shopId) ||
         (page.shopId && observedId !== page.shopId))
       throw fail('TAOBAO_SHOP_IDENTITY_UNAVAILABLE', 'Could not confirm the shop identity on the retained tab');
     return {shopId:observedId, shopName:keyword, itemCount:page.itemCount, ...publicPage(response, page, reused)};
