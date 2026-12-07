@@ -186,8 +186,10 @@ async function openResolvedShop(connection, container, {keyword, shopId}) {
   const taskId = taskKey(connection.endpoint.instanceId, container.id, 'shop', keyword);
   const {task, reused} = await openTask(connection, container, taskId, shopSearchUrl(keyword, false));
   try {
-    const first = await observe(connection, taskId, p => p.loaded && (p.host !== searchHost ||
-      (p.keyword === keyword && (p.searchResults || p.empty))), 'TAOBAO_SHOP_SEARCH_NOT_READY');
+    const first = await observe(connection, taskId, p => p.host !== searchHost ||
+      (p.keyword === keyword && (p.storeEntries?.some(entry => entry.name === keyword) ||
+        (p.loaded && (p.searchResults || p.empty)))), 'TAOBAO_SHOP_SEARCH_NOT_READY',
+    {timeout:25000, interval:850});
     if (first.page.host === searchHost) {
       const entries = exactStoreEntries(first.page.storeEntries, keyword);
       if (entries.length > 1) throw fail('TAOBAO_SHOP_AMBIGUOUS', 'More than one shop has the requested exact name');
