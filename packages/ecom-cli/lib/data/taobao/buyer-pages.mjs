@@ -96,8 +96,8 @@ async function openTask(connection, container, taskId, url) {
   return {task, reused:false};
 }
 
-async function observe(connection, taskId, accept, code) {
-  const deadline = Date.now() + waitMs;
+async function observe(connection, taskId, accept, code, {timeout = waitMs, interval = 450} = {}) {
+  const deadline = Date.now() + timeout;
   do {
     try {
       const response = await callMailbox(connection, {method:'task.taobao-page', taskId});
@@ -108,7 +108,7 @@ async function observe(connection, taskId, accept, code) {
     } catch (error) {
       if (!['TASK_PAGE_CHANGED', 'TASK_PAGE_NOT_READY', 'TASK_BUSY'].includes(error.code)) throw error;
     }
-    await pause(450);
+    await pause(interval);
   } while (Date.now() < deadline);
   throw fail(code, 'The expected Taobao page did not become readable');
 }
@@ -124,6 +124,7 @@ async function reportOpenFailure(connection, task, reused, error) {
       'OPERATION_TIMEOUT', 'TASK_PAGE_CHANGED'].includes(error.code)) {
     try {
       await cleanup(connection, task.taskId, task.tabId);
+      error.recovery.cleanup = 'close-requested';
     } catch (cleanupError) {
       error.recovery.cleanupError = cleanupError.code;
     }
@@ -181,8 +182,7 @@ async function resolveShop(connection, container, intent) {
   }
 }
 
-async function shopOpen(connection, container, input) {
-  const {keyword, shopId} = await resolveShop(connection, container, input);
+async function openResolvedShop(connection, container, {keyword, shopId}) {
   const taskId = taskKey(connection.endpoint.instanceId, container.id, 'shop', keyword);
   const {task, reused} = await openTask(connection, container, taskId, shopSearchUrl(keyword, false));
   try {
@@ -201,7 +201,8 @@ async function shopOpen(connection, container, input) {
       await callMailbox(connection, {method:'task.taobao-page', taskId, href, keyword});
     }
     const {page, response} = await observe(connection, taskId, p => p.host !== searchHost &&
-      p.loaded && p.shelf && p.itemCount > 0, 'TAOBAO_SHOP_SHELF_NOT_READY');
+      p.shelf && p.itemCount > 0, 'TAOBAO_SHOP_SHELF_NOT_READY',
+    {timeout:25000, interval:1200});
     const observedId = page.followedShopId;
     if (!observedId || (shopId && observedId !== shopId) ||
         (page.shopId && observedId !== page.shopId))
@@ -209,6 +210,20 @@ async function shopOpen(connection, container, input) {
     return {shopId:observedId, shopName:keyword, itemCount:page.itemCount, ...publicPage(response, page, reused)};
   } catch (error) {
     return reportOpenFailure(connection, task, reused, error);
+  }
+}
+
+async function shopOpen(connection, container, input) {
+  const intent = await resolveShop(connection, container, input);
+  try {
+    return await openResolvedShop(connection, container, intent);
+  } catch (error) {
+    if (error.code !== 'TAOBAO_SHOP_SHELF_NOT_READY' ||
+        error.recovery?.cleanup !== 'close-requested') throw error;
+    // The storefront occasionally mounts an empty shell. Re-enter through
+    // the verified search page once, after the failed tab has been closed.
+    await pause(3000);
+    return openResolvedShop(connection, container, intent);
   }
 }
 

@@ -75,7 +75,6 @@
 #include "content/public/browser/download_manager.h"
 #include "content/public/browser/javascript_dialog_manager.h"
 #include "content/public/browser/navigation_controller.h"
-#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/navigation_handle_user_data.h"
 #include "content/public/browser/render_frame_host.h"
@@ -319,6 +318,57 @@ constexpr char16_t kFillWangdiantongCredentials[] = uR"JS((credentials => {
   });
   fill();
 }))JS";
+
+// Keep redirect identity on the committed document before the storefront
+// replaces its history entry.
+class TaobaoShopNavigation : public content::WebContentsObserver {
+ public:
+  TaobaoShopNavigation(content::WebContents* page, const GURL& source)
+      : content::WebContentsObserver(page), source_(source.GetWithoutRef()) {}
+
+  std::string ShopIdFor(content::RenderFrameHost* frame) const {
+    return frame == document_.AsRenderFrameHostIfValid() ? shop_id_
+                                                          : std::string();
+  }
+
+ private:
+  void DidFinishNavigation(content::NavigationHandle* navigation) override {
+    if (!navigation->IsInPrimaryMainFrame() || !navigation->HasCommitted() ||
+        navigation->IsSameDocument()) {
+      return;
+    }
+    document_ = {};
+    shop_id_.clear();
+    if (navigation->IsErrorPage() || !navigation->GetURL().SchemeIs("https") ||
+        (!navigation->GetURL().DomainIs("taobao.com") &&
+         !navigation->GetURL().DomainIs("tmall.com"))) {
+      return;
+    }
+    const auto& chain = navigation->GetRedirectChain();
+    const auto start = std::ranges::find_if(chain, [&](const GURL& hop) {
+      return hop.GetWithoutRef() == source_;
+    });
+    for (auto hop = start; hop != chain.end(); ++hop) {
+      std::string_view host = hop->host();
+      if (!hop->SchemeIs("https") || !host.starts_with("shop") ||
+          !host.ends_with(".taobao.com")) {
+        continue;
+      }
+      host.remove_prefix(4);
+      host.remove_suffix(11);
+      if (!host.empty() && host.size() <= 30 &&
+          base::ContainsOnlyChars(host, "0123456789")) {
+        shop_id_ = host;
+        document_ = navigation->GetRenderFrameHost()->GetWeakDocumentPtr();
+        return;
+      }
+    }
+  }
+
+  const GURL source_;
+  content::WeakDocumentPtr document_;
+  std::string shop_id_;
+};
 
 // Scope preparation to an explicit container homepage navigation.
 class ShopHomepageLoginSetup
@@ -1563,8 +1613,7 @@ class ShopService final : public base::SupportsUserData::Data,
     std::string failure_reason;
     std::string snapshot_id;
     std::string followed_taobao_shop_id;
-    GURL followed_taobao_shop_url;
-    GURL verified_taobao_shop_url;
+    std::unique_ptr<TaobaoShopNavigation> taobao_shop_navigation;
     content::WeakDocumentPtr snapshot_document;
     content::WeakDocumentPtr snapshot_main_document;
     std::optional<int> snapshot_frame_id;
@@ -2228,6 +2277,11 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     auto args = base::DictValue().Set("href", href).Set("keyword", keyword);
+    if (!href.empty()) {
+      task.taobao_shop_navigation =
+          std::make_unique<TaobaoShopNavigation>(task.page.get(), GURL(href));
+      task.followed_taobao_shop_id.clear();
+    }
     task.busy = true;
     task.script_reply = std::move(reply);
     frame->ExecuteJavaScriptInIsolatedWorld(
@@ -2261,46 +2315,26 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     auto data = std::move(value.GetDict());
     if (const auto* error = data.FindString("error")) {
+      if (followed) {
+        task.taobao_shop_navigation.reset();
+      }
       std::move(reply).Run(TaskError(*error));
       return;
     }
-    if (const auto* started_url = data.FindString("followedShopUrl");
-        followed && started_url) {
-      task.followed_taobao_shop_url = GURL(*started_url);
-      task.followed_taobao_shop_id = Field(data, "followedShopId");
-      task.verified_taobao_shop_url = GURL();
+    if (followed) {
+      if (Field(data, "status") == "started") {
+        task.followed_taobao_shop_id = Field(data, "followedShopId");
+      } else {
+        task.taobao_shop_navigation.reset();
+      }
     }
     if (data.FindBool("shelf").value_or(false) &&
-        task.followed_taobao_shop_url.is_valid()) {
-      const auto& current = frame->GetLastCommittedURL();
-      const auto* entry = task.page->GetController().GetLastCommittedEntry();
-      if (task.verified_taobao_shop_url.is_empty() && entry) {
-        const auto& chain = entry->GetRedirectChain();
-        const auto start = std::ranges::find(
-            chain, task.followed_taobao_shop_url.GetWithoutRef());
-        if (start != chain.end()) {
-          for (auto hop = start; hop != chain.end(); ++hop) {
-            std::string_view host = hop->host();
-            if (!hop->SchemeIs("https") || !host.starts_with("shop") ||
-                !host.ends_with(".taobao.com")) {
-              continue;
-            }
-            host.remove_prefix(4);
-            host.remove_suffix(11);
-            if (host.empty() || host.size() > 30 ||
-                !base::ContainsOnlyChars(host, "0123456789") ||
-                (!task.followed_taobao_shop_id.empty() &&
-                 task.followed_taobao_shop_id != host)) {
-              continue;
-            }
-            task.followed_taobao_shop_id = host;
-            task.verified_taobao_shop_url = current.GetWithoutRef();
-            break;
-          }
-        }
-      }
-      if (task.verified_taobao_shop_url == current.GetWithoutRef()) {
-        data.Set("followedShopId", task.followed_taobao_shop_id);
+        task.taobao_shop_navigation) {
+      const auto shop_id = task.taobao_shop_navigation->ShopIdFor(frame);
+      if (!shop_id.empty() &&
+          (task.followed_taobao_shop_id.empty() ||
+           task.followed_taobao_shop_id == shop_id)) {
+        data.Set("followedShopId", shop_id);
       }
     }
     std::move(reply).Run(TaskReceipt(id, task).Set("result", std::move(data)));
