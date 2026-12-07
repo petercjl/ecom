@@ -34,8 +34,21 @@ inline constexpr char kTaobaoTaskPage[] = R"JS((({href}) => {
     return {status: 'started', followedShopId: destination.hostname.match(/^shop(\d+)/)[1]};
   }
   const shops = [];
+  const shopProducts = [];
   for (const anchor of links) {
     const url = asUrl(anchor.href);
+    if (current.hostname === 's.taobao.com' && url?.hostname === 'store.taobao.com' &&
+        url.pathname === '/category.htm' && shopProducts.length < 40) {
+      const label = anchor.querySelector('[class*="shopNameText"]');
+      const card = anchor.closest('a[class*="CardWrapper"], a[class*="cardWrapper"]') ??
+        anchor.parentElement?.closest('[class*="CardWrapper"], [class*="cardWrapper"]');
+      const item = asUrl(card?.href || card?.querySelector('a[href]')?.href);
+      const name = label?.textContent.trim();
+      const itemId = item?.searchParams.get('id');
+      if (name && name.length <= 240 && item && product(item) && digitId(itemId)) {
+        shopProducts.push({name, itemId, url: item.origin + item.pathname + '?id=' + itemId});
+      }
+    }
     if (!shopLink(url)) continue;
     const named = anchor.querySelector('[class*="shopName"], [class*="ShopName"]');
     const name = (named?.textContent || anchor.getAttribute('title') || anchor.innerText || '')
@@ -49,6 +62,7 @@ inline constexpr char kTaobaoTaskPage[] = R"JS((({href}) => {
   if (current.hostname === 's.taobao.com' && current.pathname === '/search') {
     result.keyword = current.searchParams.get('q');
     result.searchTab = current.searchParams.get('tab');
+    result.shopProducts = shopProducts;
     result.empty = /没有找到|未找到相关|暂无相关|没有相关|没有搜索到/.test(text);
     result.searchResults = shops.length > 0 ||
       !!document.querySelector('[class*="CardWrapper"], [class*="cardWrapper"]');

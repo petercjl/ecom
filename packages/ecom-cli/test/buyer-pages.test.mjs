@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 import {parse} from '../lib/cli.mjs';
 import {buyerPageOptions, exactShopMatches} from '../lib/data/taobao/buyer-pages.mjs';
 
@@ -24,4 +26,24 @@ test('shop matches require exact normalized names and verified shop link IDs', (
   ];
   assert.deepEqual(exactShopMatches(rows,'目标旗舰店'), [{name:'目标旗舰店',shopId:'123',url}]);
   assert.deepEqual(exactShopMatches(rows,'目标'), []);
+});
+
+test('native buyer probe recognizes genuine shop links and distinguishes shelf and login states', () => {
+  const header = fs.readFileSync(new URL('../../../browser/ecom/taobao_task_page.h', import.meta.url), 'utf8');
+  const source = header.match(/R"JS\(([\s\S]+)\)JS"/)[1];
+  const probe = (url, document, href = '') => vm.runInNewContext(source + '(args)', {
+    URL, location:new URL(url), document, args:{href}, setTimeout:callback=>callback(),
+  });
+  let followed = false;
+  const shop = {href:'https://shop123.taobao.com/category.htm', isConnected:true,
+    querySelector:()=>({textContent:'目标旗舰店'}), click:()=>{ followed = true; }};
+  const page = {readyState:'complete', title:'目标旗舰店', body:{innerText:'目标旗舰店'},
+    querySelector:()=>null, querySelectorAll:()=>[shop]};
+  assert.equal(probe('https://s.taobao.com/search?tab=shop&q=目标旗舰店', page).shops[0].shopId,'123');
+  assert.equal(probe('https://s.taobao.com/search?tab=shop&q=目标旗舰店', page,
+    'https://shop124.taobao.com/category.htm').error, 'TAOBAO_SHOP_LINK_CHANGED');
+  assert.equal(probe('https://s.taobao.com/search?tab=shop&q=目标旗舰店', page, shop.href).status,'started');
+  assert.equal(followed,true);
+  assert.equal(probe('https://example.tmall.com/category.htm', page).shelf,false);
+  assert.equal(probe('https://login.taobao.com/member/login.jhtml', page).status,'login');
 });

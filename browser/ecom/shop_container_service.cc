@@ -75,6 +75,7 @@
 #include "content/public/browser/download_manager.h"
 #include "content/public/browser/javascript_dialog_manager.h"
 #include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/navigation_handle_user_data.h"
 #include "content/public/browser/render_frame_host.h"
@@ -2261,14 +2262,20 @@ class ShopService final : public base::SupportsUserData::Data,
       std::move(reply).Run(TaskError(*error));
       return;
     }
-    if (const auto* shop_id = data.FindString("followedShopId")) {
+    if (const auto* shop_id = data.FindString("followedShopId");
+        followed && shop_id) {
       task.followed_taobao_shop_id = *shop_id;
       task.verified_taobao_shop_url = GURL();
     }
     if (data.FindBool("shelf").value_or(false) &&
         !task.followed_taobao_shop_id.empty()) {
       const auto& current = frame->GetLastCommittedURL();
-      if (task.verified_taobao_shop_url.is_empty()) {
+      const auto* entry = task.page->GetController().GetLastCommittedEntry();
+      const std::string expected = "shop" + task.followed_taobao_shop_id + ".taobao.com";
+      if (task.verified_taobao_shop_url.is_empty() && entry &&
+          std::ranges::any_of(entry->GetRedirectChain(), [&](const GURL& hop) {
+            return hop.SchemeIs("https") && hop.host() == expected;
+          })) {
         task.verified_taobao_shop_url = current.GetWithoutRef();
       }
       if (task.verified_taobao_shop_url == current.GetWithoutRef()) {
