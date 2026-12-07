@@ -143,11 +143,13 @@ export async function packageMacos({ sourceApp, output, sourceRevision, sourceRo
   if (git(sourceRoot, ['status', '--porcelain']) || git(sourceRoot, ['rev-parse', 'HEAD']) !== sourceRevision) throw new Error('Source must remain at the clean build revision');
   verifyMacArchitecture(path.join(sourceApp, 'Contents/MacOS/Ecom'));
   fs.mkdirSync(output, { recursive: true, mode: 0o700 });
+  const scratch = path.join(output, 'packaging-scratch');
+  fs.mkdirSync(scratch, { mode: 0o700 });
   const stage = path.join(output, withInstaller ? 'dmg-root' : 'app-stage'); fs.mkdirSync(stage);
   const app = path.join(stage, 'Ecom.app');
   run('/usr/bin/ditto', [sourceApp, app]);
-  retainSimplifiedChinese(app, path.join(output, 'excluded-locales'));
-  await shareHelperResources(app, output, metadata.CFBundleShortVersionString);
+  retainSimplifiedChinese(app, path.join(scratch, 'excluded-locales'));
+  await shareHelperResources(app, scratch, metadata.CFBundleShortVersionString);
   const resources = path.join(app, 'Contents/Frameworks/Ecom Framework.framework/Versions',
                               metadata.CFBundleShortVersionString, 'Resources');
   const locales = fs.readdirSync(resources).filter(name =>
@@ -194,5 +196,10 @@ export async function packageMacos({ sourceApp, output, sourceRevision, sourceRo
   if (fs.statSync(tarball).size > 390_000_000) throw new Error('Payload exceeds npm CLI publication size budget');
   const receipt = { ...manifest, ...installer, tarball: path.basename(tarball), tarballSha256: await sha256(tarball), buildEnvironment: { node: process.version, xcode: run('/usr/bin/xcodebuild', ['-version']).split('\n')[0], sdk: run('/usr/bin/xcrun', ['--sdk', 'macosx', '--show-sdk-version']), argsSha256: await sha256(path.resolve(sourceRoot, '../out/Release_arm64/args_generated.gni')) }, updaterSelfTest: true, localUpdateRecoveryVerified: true, codesignVerified: true, nativeSmokeTest: false, updateRoundTripVerified: false, published: false };
   writeNew(path.join(output, 'release-receipt.json'), JSON.stringify(receipt, null, 2) + '\n');
+  try {
+    fs.rmSync(scratch, { recursive: true });
+  } catch (error) {
+    console.error('Could not remove packaging scratch directory ' + scratch + ': ' + error.message);
+  }
   return { output, payload, app, ...(installer.dmg && { dmg: path.join(output, installer.dmg) }), tarball, receipt };
 }
