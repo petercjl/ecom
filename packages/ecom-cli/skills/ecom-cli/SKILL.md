@@ -101,7 +101,11 @@ Use this branch for ordinary image notes in a specified Xiaohongshu container. T
 
 ## Registered business operations
 
+For 「生意参谋 → 首页 → 店铺概况」, load the [homepage shop overview reference](references/topics/sycm-shop-overview.md). Use the page's statistics date for the ranking and monthly figures and retain the scorecard's own date and all three platform responses.
+
 For 「万相台 AI 无界 → 洞察 → 流量解析 → 市场数据趋势」 and one search term, load the [keyword market trend reference](references/topics/alimama-keyword-trend.md). Use the requested date window, or the past 30 days when omitted. Report coverage for every returned category.
+
+For 「生意参谋 → 服务 → 绩效明细 → 接待明细 → 旺旺咨询明细」, load the [consultation and chat reference](references/topics/sycm-chat-records.md). Use the requested dates, exact customer service Wangwang name when supplied, and caller-selected consultation page cap. Check the returned completion status before reporting coverage.
 
 For ERP order data or the product cost reported with a Wangdiantong order, load [Wangdiantong orders](references/erp/wangdiantong-orders.md). Resolve the ERP container, preserve the payment-time filters, and report the order and line cost fields with their documented scope.
 

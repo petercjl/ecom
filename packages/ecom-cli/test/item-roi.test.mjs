@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import ExcelJS from '@excel.js/exceljs';
 import {createItemRoiReport,itemRoiCatalog,parseItemRoiWorkbook,readItemRoiReport,cleanupItemRoiReport} from '../lib/data/taobao/item-roi.mjs';
 import {main,parse} from '../lib/cli.mjs';
+import {saveWorkbook} from '../lib/data/taobao/item-report-files.mjs';
 
 test('product ROI catalog pins the instance and container and returns public report options', async () => {
   const container = {id:'account-a', name:'Example'};
@@ -98,8 +104,8 @@ test('ROI create submits an all-product report, read follows generation, and cle
       assert.equal(config.credentials,'omit');
       return new Response(Buffer.from('xlsx'));
     },
-    parseWorkbook:async (buffer, scope) => {
-      assert.equal(buffer.toString(),'xlsx');
+    parseWorkbook:async (file, scope) => {
+      assert.equal(await fs.readFile(file,'utf8'),'xlsx');
       assert.deepEqual(scope,{startDate:date,endDate:date,itemIds:[],shopName:'Example'});
       return {rows:[['1']],rowCount:1};
     },
@@ -219,7 +225,7 @@ test('item overall decoder validates date ranges without changing platform perio
 });
 
 
-test('item table reads validate export status and confirm deletion in the originating dataset', async () => {
+test('item table reads validate export status and confirm deletion in the originating dataset', async t => {
   const container = {id:'shop-id',name:'Example'};
   const date = '2026-11-30';
   const reportId = '42';
@@ -271,9 +277,9 @@ test('item table reads validate export status and confirm deletion in the origin
         httpStatus:200,data:{code:200,data}};
     },
     fetch:async()=>new Response(await workbook.xlsx.writeBuffer()),
-    parseWorkbook:async (buffer,scope)=>{
+    parseWorkbook:async (buffer,scope,onRow)=>{
       assert.deepEqual(scope.fieldNames,['商品ID','一级流量来源','二级流量来源','三级流量来源']);
-      return parseItemRoiWorkbook(buffer,scope);
+      return parseItemRoiWorkbook(buffer,scope,onRow);
     },
   };
   const result = await readItemRoiReport(options,deps,true);
@@ -312,9 +318,102 @@ test('item table reads validate export status and confirm deletion in the origin
   sheet.getRow(2).values = row;
   assert.deepEqual(await statuses(),{dataStatus:'data',rowCount:1,placeholderRows:0,rows:[row]});
   assert.equal(previewCalls,callsBeforeData);
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),'ecom-report-test-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const xlsx = path.join(dir,'report.xlsx');
+  const out = path.join(dir,'report.json');
+  const source = await workbook.xlsx.writeBuffer();
+  let downloads = 0;
+  const fetch = async()=>{downloads++;return new Response(source);};
+  const both = await readItemRoiReport({...options,out,'xlsx-out':xlsx},{...deps,fetch},true);
+  assert.equal(downloads,1);
+  assert.deepEqual(await fs.readFile(xlsx),source);
+  assert.equal(both.xlsxOutput.path,await fs.realpath(xlsx));
+  assert.deepEqual(JSON.parse(await fs.readFile(out,'utf8')).rows,[row]);
+  assert.equal(both.rows,undefined);
+  await assert.rejects(readItemRoiReport({...options,out,'xlsx-out':xlsx},{...deps,fetch},true),{code:'OUTPUT_EXISTS'});
+  assert.equal(downloads,1);
+  const excelOnly = await readItemRoiReport({...options,'xlsx-out':path.join(dir,'raw.xlsx')},
+    {...deps,fetch,parseWorkbook:()=>assert.fail('Excel-only must not parse data')},true);
+  assert.equal(downloads,2);
+  assert.equal(excelOnly.xlsxOutput.bytes,source.length);
+  let receipt;
+  const recovered = path.join(dir,'recovered.json');
+  await assert.rejects(readItemRoiReport({...options,out:recovered},{...deps,fetch,parseWorkbook:async()=>{
+    throw Error('conversion interrupted');
+  }},true),error=>{
+    receipt=error.recovery.receipt;
+    t.after(()=>fs.rm(path.dirname(receipt),{recursive:true,force:true}));
+    assert.equal(error.code,'REPORT_OUTPUT_FAILED');
+    return true;
+  });
+  const offline = spawnSync(process.execPath,[fileURLToPath(new URL('../bin/ecom-cli.mjs',import.meta.url)),'sycm','item-report','read',
+    '--from-receipt',receipt,'--out',recovered,'--json'],{encoding:'utf8'});
+  assert.equal(offline.status,0,offline.stdout||offline.stderr);
+  assert.deepEqual(JSON.parse(await fs.readFile(recovered,'utf8')).rows,[row]);
+  assert.equal(downloads,3);
+  await fs.appendFile(path.join(path.dirname(receipt),'source.xlsx'),'corrupt');
+  await assert.rejects(readItemRoiReport({'from-receipt':receipt,out:path.join(dir,'corrupt.json'),
+    reportCommand:'item-report'},{},true),{code:'REPORT_RECEIPT_INVALID'});
   await assert.rejects(cleanupItemRoiReport({...options,dataset:'traffic-audience'},deps,true),{code:'REPORT_MISMATCH'});
   assert.equal(deleted,false);
   assert.equal((await cleanupItemRoiReport(options,deps,true)).temporaryReportDeleted,true);
+});
+
+test('streamed workbook decoding preserves Chinese characters across XML chunk boundaries',async()=>{
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet('data');
+  const date = '2026-12-04';
+  sheet.addRow(['统计日期','店铺名称','商品ID','商品名称']);
+  const rows = Array.from({length:8},(_,index)=>[date,'样例店',String(100+index),
+    String(index)+'家具甲乙丙丁'.repeat(3000)]);
+  sheet.addRows(rows);
+  const result = await parseItemRoiWorkbook(await workbook.xlsx.writeBuffer(),{
+    startDate:date,endDate:date,shopName:'样例店',itemIds:[],
+  });
+  assert.equal(result.rowCount,rows.length);
+  for (let index=0;index<rows.length;index++) {
+    assert.ok(result.rows[index][3]===rows[index][3],'A product name changed during UTF-8 decoding');
+  }
+});
+
+test('streamed report conversion retains all rows at the former 100,000-row threshold',async t=>{
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),'ecom-report-rows-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const file = path.join(dir,'rows.xlsx');
+  const date = '2026-12-04';
+  const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({filename:file,useSharedStrings:true});
+  const sheet = workbook.addWorksheet('data');
+  sheet.addRow(['统计日期','店铺名称','商品ID','访客数','支付金额']).commit();
+  for (let index=0;index<100_000;index++) sheet.addRow([date,'样例店','1234',0,null]).commit();
+  await workbook.commit();
+  let count = 0;
+  const result = await parseItemRoiWorkbook(file,{startDate:date,endDate:date,shopName:'样例店',itemIds:[]},async row=>{
+    if (++count===100_000) assert.deepEqual(row,[date,'样例店','1234',0,null]);
+  });
+  assert.equal(result.rowCount,100_000);
+  assert.equal(count,100_000);
+  assert.deepEqual(result.rows,[]);
+  assert.equal(result.completeness,'unverified');
+  assert.equal(result.partial,true);
+});
+
+test('workbook download spools bytes beyond the former 64 MiB cap',async t=>{
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(),'ecom-report-bytes-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const file = path.join(dir,'source.xlsx');
+  const chunk = new Uint8Array(1024*1024);
+  let remaining = 65;
+  const body = new ReadableStream({
+    pull(controller) {
+      if (remaining-- > 0) controller.enqueue(chunk);
+      else controller.close();
+    },
+  });
+  const result = await saveWorkbook(body,file);
+  assert.equal(result.bytes,65*1024*1024);
+  assert.equal((await fs.stat(file)).size,result.bytes);
+  assert.match(result.sha256,/^[a-f0-9]{64}$/);
 });
 
 

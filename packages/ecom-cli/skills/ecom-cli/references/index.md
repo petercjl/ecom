@@ -2,6 +2,8 @@
 
 - [First install Ecom from npm](topics/browser-install.md) for an explicit browser installation request.
 - [Shop web tasks](topics/shop-tasks.md) for popup tab membership, target selection, iframe discovery and operation, webpage dialogs, snapshots, click blockers, query and element waiting, task download tracking, toolbar reminders, tab location and takeover, and completion in a selected shop container.
+- [生意参谋首页店铺概况](topics/sycm-shop-overview.md) for shop ranking, monthly target progress, ranking history and experience scores.
+- [生意参谋旺旺咨询明细与聊天记录](topics/sycm-chat-records.md) for dated consultation pages and their original chat messages.
 - [Fetch daily item ROI from Shengyicanmou](queries/sycm-item-roi.md) for specific products or all products.
 - [Fetch overall item performance from Shengyicanmou](queries/sycm-item-overall.md) for item traffic, orders, payment, refunds and conversion.
 - [Fetch other product tables from Shengyicanmou](queries/sycm-item-tables.md) for SKU, bundle, traffic, refund, and competing-shop reports.

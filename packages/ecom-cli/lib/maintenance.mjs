@@ -49,7 +49,7 @@ function workbookModules(base) {
     const manifest = JSON.parse(fs.readFileSync(path.join(source,'package.json'),'utf8'));
     for (const child of Object.keys(manifest.dependencies ?? {})) collect(source,child);
   }
-  if (pkg.dependencies?.['@excel.js/exceljs']) collect(base,'@excel.js/exceljs');
+  for (const name of ['@excel.js/exceljs','yauzl']) if (pkg.dependencies?.[name]) collect(base,name);
   return files;
 }
 

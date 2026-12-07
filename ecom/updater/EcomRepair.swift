@@ -50,8 +50,6 @@ struct EcomRepair {
                         "当前 Ecom 使用独立数据目录")
         }
         let parent = bundle.deletingLastPathComponent()
-        try require(!(try FileManager.default.contentsOfDirectory(atPath: parent.path))
-            .contains(where: { $0.hasPrefix(".ecom-stage-") }), "已有 Ecom 更新正在进行")
         let lockPath = bundle.path + ".update-lock"
         let fd = open(lockPath, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
         try require(fd >= 0, "不能打开 Ecom 更新锁")
@@ -59,9 +57,12 @@ struct EcomRepair {
         if flock(fd, LOCK_EX | LOCK_NB) != 0 {
             let holders = try run("/usr/sbin/lsof", ["-t", lockPath])
                 .split(whereSeparator: \.isWhitespace).compactMap { pid_t($0) }
-            let matches = try Set(holders).filter { try isOldUpdater($0, updater: updater) }
+            let matches = try Set(holders).compactMap { pid in
+                try oldUpdaterOwner(pid, updater: updater).map { (pid: pid, owner: $0) }
+            }
             try require(matches.count == 1, "更新助手身份不明确")
-            let oldUpdater = matches.first!
+            let oldUpdater = matches[0]
+            try verifyTakeover(owner: oldUpdater.owner, updater: updater, parent: parent)
             let confirm = NSAlert()
             confirm.messageText = "修复 Ecom 更新并安装 \(targetVersion)"
             confirm.informativeText = "修复工具会接管旧更新助手。下载和安装按 Ecom 更新提示确认。"
@@ -69,10 +70,9 @@ struct EcomRepair {
             confirm.addButton(withTitle: "取消")
             NSApp.activate(ignoringOtherApps: true)
             guard confirm.runModal() == .alertFirstButtonReturn else { return false }
-            try require(!(try FileManager.default.contentsOfDirectory(atPath: parent.path))
-                .contains(where: { $0.hasPrefix(".ecom-stage-") }), "已有 Ecom 更新正在进行")
-            try require(try isOldUpdater(oldUpdater, updater: updater), "旧更新助手已变化")
-            try require(!processHasExited(app) && kill(oldUpdater, SIGTERM) == 0, "不能停止旧更新助手")
+            try require(try oldUpdaterOwner(oldUpdater.pid, updater: updater) == oldUpdater.owner, "旧更新助手已变化")
+            try verifyTakeover(owner: oldUpdater.owner, updater: updater, parent: parent)
+            try require(!processHasExited(app) && kill(oldUpdater.pid, SIGTERM) == 0, "不能停止旧更新助手")
             var acquired = false
             for _ in 0..<40 {
                 if flock(fd, LOCK_EX | LOCK_NB) == 0 { acquired = true; break }
@@ -85,12 +85,33 @@ struct EcomRepair {
     }
 
     @MainActor
-    static func isOldUpdater(_ pid: pid_t, updater: Updater) throws -> Bool {
+    static func oldUpdaterOwner(_ pid: pid_t, updater: Updater) throws -> pid_t? {
         let uid = try run("/bin/ps", ["-o", "uid=", "-p", String(pid)]).trimmingCharacters(in: .whitespacesAndNewlines)
         let command = try run("/bin/ps", ["-ww", "-o", "command=", "-p", String(pid)])
         let executable = updater.app.appendingPathComponent("Contents/Helpers/EcomUpdater").path
-        return uid == String(getuid()) &&
-            command.hasPrefix("\(executable) \(updater.app.path) \(updater.owner.processIdentifier) \(updater.profile) ")
+        let prefix = "\(executable) \(updater.app.path) "
+        guard uid == String(getuid()), command.hasPrefix(prefix) else { return nil }
+        let arguments = command.dropFirst(prefix.count)
+        guard let separator = arguments.firstIndex(of: " "),
+              let owner = pid_t(arguments[..<separator]), owner > 1,
+              arguments[arguments.index(after: separator)...].hasPrefix(updater.profile + " ") else {
+            return nil
+        }
+        return owner
+    }
+
+    @MainActor
+    static func verifyTakeover(owner: pid_t, updater: Updater, parent: URL) throws {
+        if owner == updater.owner.processIdentifier { return }
+        try require(kill(owner, 0) == -1 && errno == ESRCH, "另一个 Ecom 实例仍在更新")
+        // A recently staged update may still be replacing the application.
+        let entries = try FileManager.default.contentsOfDirectory(
+            at: parent, includingPropertiesForKeys: [.contentModificationDateKey])
+        for entry in entries where entry.lastPathComponent.hasPrefix(".ecom-stage-") {
+            let modified = try entry.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            try require(modified.map { Date().timeIntervalSince($0) >= 90 } == true,
+                        "上一轮更新刚结束，请稍后再次打开修复工具")
+        }
     }
 
     @MainActor

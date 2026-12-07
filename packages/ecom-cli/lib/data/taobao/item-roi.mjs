@@ -1,8 +1,12 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
-import {exists, fail, writeNew} from '../../common.mjs';
+import {fail} from '../../common.mjs';
 import {callMailbox, discover, readMailbox, requestInConnection, resolveContainer} from '../../browser/session.mjs';
 import {businessResponse} from './sycm.mjs';
+import {createReportWork,indexWorkbook,loadReportReceipt,openReportRows,outputPaths,publishReportJson,publishWorkbook,
+  saveReportReceipt,saveWorkbook} from './item-report-files.mjs';
 
 const origin = 'https://sycm.taobao.com';
 const form = {channelName:'天猫淘宝', dataPlatform:'生意参谋', dataType:'商品', dataDimension:'经营投产比'};
@@ -43,7 +47,7 @@ const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const allStatuses = ['Y','N'];
 const signedHost = 'one-fetch-report.oss-cn-zhangjiakou.aliyuncs.com';
 const timeout = 120000;
-const maxWorkbookBytes = 64 * 1024 * 1024;
+const possibleTruncationRows = 100_000;
 
 function validDate(date) {
   return typeof date === 'string' && datePattern.test(date) &&
@@ -69,6 +73,12 @@ function fullPeriods(dateType, startDate, endDate) {
 export function validateItemRoiOptions(action, options, overall = false) {
   if (options.dataset !== undefined && !Object.hasOwn(itemTables,options.dataset)) {
     throw fail('INVALID_ARGUMENT','Choose a dataset from sycm item-report list');
+  }
+  if (action==='read' && options['from-receipt']) {
+    if (!(options.out||options['xlsx-out']) || ['report-id','container','profile','instance','dataset'].some(key=>options[key]!==undefined)) {
+      throw fail('INVALID_ARGUMENT','Use --from-receipt with --out or --xlsx-out, without live report selectors');
+    }
+    return;
   }
   if (options['filters-json'] !== undefined) filterInput(options);
   const dateType = dateTypeFor(options,overall);
@@ -344,41 +354,35 @@ function definitionFilters(value, meta) {
   throw fail('BUSINESS_RESPONSE_INVALID','Missing saved report filters');
 }
 
-async function downloadReport({read}, reportId, deps) {
+async function downloadReport({read}, reportId, workbook, deps) {
   await read('download', {reportId});
   const now = deps.now ?? Date.now;
   const deadline = now() + timeout;
   while (now() < deadline) {
     const status = await read('queryDownloadUrl', {reportId});
     const flag = String(status?.status ?? '');
-    if (flag === '1' && typeof status.url === 'string') return fetchWorkbook(status.url, deps.fetch ?? fetch);
+    if (flag === '1' && typeof status.url === 'string') return fetchWorkbook(status.url, workbook, deps.fetch ?? fetch);
     if (flag && flag !== '2') throw fail('REPORT_GENERATION_FAILED', 'The platform did not generate the item report');
     await (deps.delay ?? delay)(1500);
   }
   throw fail('REPORT_GENERATION_TIMEOUT', 'The platform has not finished generating the item report');
 }
 
-async function fetchWorkbook(value, fetchImpl) {
+async function fetchWorkbook(value, workbook, fetchImpl) {
   let url;
   try { url = new URL(value); } catch {}
   if (!url || url.origin !== 'https://' + signedHost || url.username || url.password ||
       url.hash || !url.pathname.startsWith('/reports/')) {
     throw fail('UNTRUSTED_REPORT_URL', 'The report file URL is outside the approved platform location');
   }
-  let response;
   try {
-    response = await fetchImpl(url, {redirect:'error',credentials:'omit',signal:AbortSignal.timeout(timeout)});
+    const response = await fetchImpl(url, {redirect:'error',credentials:'omit',signal:AbortSignal.timeout(timeout)});
     if (!response.ok || !response.body) throw Error('download response rejected');
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of response.body) {
-      size += chunk.length;
-      if (size > maxWorkbookBytes) throw fail('REPORT_FILE_TOO_LARGE', 'Split the requested period or product scope and try again');
-      chunks.push(chunk);
-    }
-    return Buffer.concat(chunks, size);
+    return await saveWorkbook(response.body,workbook);
   } catch (error) {
-    if (error.code === 'REPORT_FILE_TOO_LARGE') throw error;
+    if (error.code==='ENOSPC' || error.code==='EDQUOT') {
+      throw fail('REPORT_STORAGE_FULL','Free local disk space before downloading the workbook');
+    }
     throw fail('REPORT_DOWNLOAD_FAILED', 'The platform report file could not be retrieved');
   }
 }
@@ -395,40 +399,70 @@ function cellPeriod(text, dateType) {
   return dates.every(validDate) ? dates : [];
 }
 
-export async function parseItemRoiWorkbook(buffer, expected) {
-  let sheet;
+export async function parseItemRoiWorkbook(source, expected, onRow) {
+  const {default:ExcelJS} = await import('@excel.js/exceljs');
+  let worksheet;
+  const archive = await indexWorkbook(source);
   try {
-    const {default:ExcelJS} = await import('@excel.js/exceljs');
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(buffer);
-    [sheet] = workbook.worksheets;
-  } catch {
-    throw fail('REPORT_WORKBOOK_INVALID', 'Could not parse the platform workbook');
+    const {entries,part} = archive;
+    // Read metadata by name before rows. A ZIP archive can place worksheet XML
+    // before its shared strings, styles or workbook manifest.
+    const reader = new ExcelJS.stream.xlsx.WorkbookReader(undefined,{styles:'cache'});
+    await reader._parseRels(await part('xl/_rels/workbook.xml.rels'));
+    await reader._parseWorkbook(await part('xl/workbook.xml'));
+    if (entries.has('xl/sharedStrings.xml')) {
+      for await (const _ of reader._parseSharedStrings(await part('xl/sharedStrings.xml'))) { /* cached by ExcelJS */ }
+    }
+    if (entries.has('xl/styles.xml')) await reader._parseStyles(await part('xl/styles.xml'));
+    const id = reader.model?.sheets?.[0]?.rId;
+    const target = reader.workbookRels?.find(rel=>rel.Id===id)?.Target;
+    const name = typeof target==='string'
+      ?target.startsWith('/')?target.slice(1):path.posix.join('xl',target):'';
+    const sheetNumber = /^xl\/worksheets\/sheet([0-9]+)\.xml$/.exec(name)?.[1];
+    if (!sheetNumber || !entries.has(name)) throw fail('REPORT_WORKBOOK_INVALID','No worksheet in the platform workbook');
+    worksheet = await part(name);
+    const [{value:sheet}] = reader._parseWorksheet(worksheet,sheetNumber);
+    return await parseReportRows(sheet,expected,onRow);
+  } catch (error) {
+    if (error.code?.startsWith('REPORT_')) throw error;
+    throw fail('REPORT_WORKBOOK_INVALID','Could not parse the platform workbook');
+  } finally {
+    worksheet?.destroy();
+    archive.close();
   }
-  if (!sheet) throw fail('REPORT_WORKBOOK_INVALID', 'No worksheet in the platform workbook');
-  if (sheet.rowCount - 1 >= 100000) {
-    throw fail('REPORT_MAY_BE_TRUNCATED', 'The report reached the known 100,000-row threshold; split the date range or product scope');
-  }
-  const columns = Array.from({length:sheet.columnCount}, (_,i) => sheet.getCell(1,i+1).text.trim());
-  const [dateColumn,shopColumn,itemColumn] = ['统计日期','店铺名称','商品ID'].map(header => columns.indexOf(header));
-  const missingFields = (expected.fieldNames ?? []).filter(name=>!columns.includes(name));
-  if ([dateColumn,shopColumn,itemColumn].includes(-1) || columns.some(column => !column) ||
-      new Set(columns).size !== columns.length || missingFields.length) {
-    throw fail('REPORT_WORKBOOK_INVALID', 'The item report workbook is missing expected unique columns', {
-      diagnostics:{columns,missingFields},
-    });
-  }
+}
+
+async function parseReportRows(sheet, expected, onRow) {
+  let columns, dateColumn, shopColumn, itemColumn;
   const rows = [];
+  const returnedItemIds = new Set();
+  let rowCount = 0;
   let placeholderRows = 0;
+  let lastRow = 0;
   const allowedIds = new Set(expected.itemIds);
-  for (let index=2;index<=sheet.rowCount;index++) {
-    const cells = columns.map((_,offset) => sheet.getCell(index,offset+1));
-    const texts = cells.map(cell => cell.text.trim());
-    if (texts.every(value => !value || value.toUpperCase() === 'NULL')) {
+  const dateType = expected.dateType ?? 'day';
+  for await (const source of sheet) {
+    lastRow = source.number;
+    if (!columns) {
+      columns = Array.from({length:source.cellCount},(_,i)=>source.getCell(i+1).text.trim());
+      [dateColumn,shopColumn,itemColumn] = ['统计日期','店铺名称','商品ID'].map(header=>columns.indexOf(header));
+      const missingFields = (expected.fieldNames??[]).filter(name=>!columns.includes(name));
+      if (source.number!==1 || [dateColumn,shopColumn,itemColumn].includes(-1) ||
+          columns.some(column=>!column) || new Set(columns).size!==columns.length || missingFields.length) {
+        throw fail('REPORT_WORKBOOK_INVALID','The item report workbook is missing expected unique columns',
+          {diagnostics:{columns,missingFields}});
+      }
+      continue;
+    }
+    if (source.cellCount>columns.length) {
+      throw fail('REPORT_WORKBOOK_INVALID','A report row has data outside the declared columns');
+    }
+    const cells = columns.map((_,offset)=>source.getCell(offset+1));
+    const texts = cells.map(cell=>cell.text.trim());
+    if (texts.every(value=>!value || value.toUpperCase()==='NULL')) {
       if (texts.some(Boolean)) placeholderRows++;
       continue;
     }
-    const dateType = expected.dateType ?? 'day';
     const [start,end] = cellPeriod(texts[dateColumn],dateType);
     const item = texts[itemColumn];
     if (!start || start < expected.startDate || end > expected.endDate || start > end ||
@@ -446,12 +480,17 @@ export async function parseItemRoiWorkbook(buffer, expected) {
     });
     row[dateColumn] = dateType === 'day' ? start : texts[dateColumn];
     row[itemColumn] = item;
-    rows.push(row);
+    if (onRow) await onRow(row);
+    else rows.push(row);
+    rowCount++;
+    returnedItemIds.add(item);
   }
+  if (!columns) throw fail('REPORT_WORKBOOK_INVALID','The report worksheet has no header');
   return {
-    columns, rows, rowCount:rows.length, placeholderRows,
-    dataStatus:rows.length ? 'data' : placeholderRows ? 'all-null-placeholder' : 'empty',
-    returnedItemIds:[...new Set(rows.map(row => row[itemColumn]))],
+    columns, rows, rowCount, placeholderRows,
+    dataStatus:rowCount ? 'data' : placeholderRows ? 'all-null-placeholder' : 'empty',
+    returnedItemIds:[...returnedItemIds],
+    ...(lastRow-1>=possibleTruncationRows?{partial:true,completeness:'unverified'}:{}),
   };
 }
 
@@ -493,9 +532,57 @@ async function previewConfirmsEmpty(read, reportId, sourceShopId, columns) {
       normalizeSourceShopId(preview.shopIds[0]) === sourceShopId);
 }
 
+async function deliverItemReport({work,artifact,result,scope}, paths, deps, confirmEmpty) {
+  const {xlsxPath,jsonPath} = paths;
+  let xlsxOutput;
+  try {
+    if (xlsxPath) {
+      (await indexWorkbook(work.workbook)).close();
+      await publishWorkbook(work.workbook,xlsxPath);
+      xlsxOutput = {path:xlsxPath,...artifact};
+    }
+    if (xlsxPath && !jsonPath) return {...result,xlsxOutput};
+    const rowWork = jsonPath?createReportWork():null;
+    try {
+      const sink = rowWork?await openReportRows(rowWork.directory):null;
+      let parsed;
+      try {
+        parsed = await (deps.parseWorkbook??parseItemRoiWorkbook)(work.workbook,scope,sink?.write);
+      } finally {
+        await sink?.close();
+      }
+      const {rows,...summary} = parsed;
+      if (summary.dataStatus==='all-null-placeholder' && await confirmEmpty?.(summary.columns)) {
+        summary.dataStatus = 'empty';
+        summary.placeholderRows = 0;
+      }
+      const output = {...result,...summary};
+      if (jsonPath) await publishReportJson(jsonPath,output,sink.file);
+      return {...output,...(jsonPath?{output:paths.requestedJsonPath}:{rows}),...(xlsxOutput?{xlsxOutput}:{}),
+        ...(summary.partial?{recovery:{receipt:work.receipt,workbook:work.workbook}}:{})};
+    } finally {
+      if (rowWork) await fs.promises.rm(rowWork.directory,{recursive:true,force:true});
+    }
+  } catch (error) {
+    const failure = error.code && !error.syscall
+      ?error:fail('REPORT_OUTPUT_FAILED','Could not save the report output');
+    failure.recovery = {receipt:work.receipt,workbook:work.workbook,...(xlsxOutput?{xlsxOutput}:{})};
+    throw failure;
+  }
+}
+
 export async function readItemRoiReport(options, deps = {}, overall = false) {
   validateItemRoiOptions('read', options, overall);
-  if (options.out && exists(options.out)) throw fail('OUTPUT_EXISTS', 'Choose a new output path for the JSON result');
+  const paths = outputPaths(options);
+  const kind = options.dataset?'table':overall?'overall':'roi';
+  if (options['from-receipt']) {
+    const saved = await loadReportReceipt(options['from-receipt']);
+    const expectedKind = options.reportCommand==='item-report'?'table':kind;
+    if (saved.kind!==expectedKind || (saved.rawOnly && paths.jsonPath)) {
+      throw fail('REPORT_RECEIPT_INVALID','The report receipt is incompatible with this command or output format');
+    }
+    return deliverItemReport(saved,paths,deps);
+  }
   const current = await target(options, deps, overall);
   const reportId = options['report-id'];
   const definition = await reportDefinition(current, reportId, overall);
@@ -504,29 +591,36 @@ export async function readItemRoiReport(options, deps = {}, overall = false) {
     throw fail('REPORT_SHOP_MISMATCH', 'The report does not belong to the selected shop');
   }
   const {startDate,endDate,itemIds} = definition;
-  const fieldScope = overall ? await overallReportFields(current,definition) : null;
-  const data = await (deps.parseWorkbook ?? parseItemRoiWorkbook)(await downloadReport(current, reportId, deps), {
-    startDate,endDate,itemIds,shopName:shop.shopName,
-    ...(fieldScope ? {fieldNames:fieldScope.fieldNames,dateType:definition.dateType} : {}),
-  });
-  const {rows, ...summary} = data;
-  if (current.dataset && summary.dataStatus === 'all-null-placeholder' &&
-      await previewConfirmsEmpty(current.read,reportId,shop.sourceShopId,summary.columns)) {
-    summary.dataStatus = 'empty';
-    summary.placeholderRows = 0;
-  }
+  const rawOnly = paths.xlsxPath && !paths.jsonPath;
+  const fieldScope = overall && !rawOnly ? await overallReportFields(current,definition) : null;
+  const scope = {startDate,endDate,itemIds,shopName:shop.shopName,
+    ...(fieldScope?{fieldNames:fieldScope.fieldNames,dateType:definition.dateType}:{})};
   const result = {
     ok:true, schemaVersion:1, ...current.publicTarget, page:current.page, reportId,
-    requestedPeriod:{startDate,endDate}, requestedItemIds:itemIds, ...summary,
-    ...shop,
+    requestedPeriod:{startDate,endDate}, requestedItemIds:itemIds, ...shop,
     ...(current.dataset ? {dataset:current.dataset,filters:definition.dims} : {}),
-    ...(fieldScope ? {device:fieldScope.device,dateType:definition.dateType} : {}),
+    ...(overall?{dateType:definition.dateType}:{}),
+    ...(fieldScope?{device:fieldScope.device}:{}),
   };
-  if (options.out) {
-    writeNew(options.out,{...result,rows});
-    return {...result,output:options.out};
+  const work = createReportWork();
+  let keep = false;
+  try {
+    const artifact = await downloadReport(current,reportId,work.workbook,deps);
+    keep = true;
+    try {
+      saveReportReceipt(work,{artifact,result,scope,kind,rawOnly:!!rawOnly});
+    } catch {
+      throw fail('REPORT_OUTPUT_FAILED','Could not save the report receipt; the original Excel was retained',
+        {recovery:{workbook:work.workbook}});
+    }
+    const confirmEmpty = current.dataset
+      ?columns=>previewConfirmsEmpty(current.read,reportId,shop.sourceShopId,columns):undefined;
+    const output = await deliverItemReport({work,artifact,result,scope},paths,deps,confirmEmpty);
+    keep = !!output.partial;
+    return output;
+  } finally {
+    if (!keep) await fs.promises.rm(work.directory,{recursive:true,force:true});
   }
-  return {...result,rows};
 }
 
 export async function cleanupItemRoiReport(options, deps = {}, overall = false) {

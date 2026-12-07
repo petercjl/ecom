@@ -25,3 +25,9 @@ Report the rows, unique product count and actual covered dates or periods. Missi
 ## 4. Clean up and deliver
 
 Run `sycm item-overall cleanup --instance INSTANCE --container CONTAINER --report-id REPORT --json` for the temporary report in this run. Verify deletion and retain evidence of any cleanup failure. Deliver the full JSON, grain, terminal, requested and observed period, row count, and cleanup status. Use these Ecom CLI commands throughout the workflow.
+
+### Original Excel and local recovery
+
+Use `--xlsx-out NEW.xlsx` for the original platform workbook, or combine it with `--out NEW.json` to write both files from one download. With `--xlsx-out` alone the CLI skips JSON conversion. With neither output option the CLI keeps the existing inline JSON output. For large JSON results specify `--out` so the CLI writes rows incrementally.
+
+If conversion fails after download, keep the returned workbook and receipt together. Run the same `read` command with `--from-receipt RECEIPT --out NEW.json --json` and omit the live instance, container, report ID, and dataset flags. The CLI verifies the workbook hash and converts it locally. When completeness is unverified, the available JSON includes `partial: true`. Report that status before using the data as a complete result.

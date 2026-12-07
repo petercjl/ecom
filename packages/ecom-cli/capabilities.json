@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "package": "@lumyne/ecom-cli",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "skills": [
     "ecom-cli"
   ],
@@ -1557,11 +1557,11 @@
       }
     },
     "sycm item-roi read": {
-      "description": "Retrieve the complete platform report by ID, validate shop, dates and product scope, and decode all available data as JSON.",
+      "description": "Retrieve one platform workbook and deliver the original Excel file, decoded JSON, or both. Resume from a retained receipt without contacting the platform.",
       "options": {
         "--container": {
           "type": "string",
-          "required": true
+          "description": "Required for a live report read. Omit when resuming a local receipt."
         },
         "--profile": {
           "type": "string"
@@ -1574,15 +1574,23 @@
         },
         "--report-id": {
           "type": "string",
-          "required": true
+          "description": "Required for a live report read. Omit when resuming a local receipt."
         },
         "--out": {
           "type": "string",
           "description": "Optional new local JSON output path; stdout then contains the summary."
+        },
+        "--xlsx-out": {
+          "type": "string",
+          "description": "New path for the original .xlsx. With --out deliver both files from one download. On its own, deliver only Excel."
+        },
+        "--from-receipt": {
+          "type": "string",
+          "description": "Resume a saved operation using its local workbook and receipt. Supply --out or --xlsx-out."
         }
       },
       "sideEffects": "external-write",
-      "authorization": "Triggers report-file generation. Writes a new local JSON file only when requested.",
+      "authorization": "A live read triggers platform report-file generation. A receipt-based read accesses local files. Writes outputs to new paths and retains downloaded originals on conversion failure.",
       "output": {
         "reportId": "Platform report identity",
         "shopName": "Verified Shengyicanmou source shop name",
@@ -1591,7 +1599,10 @@
         "rows": "Row arrays in column order, omitted from stdout with --out",
         "returnedItemIds": "Unique product IDs returned for the requested dates",
         "rowCount": "Verified business rows",
-        "dataStatus": "data, empty, or all-null-placeholder"
+        "dataStatus": "data, empty, or all-null-placeholder",
+        "xlsxOutput": "Optional original Excel path, byte count and SHA-256.",
+        "completeness": "When unverified, partial is true. The available data and local recovery paths are still returned.",
+        "recovery": "Local workbook and receipt paths for resuming without platform access."
       }
     },
     "sycm item-roi cleanup": {
@@ -1800,11 +1811,11 @@
       }
     },
     "sycm item-report read": {
-      "description": "Download and verify the complete 商品 report as JSON.",
+      "description": "Retrieve one platform workbook and deliver the original Excel file, decoded JSON, or both. Resume from a retained receipt without contacting the platform.",
       "options": {
         "--container": {
           "type": "string",
-          "required": true
+          "description": "Required for a live report read. Omit when resuming a local receipt."
         },
         "--profile": {
           "type": "string"
@@ -1817,7 +1828,7 @@
         },
         "--report-id": {
           "type": "string",
-          "required": true
+          "description": "Required for a live report read. Omit when resuming a local receipt."
         },
         "--out": {
           "type": "string",
@@ -1825,7 +1836,6 @@
         },
         "--dataset": {
           "type": "string",
-          "required": true,
           "enum": [
             "sku",
             "bundle",
@@ -1842,11 +1852,20 @@
             "refund-reason",
             "lost-competing-shops",
             "refund-sku"
-          ]
+          ],
+          "description": "Required for a live report read. Omit when resuming a local receipt."
+        },
+        "--xlsx-out": {
+          "type": "string",
+          "description": "New path for the original .xlsx. With --out deliver both files from one download. On its own, deliver only Excel."
+        },
+        "--from-receipt": {
+          "type": "string",
+          "description": "Resume a saved operation using its local workbook and receipt. Supply --out or --xlsx-out."
         }
       },
       "sideEffects": "external-write",
-      "authorization": "Triggers report-file generation. Writes a new local JSON file only when requested.",
+      "authorization": "A live read triggers platform report-file generation. A receipt-based read accesses local files. Writes outputs to new paths and retains downloaded originals on conversion failure.",
       "output": {
         "reportId": "Platform report identity",
         "shopName": "Verified Shengyicanmou source shop name",
@@ -1857,7 +1876,10 @@
         "rowCount": "Verified business rows",
         "dataStatus": "data, empty, or all-null-placeholder. A placeholder-only export becomes empty when the same saved report preview explicitly confirms zero total records.",
         "placeholderRows": "Export placeholder count. Zero for confirmed empty results.",
-        "device": "The platform terminal scope: overall, pc or wireless"
+        "device": "The platform terminal scope: overall, pc or wireless",
+        "xlsxOutput": "Optional original Excel path, byte count and SHA-256.",
+        "completeness": "When unverified, partial is true. The available data and local recovery paths are still returned.",
+        "recovery": "Local workbook and receipt paths for resuming without platform access."
       },
       "requires": {
         "sycmItemTableReportProtocol": 1
@@ -2037,26 +2059,83 @@
       "pageQuery": {
         "pagePath": "达摩盘 → 货品 → 货品洞察 → 打爆路径",
         "pageUrl": "https://dmp.taobao.com/index_new.html#!/items/growup-path",
-        "aliases": ["打爆路径", "竞品成长路径"]
+        "aliases": [
+          "打爆路径",
+          "竞品成长路径"
+        ]
       },
       "options": {
-        "--container": {"type": "string", "required": true},
-        "--item-id": {"type": "string", "required": true},
-        "--anchor-id": {"type": "string", "description": "Override the first eligible owned product selected in the pinned store."},
-        "--days": {"type": "integer", "min": 1, "max": 90, "default": 30},
-        "--start-date": {"type": "string", "format": "YYYY-MM-DD"},
-        "--end-date": {"type": "string", "format": "YYYY-MM-DD"},
-        "--comparison-start-date": {"type": "string", "format": "YYYY-MM-DD"},
-        "--comparison-end-date": {"type": "string", "format": "YYYY-MM-DD"},
-        "--audience-days": {"type": "integer", "enum": [7,15,30,90], "default": 30},
-        "--audience-type": {"type": "string", "enum": ["purchase","browse","favorite","cart","search"], "default": "purchase"},
-        "--profile": {"type": "string"},
-        "--instance": {"type": "string"},
-        "--json": {"type": "boolean"}
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--item-id": {
+          "type": "string",
+          "required": true
+        },
+        "--anchor-id": {
+          "type": "string",
+          "description": "Override the first eligible owned product selected in the pinned store."
+        },
+        "--days": {
+          "type": "integer",
+          "min": 1,
+          "max": 90,
+          "default": 30
+        },
+        "--start-date": {
+          "type": "string",
+          "format": "YYYY-MM-DD"
+        },
+        "--end-date": {
+          "type": "string",
+          "format": "YYYY-MM-DD"
+        },
+        "--comparison-start-date": {
+          "type": "string",
+          "format": "YYYY-MM-DD"
+        },
+        "--comparison-end-date": {
+          "type": "string",
+          "format": "YYYY-MM-DD"
+        },
+        "--audience-days": {
+          "type": "integer",
+          "enum": [
+            7,
+            15,
+            30,
+            90
+          ],
+          "default": 30
+        },
+        "--audience-type": {
+          "type": "string",
+          "enum": [
+            "purchase",
+            "browse",
+            "favorite",
+            "cart",
+            "search"
+          ],
+          "default": "purchase"
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
       },
       "sideEffects": "none",
       "authorization": "Reads fixed, registered DMP endpoints in the named store container. Credentials stay in Ecom; platform verification stops the batch.",
-      "requires": {"businessReadProtocol": 1, "dmpGrowthRoutes": "compiled DMP growth and audience operations"},
+      "requires": {
+        "businessReadProtocol": 1,
+        "dmpGrowthRoutes": "compiled DMP growth and audience operations"
+      },
       "output": {
         "status": "complete, partial, or unavailable",
         "periods": "Growth dates, comparison dates, and an independently requested rolling audience window",
@@ -2068,21 +2147,61 @@
       "pageQuery": {
         "pagePath": "万相台AI无界 → 洞察 → 流量解析 → 市场数据趋势",
         "pageUrl": "https://one.alimama.com/index.html#!/insight/search/traffic-analysis/index",
-        "aliases": ["万相台关键词市场趋势", "流量解析市场数据趋势"]
+        "aliases": [
+          "万相台关键词市场趋势",
+          "流量解析市场数据趋势"
+        ]
       },
       "options": {
-        "--container": {"type": "string", "required": true},
-        "--keyword": {"type": "string", "required": true},
-        "--period": {"type": "string", "enum": ["yesterday", "7d", "14d", "30d", "1y", "13m"], "default": "30d"},
-        "--start-date": {"type": "string", "format": "YYYY-MM-DD", "description": "Inclusive custom start date in Asia/Shanghai. Supply with --end-date in place of --period."},
-        "--end-date": {"type": "string", "format": "YYYY-MM-DD", "description": "Inclusive custom end date in Asia/Shanghai, through yesterday."},
-        "--profile": {"type": "string"},
-        "--instance": {"type": "string"},
-        "--json": {"type": "boolean"}
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--keyword": {
+          "type": "string",
+          "required": true
+        },
+        "--period": {
+          "type": "string",
+          "enum": [
+            "yesterday",
+            "7d",
+            "14d",
+            "30d",
+            "1y",
+            "13m"
+          ],
+          "default": "30d"
+        },
+        "--start-date": {
+          "type": "string",
+          "format": "YYYY-MM-DD",
+          "description": "Inclusive custom start date in Asia/Shanghai. Supply with --end-date in place of --period."
+        },
+        "--end-date": {
+          "type": "string",
+          "format": "YYYY-MM-DD",
+          "description": "Inclusive custom end date in Asia/Shanghai, through yesterday."
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
       },
       "sideEffects": "none",
       "authorization": "Reads fixed Alimama modules with the existing session of the selected container.",
-      "requires": {"businessReadProtocol": 1, "registeredModules": [1571, 1541]},
+      "requires": {
+        "businessReadProtocol": 1,
+        "registeredModules": [
+          1571,
+          1541
+        ]
+      },
       "output": {
         "period": "Actual inclusive query bounds in Asia/Shanghai",
         "status": "complete, partial or empty",
@@ -2090,26 +2209,142 @@
         "results": "One entry per returned category with daily values under their original platform keys and the complete raw trend response"
       }
     },
+    "sycm chat-records": {
+      "description": "Read Shengyicanmou Wangwang consultation pages and each consultation's chat messages.",
+      "pageQuery": {
+        "pagePath": "生意参谋 → 服务 → 绩效明细 → 接待明细 → 旺旺咨询明细",
+        "pageUrl": "https://sycm.taobao.com/qos/service/frame/performance/detail/new#/detail",
+        "aliases": [
+          "旺旺咨询明细",
+          "旺旺聊天记录",
+          "客服聊天记录"
+        ]
+      },
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--start-date": {
+          "type": "string",
+          "format": "YYYY-MM-DD",
+          "required": true
+        },
+        "--end-date": {
+          "type": "string",
+          "format": "YYYY-MM-DD",
+          "required": true
+        },
+        "--account-nick": {
+          "type": "string",
+          "description": "Exact customer service Wangwang name in the site's account picker. Defaults to all accounts."
+        },
+        "--pages": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Maximum consultation pages, 10 rows per page. Defaults to all pages. Every selected chat is read to completion."
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Reads fixed Shengyicanmou JSON GET endpoints using the named shop container. Requests are sequential with a random 300–500 ms delay between them.",
+      "output": {
+        "status": "complete for the requested scope, or partial with the failure position and collected pages",
+        "period": "Inclusive calendar dates in Asia/Shanghai",
+        "totalConsultations": "Platform consultation count over the full filter, regardless of the list page cap",
+        "listPages": "Original consultation responses with page and operation IDs",
+        "chats": "Indexed by consultation list page and zero-based row index, with original message responses and counts"
+      }
+    },
+    "sycm shop-overview": {
+      "description": "Read the three source responses for the Shengyicanmou homepage shop overview card.",
+      "pageQuery": {
+        "pagePath": "生意参谋 → 首页 → 店铺概况",
+        "pageUrl": "https://sycm.taobao.com/portal/home.htm",
+        "aliases": [
+          "生意参谋首页店铺概况",
+          "生意参谋首页-店铺概况"
+        ]
+      },
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--date": {
+          "type": "string",
+          "format": "YYYY-MM-DD",
+          "required": true,
+          "description": "The homepage statistics date for monthly overview and trend. The scorecard returns its own latest date."
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "none",
+      "authorization": "Reads three same-origin GET endpoints using the existing session of the pinned container. No tabs are opened or activated.",
+      "output": {
+        "requestedDate": "Date sent to the overview and trend in Asia/Shanghai",
+        "responses": "monthlyOverview, monthlyTrend and experienceScorecard. Each contains request metadata, operation ID, HTTP status and the complete native-redacted platform JSON envelope."
+      }
+    },
     "sycm item-loss": {
       "description": "Read the last seven completed days of 商品360 jump-loss destination rankings and detail-module metrics for one owned Taobao/Tmall product.",
       "pageQuery": {
         "pagePath": "生意参谋 → 商品 → 商品360 → 跳失去向分析",
-        "aliases": ["商品流失情况", "商品详情页流失", "跳失去向", "详情模块跳失"],
+        "aliases": [
+          "商品流失情况",
+          "商品详情页流失",
+          "跳失去向",
+          "详情模块跳失"
+        ],
         "relatedPagePath": "生意参谋 → 商品 → 商品360 → 商品详情",
         "dateType": "recent7",
         "timeZone": "Asia/Shanghai"
       },
       "options": {
-        "--container": {"type": "string", "required": true},
-        "--item-id": {"type": "string", "required": true, "format": "positive decimal product ID"},
-        "--profile": {"type": "string"},
-        "--instance": {"type": "string"},
-        "--recover-login": {"type": "boolean", "description": "Authorize the existing Ecom desktop sign-in flow if the first Sycm read needs it."},
-        "--json": {"type": "boolean"}
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--item-id": {
+          "type": "string",
+          "required": true,
+          "format": "positive decimal product ID"
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--recover-login": {
+          "type": "boolean",
+          "description": "Authorize the existing Ecom desktop sign-in flow if the first Sycm read needs it."
+        },
+        "--json": {
+          "type": "boolean"
+        }
       },
       "sideEffects": "none",
       "authorization": "Read two registered Sycm endpoints in one selected shop. Optional sign-in recovery may open the selected shop.",
-      "requires": {"businessReadProtocol": 1},
+      "requires": {
+        "businessReadProtocol": 1
+      },
       "output": {
         "status": "complete or partial if the platform blocks a destination group",
         "period": "Seven inclusive calendar dates ending yesterday in Asia/Shanghai",
@@ -2118,11 +2353,11 @@
       }
     },
     "sycm item-overall read": {
-      "description": "Get and validate the full 商品-整体 data file as JSON.",
+      "description": "Retrieve one platform workbook and deliver the original Excel file, decoded JSON, or both. Resume from a retained receipt without contacting the platform.",
       "options": {
         "--container": {
           "type": "string",
-          "required": true
+          "description": "Required for a live report read. Omit when resuming a local receipt."
         },
         "--profile": {
           "type": "string"
@@ -2135,15 +2370,23 @@
         },
         "--report-id": {
           "type": "string",
-          "required": true
+          "description": "Required for a live report read. Omit when resuming a local receipt."
         },
         "--out": {
           "type": "string",
           "description": "Optional new local JSON output path; stdout then contains the summary."
+        },
+        "--xlsx-out": {
+          "type": "string",
+          "description": "New path for the original .xlsx. With --out deliver both files from one download. On its own, deliver only Excel."
+        },
+        "--from-receipt": {
+          "type": "string",
+          "description": "Resume a saved operation using its local workbook and receipt. Supply --out or --xlsx-out."
         }
       },
       "sideEffects": "external-write",
-      "authorization": "Triggers report-file generation. Writes a new local JSON file only when requested.",
+      "authorization": "A live read triggers platform report-file generation. A receipt-based read accesses local files. Writes outputs to new paths and retains downloaded originals on conversion failure.",
       "output": {
         "reportId": "Platform report identity",
         "shopName": "Verified Shengyicanmou source shop name",
@@ -2153,7 +2396,10 @@
         "returnedItemIds": "Unique product IDs returned for the requested dates",
         "rowCount": "Verified business rows",
         "dataStatus": "data, empty, or all-null-placeholder",
-        "device": "The platform terminal scope: overall, pc or wireless"
+        "device": "The platform terminal scope: overall, pc or wireless",
+        "xlsxOutput": "Optional original Excel path, byte count and SHA-256.",
+        "completeness": "When unverified, partial is true. The available data and local recovery paths are still returned.",
+        "recovery": "Local workbook and receipt paths for resuming without platform access."
       },
       "requires": {
         "sycmItemOverallReportProtocol": 1
