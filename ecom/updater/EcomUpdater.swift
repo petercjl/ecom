@@ -2,9 +2,7 @@
 // Standalone macOS helper; it uses no Node runtime or browser credentials.
 import AppKit
 import CryptoKit
-import CoreFoundation
 import Darwin
-import MachO
 
 enum UpdateFailure: Error { case invalid(String) }
 func processHasExited(_ process: NSRunningApplication) -> Bool {
@@ -131,8 +129,7 @@ func run(_ executable: String, _ arguments: [String], output: URL? = nil) throws
     return String(data: data, encoding: .utf8) ?? ""
 }
 func verifyArm64(_ executable: URL) throws {
-    let architectures = CFBundleCopyExecutableArchitecturesForURL(executable as CFURL) as? [NSNumber]
-    try require(architectures?.contains(NSNumber(value: CPU_TYPE_ARM64)) == true, "arm64 executable")
+    try run("/usr/bin/lipo", [executable.path, "-verify_arch", "arm64"])
 }
 func knownInstalledPackage(_ name: String) -> Bool {
     ["@petercjl/ecom-macos-arm64", "@lumyne/ecom-macos-arm64"].contains(name)
