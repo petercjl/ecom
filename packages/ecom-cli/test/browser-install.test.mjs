@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
+import {createHash,generateKeyPairSync,sign} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -74,6 +74,16 @@ test('macOS installer accepts the native release signature and rejects changed s
     releaseSignature:'qp8ur+vQoAOcHhr9sK3CwHhXofrxo7oJNAkRw39Nz+Qrn0wuul15fC6cAysrnwlk7xQnMxUElvf3OZFQmuUCAA==',
   };
   assert.doesNotThrow(()=>verifyMacManifest(record));
+  const {privateKey,publicKey} = generateKeyPairSync('ed25519');
+  const fixtureKey = publicKey.export({type:'spki',format:'der'}).subarray(-32).toString('base64');
+  const formal = {...record,signing:'developer-id',notarized:true,updatePublicKey:fixtureKey};
+  const body = ['Ecom macOS update v1',formal.schemaVersion,formal.updateProtocol,formal.packageName,
+    formal.version,formal.channel,formal.platform,formal.arch,formal.bundleId,formal.appName,formal.signing,
+    formal.notarized,formal.updatePublicKey,formal.sourceRevision,formal.archive,formal.archiveSha256,formal.archiveBytes];
+  formal.releaseSignature = sign(null,Buffer.from(body.join('\0')),privateKey).toString('base64');
+  assert.doesNotThrow(()=>verifyMacManifest(formal,fixtureKey));
+  assert.throws(()=>verifyMacManifest({...formal,notarized:false},fixtureKey),{code:'BROWSER_PAYLOAD_INVALID'});
+  assert.throws(()=>verifyMacManifest({...formal,signing:'ad-hoc',notarized:false},fixtureKey),{code:'BROWSER_PAYLOAD_INVALID'});
   assert.throws(()=>verifyMacManifest({...record,archiveBytes:record.archiveBytes+1}),{code:'BROWSER_PAYLOAD_INVALID'});
 });
 

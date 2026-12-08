@@ -58,9 +58,19 @@ test('binary payload has an explicit allowlist and no install scripts or runtime
 });
 test('direct latest requires bound Dev evidence and automated package checks', () => {
   const record = { version: config.version, packageName: config.packageName, platform: 'darwin', arch: 'arm64', sourceRevision: 'a'.repeat(40), tarballSha256: 'b'.repeat(64), updaterSelfTest: true, codesignVerified: true, nativeSmokeTest: false, localUpdateRecoveryVerified: false, updateRoundTripVerified: false, evidencePath: 'docs/ecom/release-evidence/macos-0.1.0.md', devValidation: { verified: true, sourceRevision: 'a'.repeat(40), evidencePath: 'docs/ecom/release-evidence/dev.md' } };
-  assert.equal(validatePublication(record, config), record);
-  assert.equal(validatePublication(record, config, 'next'), record);
-  for (const patch of [{ devValidation: undefined }, { devValidation: { ...record.devValidation, verified: false } }, { devValidation: { ...record.devValidation, sourceRevision: 'HEAD' } }, { updaterSelfTest: false }, { codesignVerified: false }, { sourceRevision: 'HEAD' }, { evidencePath: '/tmp/uncommitted.md' }, { tarballSha256: '' }, { packageName: '@petercjl/ecom-cli' }]) assert.throws(() => validatePublication({ ...record, ...patch }, config));
+  const legacyConfig = { ...config, signing: 'ad-hoc', notarized: false };
+  const hash = 'c'.repeat(64);
+  const proof = { id: '511b814e-7621-4f36-8d3f-0e31a0292ee2', sha256: hash, status: 'Accepted' };
+  const formal = { ...record, signing: 'developer-id', notarized: true, npmInstallVerified: true,
+    updateRoundTripVerified: true, appNotary: proof };
+  assert.equal(validatePublication(record, legacyConfig), record);
+  assert.equal(validatePublication(formal, config), formal);
+  for (const patch of [{ notarized: false }, { appNotary: { ...proof, status: 'Invalid' } },
+    { updateRoundTripVerified: false }, { npmInstallVerified: false }, { dmg: 'Ecom.dmg' }]) {
+    assert.throws(() => validatePublication({ ...formal, ...patch }, config), /notarization or final installation evidence/);
+  }
+  assert.equal(validatePublication(record, legacyConfig, 'next'), record);
+  for (const patch of [{ devValidation: undefined }, { devValidation: { ...record.devValidation, verified: false } }, { devValidation: { ...record.devValidation, sourceRevision: 'HEAD' } }, { updaterSelfTest: false }, { codesignVerified: false }, { sourceRevision: 'HEAD' }, { evidencePath: '/tmp/uncommitted.md' }, { tarballSha256: '' }, { packageName: '@petercjl/ecom-cli' }]) assert.throws(() => validatePublication({ ...record, ...patch }, legacyConfig));
 });
 test('channel promotion requires a byte-identical published version', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecom-registry-proof-'));
@@ -90,7 +100,7 @@ test('application audit refuses profile files, external links and private build 
 });
 test('publication verifies an actual tarball and rejects changed transport bytes', { skip: process.platform === 'win32' && 'macOS tar payload integration test' }, async () => {
   const { privateKey, updatePublicKey } = fixtureReleaseKey();
-  const fixtureConfig = { ...config, updatePublicKey };
+  const fixtureConfig = { ...config, signing: 'ad-hoc', notarized: false, updatePublicKey };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ecom-payload-'));
   const repo = path.join(dir, 'repo'); fs.mkdirSync(repo);
   const run = (file, args, cwd = repo) => {

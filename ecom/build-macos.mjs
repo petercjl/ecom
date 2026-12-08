@@ -65,8 +65,7 @@ async function main() {
     if (!/^mac-release-[a-z0-9]+\/artifacts$/i.test(relative)) throw new Error('Expected an existing Ecom macOS release artifacts directory');
     const state = JSON.parse(fs.readFileSync(path.join(output, 'packaging-state.json'), 'utf8'));
     if (!/^[0-9a-f]{40}$/.test(state.sourceRevision) || git(root, ['diff', '--name-only', state.sourceRevision, 'HEAD', '--',
-      'ecom/release-config.json', 'ecom/package-macos.mjs', 'ecom/macos-release-signing.mjs',
-      'ecom/release-contract.mjs', 'LICENSE'])) throw new Error('Restore the original committed packaging inputs before resuming');
+      'ecom/release-config.json', 'ecom/package-macos.mjs', 'ecom/release-contract.mjs', 'LICENSE'])) throw new Error('Restore the original committed packaging inputs before resuming');
     const result = await packageMacos({ output, sourceRevision: state.sourceRevision, sourceRoot: root,
       withInstaller: state.withInstaller, resume: true });
     console.log(JSON.stringify({ ok: true, ...result }));

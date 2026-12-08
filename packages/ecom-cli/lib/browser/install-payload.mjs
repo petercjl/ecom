@@ -136,7 +136,9 @@ function validateManifest(manifest, target, version) {
 
 export function verifyMacManifest(manifest, key = macReleaseKey) {
   valid(manifest.appName === 'Ecom.app' && manifest.bundleId === 'app.ecom.browser' &&
-    manifest.archive === 'Ecom.tar.xz' && manifest.signing === 'ad-hoc' && manifest.notarized === false &&
+    manifest.archive === 'Ecom.tar.xz' &&
+    (manifest.signing === 'ad-hoc' && manifest.notarized === false ||
+     manifest.signing === 'developer-id' && manifest.notarized === true) &&
     manifest.updatePublicKey === key && /^[A-Za-z0-9+/]{86}==$/.test(manifest.releaseSignature),
   'Invalid signed Ecom application manifest');
   const der = Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),Buffer.from(key,'base64')]);

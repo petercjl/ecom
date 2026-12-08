@@ -10,6 +10,8 @@ import {acquireBrowserPayload,macReleaseKey,sha256File} from './install-payload.
 
 const run = promisify(execFile);
 const quiet = {windowsHide:true,timeout:60000,maxBuffer:4_000_000};
+const macDeveloperID = 'anchor apple generic and certificate leaf[subject.OU] = "7HP2DK4V7U" and ' +
+  'certificate leaf[field.1.2.840.113635.100.6.1.13] exists';
 const nativeVersion = /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/;
 
 function windowsPowerShell(script, environment, timeout) {
@@ -81,7 +83,20 @@ async function validateMacBundle(bundle, manifest) {
       info.EcomUpdatePublicKey !== macReleaseKey || info.EcomUpdateTestSeed === true) {
     throw new Error('Application identity differs from release manifest');
   }
-  await run('/usr/bin/codesign',['--verify','--deep','--strict',root],quiet);
+  const formal = manifest.signing === 'developer-id';
+  if (formal && (manifest.notarized !== true || info.EcomReleaseSigning !== manifest.signing)) {
+    throw new Error('Application signing policy differs from release manifest');
+  }
+  await run('/usr/bin/codesign',['--verify','--deep','--strict',...(formal ? ['-R='+macDeveloperID] : []),root],quiet);
+  if (formal) {
+    const ticket = await fs.promises.lstat(path.join(root,'Contents','CodeResources'));
+    if (!ticket.isFile() || ticket.size === 0) throw new Error('Missing stapled macOS notarization ticket');
+    if (exists('/usr/bin/syspolicy_check')) {
+      await run('/usr/bin/syspolicy_check',['distribution',root],quiet);
+    }
+    const assessment = await run('/usr/sbin/spctl',['--assess','--type','execute','--verbose=4',root],quiet);
+    if (!/^source=Notarized Developer ID$/m.test(assessment.stderr)) throw new Error('Invalid Gatekeeper assessment');
+  }
 }
 
 export async function installMacPayload(target, {file,manifest}, location) {
@@ -102,7 +117,7 @@ export async function installMacPayload(target, {file,manifest}, location) {
       await run(target.tar,['-xf',file,'-C',staging,'--no-same-owner'],{...quiet,timeout:180000});
       await validateMacBundle(candidate,manifest);
     } catch {
-      throw fail('BROWSER_PAYLOAD_INVALID','The signed macOS application bundle failed identity or code signature validation');
+      throw fail('BROWSER_PAYLOAD_INVALID','The macOS application failed release identity, signature or notarization validation');
     }
     const stamp = Math.floor(Date.now()/1000).toString(16);
     await run('/usr/bin/xattr',['-w','com.apple.quarantine','0081;'+stamp+';Ecom CLI;',candidate],quiet);

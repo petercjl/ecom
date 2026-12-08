@@ -37,7 +37,12 @@ export function verifyNotarizedApp(app) {
 export function verifyNotarizedDmg(dmg) {
   runMac('/usr/bin/codesign', ['--verify', '-R=' + developerIDRequirement, dmg]);
   runMac('/usr/bin/xcrun', ['stapler', 'validate', dmg]);
-  runMac('/usr/sbin/spctl', ['--assess', '--type', 'open', '--context', 'context:primary-signature', '--verbose=4', dmg]);
+  const assessment = spawnSync('/usr/sbin/spctl',
+    ['--assess', '--type', 'open', '--context', 'context:primary-signature', '--verbose=4', dmg],
+    { encoding: 'utf8' });
+  if (assessment.status !== 0 || !/^source=Notarized Developer ID$/m.test(assessment.stderr ?? '')) {
+    throw new Error('Gatekeeper rejected the Ecom disk image: ' + (assessment.stderr || assessment.error?.message || dmg));
+  }
 }
 
 function notary(command, args = []) {
@@ -73,7 +78,7 @@ export async function notarize(file, journal) {
         }
         ({ id } = matches[0]);
       } else {
-        ({ id } = notary('submit', [file]));
+        ({ id } = notary('submit', [file, '--no-s3-acceleration']));
       }
       if (!submissionID.test(id)) throw new Error('Apple did not return a valid submission ID');
       writeJSON(idFile, { id });
