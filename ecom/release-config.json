@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": "0.1.29",
+  "version": "0.1.30",
   "packageName": "@lumyne/ecom-macos-arm64",
   "channel": "latest",
   "platform": "darwin",
@@ -8,7 +8,7 @@
   "bundleId": "app.ecom.browser",
   "appName": "Ecom.app",
   "updateProtocol": 1,
-  "signing": "ad-hoc",
-  "notarized": false,
+  "signing": "developer-id",
+  "notarized": true,
   "updatePublicKey": "ahd1tamE/aHprv7mYpYLjW2p/4AKHKqb3mwjD2GL4FI="
 }

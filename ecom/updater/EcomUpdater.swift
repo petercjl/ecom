@@ -135,6 +135,78 @@ func knownInstalledPackage(_ name: String) -> Bool {
     ["@petercjl/ecom-macos-arm64", "@lumyne/ecom-macos-arm64"].contains(name)
 }
 
+private let developerIDRequirement = "anchor apple generic and certificate leaf[subject.OU] = \"7HP2DK4V7U\" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+
+func validMacSigning(_ signing: String, _ notarized: Bool) -> Bool {
+    (signing == "ad-hoc" && !notarized) || (signing == "developer-id" && notarized)
+}
+
+func verifyFormalBundle(_ app: URL) throws {
+    try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R=" + developerIDRequirement, app.path])
+    let ticket = try app.appendingPathComponent("Contents/CodeResources")
+        .resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+    try require(ticket.isRegularFile == true && ticket.isSymbolicLink == false && (ticket.fileSize ?? 0) > 0,
+                "attached notarization ticket")
+    if #available(macOS 14.0, *) {
+        try run("/usr/bin/syspolicy_check", ["distribution", app.path])
+    }
+    try run("/usr/sbin/spctl", ["--assess", "--type", "execute", app.path])
+}
+
+func migrateLegacy(from source: URL, to installed: URL) throws -> URL {
+    let fm = FileManager.default
+    let app = installed.standardizedFileURL
+    try require(source != app && source.lastPathComponent == "Ecom.app" && app.lastPathComponent == "Ecom.app" &&
+                app.resolvingSymlinksInPath().path == app.path && !app.path.hasPrefix("/Volumes/"), "application path")
+    let lockPath = app.path + ".update-lock"
+    let fd = open(lockPath, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
+    try require(fd >= 0, "could not open the Ecom update lock")
+    defer { close(fd) }
+    try require(flock(fd, LOCK_EX | LOCK_NB) == 0, "quit Ecom and wait for its updater to exit")
+    func running() -> Bool {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "app.ecom.browser").contains {
+            $0.bundleURL?.resolvingSymlinksInPath().path == app.path && !processHasExited($0)
+        }
+    }
+    try require(!running(), "quit the installed Ecom before migrating")
+    func metadata(_ root: URL) throws -> [String: Any] {
+        let plist = root.appendingPathComponent("Contents/Info.plist")
+        guard let values = try PropertyListSerialization.propertyList(from: Data(contentsOf: plist),
+                                                                       format: nil) as? [String: Any] else {
+            throw UpdateFailure.invalid("application information")
+        }
+        try require(values["CFBundleIdentifier"] as? String == "app.ecom.browser" &&
+                    knownInstalledPackage(values["EcomUpdatePackage"] as? String ?? "") &&
+                    values["EcomUpdateTestSeed"] as? Bool != true, "application identity")
+        return values
+    }
+    let previous = try metadata(app)
+    let next = try metadata(source)
+    try require(try newer(next["EcomReleaseVersion"] as? String ?? "",
+                          than: previous["EcomReleaseVersion"] as? String ?? ""), "candidate must be newer")
+    try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
+    let parent = app.deletingLastPathComponent()
+    let staging = parent.appendingPathComponent(".ecom-stage-" + UUID().uuidString)
+    try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    defer { try? fm.removeItem(at: staging) }
+    let candidate = staging.appendingPathComponent("Ecom.app")
+    try run("/usr/bin/ditto", [source.path, candidate.path])
+    try validateBundleLinks(candidate)
+    try verifyFormalBundle(candidate)
+    try verifyArm64(candidate.appendingPathComponent("Contents/MacOS/Ecom"))
+    try require(!running() && (try metadata(app)["EcomSourceRevision"] as? String ==
+                              previous["EcomSourceRevision"] as? String), "installed application changed")
+    let backup = parent.appendingPathComponent("Ecom.previous-" + UUID().uuidString + ".app")
+    try activateBundle(app: app, candidate: candidate, backup: backup)
+    do {
+        try verifyFormalBundle(app)
+    } catch {
+        try restoreBundle(app: app, backup: backup, failed: staging.appendingPathComponent("failed.app"))
+        throw error
+    }
+    return backup
+}
+
 struct Artifact: Decodable {
     let schemaVersion: Int, updateProtocol: Int
     let packageName: String, version: String, channel: String, platform: String, arch: String
@@ -142,7 +214,7 @@ struct Artifact: Decodable {
     let sourceRevision: String, archive: String, archiveSha256: String, archiveBytes: Int
     let updatePublicKey: String?, releaseSignature: String?
     func validate(version expected: String) throws {
-        try require(schemaVersion == 1 && updateProtocol == 1 && packageName == "@lumyne/ecom-macos-arm64" && version == expected && channel == "latest" && platform == "darwin" && arch == "arm64" && bundleId == "app.ecom.browser" && appName == "Ecom.app" && archive == "Ecom.tar.xz" && signing == "ad-hoc" && !notarized && sourceRevision.range(of: "^[a-f0-9]{40}$", options: .regularExpression) != nil && archiveSha256.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil && archiveBytes > 0, "artifact contract")
+        try require(schemaVersion == 1 && updateProtocol == 1 && packageName == "@lumyne/ecom-macos-arm64" && version == expected && channel == "latest" && platform == "darwin" && arch == "arm64" && bundleId == "app.ecom.browser" && appName == "Ecom.app" && archive == "Ecom.tar.xz" && validMacSigning(signing, notarized) && sourceRevision.range(of: "^[a-f0-9]{40}$", options: .regularExpression) != nil && archiveSha256.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil && archiveBytes > 0, "artifact contract")
     }
     func verifyReleaseSignature(pinnedKey: String) throws {
         guard updatePublicKey == pinnedKey,
@@ -343,11 +415,13 @@ final class Updater: NSObject {
         }
         let manifest = try JSONDecoder().decode(Artifact.self, from: Data(contentsOf: work.appendingPathComponent("artifact.json")))
         try manifest.validate(version: version)
+        let installedIsFormal = Bundle(url: app)?.object(forInfoDictionaryKey: "EcomReleaseSigning") as? String == "developer-id"
+        try require(!installedIsFormal || manifest.notarized, "refusing to replace the Developer ID installation with a legacy payload")
         if let updatePublicKey {
             try manifest.verifyReleaseSignature(pinnedKey: updatePublicKey)
         } else {
             // A legacy standalone repair can still perform its original transaction.
-            try require(targetVersion != nil, "missing installed Ecom update key")
+            try require(targetVersion != nil && !manifest.notarized, "missing installed Ecom update key")
         }
         let packed = try JSONSerialization.jsonObject(with: Data(contentsOf: work.appendingPathComponent("package.json"))) as? [String: Any]
         try require(packed?["name"] as? String == manifest.packageName && packed?["version"] as? String == version, "packed identity")
@@ -370,7 +444,13 @@ final class Updater: NSObject {
         if let updatePublicKey {
             try require(bundle.object(forInfoDictionaryKey: "EcomUpdatePublicKey") as? String == updatePublicKey,
                         "candidate update key changed")
-            try prepareAuthenticatedCandidate(candidate)
+            if manifest.notarized {
+                try require(bundle.object(forInfoDictionaryKey: "EcomReleaseSigning") as? String == manifest.signing,
+                            "candidate signing policy")
+                try verifyFormalBundle(candidate)
+            } else {
+                try prepareAuthenticatedCandidate(candidate)
+            }
         }
         if processHasExited(owner) { return false }
         if !(try await requestRestart(version)) { return false }
@@ -440,6 +520,18 @@ struct Main {
                 try verifyArm64(URL(fileURLWithPath: CommandLine.arguments[0]))
                 print("Ecom updater contract self-test passed")
             } catch { fputs("Updater self-test failed\n", stderr); exit(1) }
+            return
+        }
+        if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--migrate-legacy" &&
+            CommandLine.arguments[3] == "--yes" {
+            do {
+                let helper = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.resolvingSymlinksInPath()
+                let source = helper.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                let installed = CommandLine.arguments[2]
+                try require(installed.hasPrefix("/"), "use an absolute Ecom.app installation path")
+                let backup = try migrateLegacy(from: source, to: URL(fileURLWithPath: installed))
+                print("Ecom migrated. Previous application: " + backup.path)
+            } catch { fputs("Ecom migration stopped: \(error)\n", stderr); exit(1) }
             return
         }
         let controls = CommandLine.arguments.dropFirst().filter { $0.hasPrefix("--controller=") }

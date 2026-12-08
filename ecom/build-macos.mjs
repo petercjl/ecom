@@ -33,10 +33,11 @@ export function prepareReleaseSource(repo, workspace) {
 }
 async function main() {
   if (process.argv.includes('--help')) {
-    console.log('node ecom/build-macos.mjs [--prepare-only | --native-only | --with-installer] [--wait]\nBuild the committed macOS arm64 release, then prepare the npm payload. --native-only stops after compiling the browser. --with-installer also creates a DMG. --wait queues behind the active native build. Does not quit Dev, install or publish.'); return;
+    console.log('node ecom/build-macos.mjs [--prepare-only | --native-only | --with-installer] [--wait] | --resume .brave-build/mac-release-XXXXXX/artifacts\nBuild the committed macOS arm64 release, then prepare the npm payload. --native-only stops after compiling the browser. --with-installer also creates a DMG. --resume continues the existing Apple submissions and packaging. --wait queues behind the active native build. Does not quit Dev, install or publish.'); return;
   }
   const args = process.argv.slice(2);
-  if (new Set(args).size !== args.length || args.some(arg => !['--prepare-only', '--native-only', '--wait', '--with-installer'].includes(arg))) throw new Error('Unsupported argument');
+  const resume = args.length === 2 && args[0] === '--resume';
+  if (!resume && (new Set(args).size !== args.length || args.some(arg => !['--prepare-only', '--native-only', '--wait', '--with-installer'].includes(arg)))) throw new Error('Unsupported argument');
   const prepareOnly = args.includes('--prepare-only');
   const nativeOnly = args.includes('--native-only');
   if (nativeOnly && (prepareOnly || args.includes('--with-installer'))) {
@@ -49,7 +50,7 @@ async function main() {
     const child = spawnSync(node, [fileURLToPath(import.meta.url), ...args], { stdio: 'inherit' }); process.exitCode = child.status ?? 1; return;
   }
   if (git(root, ['branch', '--show-current']) !== 'main') throw new Error('Integrate release source on main before building');
-  if (git(root, ['diff', '--name-only', 'HEAD', '--', 'ecom/build-macos.mjs', 'ecom/workspace.mjs', 'ecom/package-macos.mjs', 'ecom/release-contract.mjs'])) throw new Error('Commit release build entry changes before execution');
+  if (git(root, ['diff', '--name-only', 'HEAD', '--', 'ecom/build-macos.mjs', 'ecom/workspace.mjs', 'ecom/package-macos.mjs', 'ecom/release-contract.mjs', 'ecom/macos-release-signing.mjs'])) throw new Error('Commit release build entry changes before execution');
   const revision = git(root, ['rev-parse', 'HEAD']);
   const env = { ...process.env, PATH: [path.dirname(node), path.join(os.homedir(), '.local/share/ecom-toolchain/node_modules/.bin'), process.env.PATH].join(path.delimiter) };
   const selected = spawnSync('xcode-select', ['-p'], { encoding: 'utf8' }).stdout?.trim();
@@ -58,6 +59,19 @@ async function main() {
   if (!env.DEVELOPER_DIR) throw new Error('Full Xcode is required');
   process.env.DEVELOPER_DIR = env.DEVELOPER_DIR;
   const buildRoot = path.join(root, '.brave-build'); fs.mkdirSync(buildRoot, { recursive: true });
+  if (resume) {
+    const output = fs.realpathSync(args[1]);
+    const relative = path.relative(fs.realpathSync(buildRoot), output);
+    if (!/^mac-release-[a-z0-9]+\/artifacts$/i.test(relative)) throw new Error('Expected an existing Ecom macOS release artifacts directory');
+    const state = JSON.parse(fs.readFileSync(path.join(output, 'packaging-state.json'), 'utf8'));
+    if (!/^[0-9a-f]{40}$/.test(state.sourceRevision) || git(root, ['diff', '--name-only', state.sourceRevision, 'HEAD', '--',
+      'ecom/release-config.json', 'ecom/package-macos.mjs', 'ecom/macos-release-signing.mjs',
+      'ecom/release-contract.mjs', 'LICENSE'])) throw new Error('Restore the original committed packaging inputs before resuming');
+    const result = await packageMacos({ output, sourceRevision: state.sourceRevision, sourceRoot: root,
+      withInstaller: state.withInstaller, resume: true });
+    console.log(JSON.stringify({ ok: true, ...result }));
+    return;
+  }
   const runDir = fs.mkdtempSync(path.join(buildRoot, 'mac-release-'));
   // The same lock protects both configurations and the shared managed source.
   const lock = path.join(buildRoot, 'build-dev.lock');

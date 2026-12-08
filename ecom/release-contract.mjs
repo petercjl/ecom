@@ -37,7 +37,8 @@ export function validateRelease(config) {
       !['@petercjl/ecom-macos-arm64', '@lumyne/ecom-macos-arm64'].includes(config.packageName) ||
       config.channel !== 'latest' || config.platform !== 'darwin' ||
       config.arch !== 'arm64' || config.bundleId !== 'app.ecom.browser' ||
-      config.appName !== 'Ecom.app' || config.signing !== 'ad-hoc' || config.notarized !== false ||
+      config.appName !== 'Ecom.app' || !(config.signing === 'ad-hoc' && config.notarized === false ||
+        config.signing === 'developer-id' && config.notarized === true && encodedKey.test(config.updatePublicKey)) ||
       (config.updatePublicKey !== undefined && !encodedKey.test(config.updatePublicKey))) {
     throw new Error('Unsupported Ecom release contract');
   }
