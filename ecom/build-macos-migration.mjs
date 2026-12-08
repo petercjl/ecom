@@ -1,6 +1,7 @@
 // Build a separate graphical migration DMG from an already verified Ecom app.
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { git } from './workspace.mjs';
 import { sha256 } from './release-contract.mjs';
@@ -44,7 +45,7 @@ async function packageMigration(version, sourceDmg, output) {
   const stateFile = path.join(output, 'migration-build.json');
   if (!fs.existsSync(output)) {
     fs.mkdirSync(output, { mode: 0o700 });
-    writeNew(stateFile, { version, sourceDmgSha256: release.dmgSha256, revision });
+    writeNew(stateFile, { version, sourceDmgSha256: release.dmgSha256, revision, jobName: randomUUID() });
   }
   const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   if (state.version !== version || state.sourceDmgSha256 !== release.dmgSha256 ||
@@ -110,7 +111,7 @@ async function packageMigration(version, sourceDmg, output) {
     const dmgJournal = path.join(output, 'dmg-notary');
     fs.mkdirSync(helperJournal, { recursive: true });
     fs.mkdirSync(dmgJournal, { recursive: true });
-    const unique = path.basename(output);
+    const unique = state.jobName;
     const helperZip = path.join(helperJournal, `EcomMigration-${version}-${unique}.zip`);
     if (!fs.existsSync(helperZip)) {
       const tmp = fs.mkdtempSync(path.join(output, 'zip-'));

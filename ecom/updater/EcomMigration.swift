@@ -18,20 +18,37 @@ enum MigrationIssue: LocalizedError {
     }
 }
 
+@MainActor
+private final class MigrationApplicationDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Task {
+            await EcomMigration.showWorkflow()
+            NSApp.terminate(nil)
+        }
+    }
+}
+
 @main
 struct EcomMigration {
     @MainActor
-    static func main() async {
-        _ = NSApplication.shared
-        NSApp.setActivationPolicy(.regular)
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = MigrationApplicationDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.regular)
+        withExtendedLifetime(delegate) { app.run() }
+    }
+
+    @MainActor
+    static func showWorkflow() async {
         NSApp.activate(ignoringOtherApps: true)
         do {
             guard let targetVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
                   let revision = Bundle.main.object(forInfoDictionaryKey: "EcomMigrationSourceRevision") as? String else {
                 throw MigrationIssue.source
             }
-            guard let source = try selectSource(version: targetVersion, revision: revision) else { return }
-            guard let installed = chooseInstalledApp(), installed != source else { return }
+            guard let source = try await selectSource(version: targetVersion, revision: revision) else { return }
+            guard let installed = await chooseInstalledApp(), installed != source else { return }
             guard let previous = version(of: installed) else { throw MigrationIssue.installed }
             if !(try newer(targetVersion, than: previous)) {
                 alert("Ecom 已是当前版本或更新版本", "当前安装为 \(previous)。")
@@ -91,7 +108,7 @@ struct EcomMigration {
     }
 
     @MainActor
-    static func selectSource(version: String, revision: String) throws -> URL? {
+    static func selectSource(version: String, revision: String) async throws -> URL? {
         func matches(_ app: URL) -> Bool {
             EcomMigration.version(of: app) == version &&
             Bundle(url: app)?.object(forInfoDictionaryKey: "EcomSourceRevision") as? String == revision
@@ -107,7 +124,7 @@ struct EcomMigration {
             picker.prompt = "选择新版"
             picker.directoryURL = URL(fileURLWithPath: "/Volumes")
             picker.allowedContentTypes = [.applicationBundle]
-            guard picker.runModal() == .OK, let chosen = picker.url else { return nil }
+            guard await picker.begin() == .OK, let chosen = picker.url else { return nil }
             guard matches(chosen) else { throw MigrationIssue.source }
             source = chosen
         }
@@ -116,13 +133,13 @@ struct EcomMigration {
     }
 
     @MainActor
-    static func chooseInstalledApp() -> URL? {
+    static func chooseInstalledApp() async -> URL? {
         let picker = NSOpenPanel()
         picker.message = "请选择电脑上已经安装的旧版 Ecom.app。默认位于「应用程序」。"
         picker.prompt = "选择"
         picker.directoryURL = URL(fileURLWithPath: "/Applications")
         picker.allowedContentTypes = [.applicationBundle]
-        return picker.runModal() == .OK ? picker.url : nil
+        return await picker.begin() == .OK ? picker.url : nil
     }
 
     @MainActor
