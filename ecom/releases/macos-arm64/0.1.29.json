@@ -29,7 +29,7 @@
   "codesignVerified": true,
   "nativeSmokeTest": false,
   "updateRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "integrity": "sha512-3KCH5AHi+x3W0bYZFv+V2SxYX3Rl0xWEfRtx/yTAbpBY1bubIJCqIgZbh2P/hkXhNe4sn5UXQZcHtX1h7lGaYw==",
   "tarballBytes": 132884606,
   "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.29.md",
