@@ -20,10 +20,43 @@ enum MigrationIssue: LocalizedError {
 
 @MainActor
 private final class MigrationApplicationDelegate: NSObject, NSApplicationDelegate {
+    private var window: NSWindow?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 174),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "Ecom 升级助手"
+        window.isReleasedWhenClosed = false
+        self.window = window
+        let label = NSTextField(wrappingLabelWithString: "选择电脑上已安装的 Ecom。升级会保留原账号和配置。")
+        let button = NSButton(title: "开始升级", target: self, action: #selector(beginMigration(_:)))
+        button.keyEquivalent = "\r"
+        let stack = NSStackView(views: [label, button])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 18
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        if let content = window.contentView {
+            content.addSubview(stack)
+            NSLayoutConstraint.activate([
+                stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 28),
+                stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -28),
+                stack.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            ])
+        }
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    @objc private func beginMigration(_ button: NSButton) {
+        guard let window else { return }
+        button.isEnabled = false
         Task {
-            await EcomMigration.showWorkflow()
-            NSApp.terminate(nil)
+            await EcomMigration.showWorkflow(in: window)
+            button.isEnabled = true
         }
     }
 }
@@ -40,21 +73,24 @@ struct EcomMigration {
     }
 
     @MainActor
-    static func showWorkflow() async {
+    static func showWorkflow(in window: NSWindow) async {
         NSApp.activate(ignoringOtherApps: true)
         do {
             guard let targetVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
                   let revision = Bundle.main.object(forInfoDictionaryKey: "EcomMigrationSourceRevision") as? String else {
                 throw MigrationIssue.source
             }
-            guard let source = try await selectSource(version: targetVersion, revision: revision) else { return }
-            guard let installed = await chooseInstalledApp(), installed != source else { return }
+            guard let source = try await selectSource(version: targetVersion, revision: revision, window: window) else { return }
+            guard let installed = await chooseInstalledApp(window: window), installed != source else { return }
             guard let previous = version(of: installed) else { throw MigrationIssue.installed }
             if !(try newer(targetVersion, than: previous)) {
                 alert("Ecom 已是当前版本或更新版本", "当前安装为 \(previous)。")
                 return
             }
             try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", installed.path])
+            guard FileManager.default.isWritableFile(atPath: installed.deletingLastPathComponent().path) else {
+                throw MigrationIssue.installed
+            }
 
             let confirm = NSAlert()
             confirm.messageText = "将 Ecom 从 \(previous) 升级到 \(targetVersion)"
@@ -94,6 +130,7 @@ struct EcomMigration {
             }
             progress.close()
             alert("Ecom 已升级到 \(targetVersion)", "原账号和配置仍在原来的目录。若 macOS 提示读取原钥匙串，请按系统提示授权。")
+            window.close()
         } catch {
             NSLog("Ecom migration failed: %@", String(describing: error))
             alert("Ecom 升级未完成", (error as? MigrationIssue)?.errorDescription ??
@@ -108,7 +145,7 @@ struct EcomMigration {
     }
 
     @MainActor
-    static func selectSource(version: String, revision: String) async throws -> URL? {
+    static func selectSource(version: String, revision: String, window: NSWindow) async throws -> URL? {
         func matches(_ app: URL) -> Bool {
             EcomMigration.version(of: app) == version &&
             Bundle(url: app)?.object(forInfoDictionaryKey: "EcomSourceRevision") as? String == revision
@@ -124,7 +161,7 @@ struct EcomMigration {
             picker.prompt = "选择新版"
             picker.directoryURL = URL(fileURLWithPath: "/Volumes")
             picker.allowedContentTypes = [.applicationBundle]
-            guard await picker.begin() == .OK, let chosen = picker.url else { return nil }
+            guard await picker.beginSheetModal(for: window) == .OK, let chosen = picker.url else { return nil }
             guard matches(chosen) else { throw MigrationIssue.source }
             source = chosen
         }
@@ -133,13 +170,13 @@ struct EcomMigration {
     }
 
     @MainActor
-    static func chooseInstalledApp() async -> URL? {
+    static func chooseInstalledApp(window: NSWindow) async -> URL? {
         let picker = NSOpenPanel()
         picker.message = "请选择电脑上已经安装的旧版 Ecom.app。默认位于「应用程序」。"
         picker.prompt = "选择"
         picker.directoryURL = URL(fileURLWithPath: "/Applications")
         picker.allowedContentTypes = [.applicationBundle]
-        return await picker.begin() == .OK ? picker.url : nil
+        return await picker.beginSheetModal(for: window) == .OK ? picker.url : nil
     }
 
     @MainActor
