@@ -43,7 +43,7 @@
   "nativeSmokeTest": true,
   "localUpdateRecoveryVerified": true,
   "updateRoundTripVerified": false,
-  "published": false,
+  "published": true,
   "legacyMigrationVerified": true,
   "legacyKeychainAuthorizationVerified": false,
   "evidencePath": "docs/ecom/release-evidence/macos-developer-id-2026-12-08.md",
@@ -51,5 +51,10 @@
     "verified": true,
     "sourceRevision": "e1b6b7b5f2188003ba1e910526a50900cadbcb44",
     "evidencePath": "docs/ecom/release-evidence/macos-developer-id-2026-12-08.md"
-  }
+  },
+  "integrity": "sha512-rvg9ylc01+m+LNifkGeAhpvhbYpqKoSP+8e4UAHX57cHVpf4dwD+2xgDpTH0suT98G478EzvyWiT5aeGMWWy1A==",
+  "tarballBytes": 132946743,
+  "publishedAt": "2026-12-08T08:14:57.189Z",
+  "publicInstallVerified": true,
+  "publicationEvidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.30-publication.md"
 }
