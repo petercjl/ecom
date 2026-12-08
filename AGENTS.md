@@ -104,7 +104,7 @@ Chromium 与已有原生组件承担网页引擎及会话基础；Ecom 承担产
 
 明确要求制作首次安装包时，提供所需的 Windows 或 macOS 首次安装文件。Windows 先由用户在虚拟机测试，再交给 Windows 同事。目标架构、最低系统版本及安装器格式以设备调查和实际构建验证为准；未验证组合不得标为支持。
 
-内部使用不申请 Apple 开发者资质或 Windows 代码签名/发布证书。采用无需这些资质的内部分发路径，如实告知系统提示与安装/更新限制；不通过关闭系统安全保护实现分发。技术所需的本地 ad-hoc 签名不等于开发者身份签名或公证。
+macOS 正式交付使用本机现有 Developer ID Application 和 Apple 公证。Windows 内部分发沿用现有无发布证书流程，如实告知使用者系统提示及安装限制。Dev 本地签名用于开发验收。
 
 ## 本地开发构建与重启
 
@@ -137,6 +137,10 @@ Chromium 与已有原生组件承担网页引擎及会话基础；Ecom 承担产
 
 ### 双平台构建与稳定发布
 
+- macOS arm64 官网和 npm 原生制品统一用 `node ecom/build-macos.mjs` 准备。默认生成 npm 首装和更新共用的载荷，`--with-installer` 同时生成官网 DMG，`--native-only` 仅编译。正式打包对应用及嵌套原生代码执行 Developer ID 签名、Hardened Runtime、安全时间戳和严格校验。通过钥匙串配置 `lumyne-notary` 提交并记录 Apple 编号、上传前 SHA-256 和审核日志。Apple 接受后先给应用附票，再打包 npm，并对官网最终 DMG 签名、公证和附票。交付清单记录附票之后的最终散列。
+- Apple 查询或上传结果未知时运行 `node ecom/build-macos.mjs --resume .brave-build/mac-release-XXXXXX/artifacts`，由脚本使用原提交编号或按该轮唯一文件名查询 Apple 历史。无唯一记录时核对 Apple 状态和上传证据，确认旧请求结果后再处理新制品。审核失败读取对应 `notarization/<app|dmg>/apple-log.json`，修复后创建新候选。中断残留的 `finalization.lock` 记录进程 PID，确认该进程及其打包子进程均已退出后，将锁文件移到同一任务的诊断目录再恢复。
+- 成功时 `artifacts/delivery/` 同时保存 npm tarball、原始载荷和正式回执，并按需包含 DMG。打包脚本检查 npm 最终 tarball 解包后的应用，以及 DMG 挂载复制后的应用，逐一核验严格签名、附票和 Gatekeeper。后续发布前运行 `node ecom/verify-release-payload.mjs <版本> <npm-tgz>`，官网制品加 `--dmg <DMG>`。使用已提交证据和固定散列，npm 本机发布暂存由 `node ecom/stage-local-publication.mjs <delivery/npm> <新暂存目录>` 校验。纯 CLI 或脚本更新可共用字节一致的已验证原生制品。
+- 已发布的临时签名客户端只识别旧清单。首次切换 Developer ID 前，先验收并交付已附票的迁移 DMG 和兼容正式清单的 CLI，确保旧用户已能取得迁移入口，再切换 macOS npm 稳定渠道。在 macOS 上正常退出旧 Ecom 后，挂载 DMG，使用其中 `Ecom.app/Contents/Helpers/EcomUpdater --migrate-legacy <旧版 Ecom.app 的绝对路径> --yes`。工具检查正式应用签名和票据，替换后保留旧应用的恢复副本。随后重新打开原安装位置，继续使用原 Profile。旧更新助手若在浏览器退出后仍占用锁，注销并重新登录 macOS，再直接运行迁移入口。首次启动时，如 macOS 要求访问原有安全存储，由用户在系统提示中授权。迁移可跳过中间版本。后续正式版由应用自己的 Swift 更新器更新。正式发布证据记录旧版迁移、配置复用、失败恢复及最终分发文件验收结果。
 - 日常发布默认只构建和发布 npm 更新载荷。首次安装包仅在用户明确要求时制作和交付，通过平台构建入口的 `--with-installer` 开启。Windows 内部构建的更新载荷是更新协议所需中间产物，按分片进入 npm。
 
 - 默认流程为：功能修改提交并同步到 `main` → 统一入口编译、重启 Mac Dev 并验证功能 → 分别构建所需平台的正式包 → 完成自动包校验 → 通过当前 npm-release-kit 在本机准备固定制品并发布 `latest` → 核对公共注册表、实际下载和版本渠道。

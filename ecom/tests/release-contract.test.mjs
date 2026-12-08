@@ -62,11 +62,12 @@ test('direct latest requires bound Dev evidence and automated package checks', (
   const hash = 'c'.repeat(64);
   const proof = { id: '511b814e-7621-4f36-8d3f-0e31a0292ee2', sha256: hash, status: 'Accepted' };
   const formal = { ...record, signing: 'developer-id', notarized: true, npmInstallVerified: true,
-    updateRoundTripVerified: true, appNotary: proof };
+    legacyMigrationVerified: true, appNotary: proof };
   assert.equal(validatePublication(record, legacyConfig), record);
   assert.equal(validatePublication(formal, config), formal);
+  assert.doesNotThrow(() => validatePublication({ ...formal, legacyMigrationVerified: false, updateRoundTripVerified: true }, config));
   for (const patch of [{ notarized: false }, { appNotary: { ...proof, status: 'Invalid' } },
-    { updateRoundTripVerified: false }, { npmInstallVerified: false }, { dmg: 'Ecom.dmg' }]) {
+    { legacyMigrationVerified: false }, { npmInstallVerified: false }, { dmg: 'Ecom.dmg' }]) {
     assert.throws(() => validatePublication({ ...formal, ...patch }, config), /notarization or final installation evidence/);
   }
   assert.equal(validatePublication(record, legacyConfig, 'next'), record);

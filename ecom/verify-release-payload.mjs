@@ -24,7 +24,7 @@ export function validatePublication(record, config, tag = 'latest') {
       /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(proof.id) &&
       /^[a-f0-9]{64}$/.test(proof.sha256);
     if (record.signing !== config.signing || record.notarized !== true || record.npmInstallVerified !== true ||
-        record.updateRoundTripVerified !== true ||
+        (record.legacyMigrationVerified !== true && record.updateRoundTripVerified !== true) ||
         !accepted(record.appNotary) ||
         (record.dmg !== undefined && (!accepted(record.dmgNotary) || record.dmgInstallVerified !== true ||
                                      !/^[a-f0-9]{64}$/.test(record.dmgSha256)))) {

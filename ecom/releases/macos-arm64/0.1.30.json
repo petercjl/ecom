@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "version": "0.1.30",
+  "packageName": "@lumyne/ecom-macos-arm64",
+  "channel": "latest",
+  "platform": "darwin",
+  "arch": "arm64",
+  "bundleId": "app.ecom.browser",
+  "appName": "Ecom.app",
+  "updateProtocol": 1,
+  "signing": "developer-id",
+  "notarized": true,
+  "updatePublicKey": "ahd1tamE/aHprv7mYpYLjW2p/4AKHKqb3mwjD2GL4FI=",
+  "sourceRevision": "e1b6b7b5f2188003ba1e910526a50900cadbcb44",
+  "archive": "Ecom.tar.xz",
+  "archiveSha256": "23ba5a057a09bb8e3901ab4fb7c43bceb9323bcceb264f446c2617f9df31b20a",
+  "archiveBytes": 132921572,
+  "releaseSignature": "ECS3jd18XAG32STDXzlxRsMYThB9PFdsSaHKnqa99OLCgP1mBeCw0HEJvorePk1tBSDamZ0U9oUlcKna4eGNDw==",
+  "dmg": "Ecom-0.1.30-macos-arm64.dmg",
+  "dmgSha256": "751ce6bedf44542092cd57455a78c885f86bda5f5074ab4f83c6f52fbb2a7a97",
+  "dmgNotary": {
+    "id": "e8689507-f0e7-46d1-ac9c-595195a6dc50",
+    "sha256": "3cac01d7d07654970bdab8ad90b89a0fac34673b60bf06b5a81881d224895d19",
+    "status": "Accepted"
+  },
+  "dmgInstallVerified": true,
+  "appNotary": {
+    "id": "23a9c2a9-9800-4871-8517-7dc7286e013d",
+    "sha256": "580a760b984be6a71c3b1afda83cfbc3cfd1cc1e05fe7aad91cff556d9e33b95",
+    "status": "Accepted"
+  },
+  "npmInstallVerified": true,
+  "tarball": "lumyne-ecom-macos-arm64-0.1.30.tgz",
+  "tarballSha256": "0b7c9c9d878d2d258ac64b66c7c5de1c9b7bc55e577860f525dbe58c7ef3abbd",
+  "buildEnvironment": {
+    "node": "v24.22.2",
+    "xcode": "Xcode 26.5",
+    "sdk": "26.5",
+    "argsSha256": "ce4d1d096da68075b214324a728bd98bbcb337fc377fb012a20f196e6d5a2401"
+  },
+  "updaterSelfTest": true,
+  "codesignVerified": true,
+  "nativeSmokeTest": true,
+  "localUpdateRecoveryVerified": true,
+  "updateRoundTripVerified": false,
+  "published": false,
+  "legacyMigrationVerified": true,
+  "legacyKeychainAuthorizationVerified": false,
+  "evidencePath": "docs/ecom/release-evidence/macos-developer-id-2026-12-08.md",
+  "devValidation": {
+    "verified": true,
+    "sourceRevision": "e1b6b7b5f2188003ba1e910526a50900cadbcb44",
+    "evidencePath": "docs/ecom/release-evidence/macos-developer-id-2026-12-08.md"
+  }
+}
