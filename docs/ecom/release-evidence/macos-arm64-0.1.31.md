@@ -6,3 +6,9 @@
 - 正式应用通过隔离 Profile 启动。主进程没有调试启动参数或 TCP 监听，原生信箱可读，`xhsResearchProtocol: 1`，容器枚举成功。实际平台账号测试使用指定 Ecom Dev 容器。
 - 用真实已发布的 0.1.29 和 0.1.30 独立验证。0.1.29 走 Developer ID 迁移事务，0.1.30 走同签名体系更新事务。两组通过应用替换、签名回验、回滚、失败保留和隔离 Profile 文件校验。此证据来自生产更新函数对本地制品的事务测试。
 - 送审应用自带更新器自检通过。最终 npm tarball SHA-256 为 `1d268de6262e60e23019adbf4cce1a2ba8b386377e48f6ff1a0510b4ee52b46d`，内含应用归档 SHA-256 为 `774259334fb3cdc3870f0950298ed978c9f2dd9e34d1dafee73fc518ba8c924b`。
+
+## 公共注册表
+
+公开 npm 已登记 `@lumyne/ecom-macos-arm64@0.1.31`，`latest` 指向 `0.1.31`，公开 SHA-512 SRI 为 `sha512-I6vR6bfLFj/z1XA6bWE288u8HhkOK68cKNijrSu/m2S397/5Ng7h9YxrvEbCTPkfBJDFVycabLl8cNEQH+LZtQ==`，与固定 tarball 一致。
+
+登记后复查时，公共 tarball 地址的直接读取及 `npm pack` 均返回 HTTP 404。公共安装回验仍待 npm 提供载荷。本机签名、附票、隔离启动和升级事务证据见上文。
