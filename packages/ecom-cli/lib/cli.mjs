@@ -10,6 +10,7 @@ import {collectItemMedia,validateItemMediaOptions} from './data/taobao/item-medi
 import {buyerPageCommand,buyerPageOptions} from './data/taobao/buyer-pages.mjs';
 import {pageCommand,validatePageOptions} from './browser/page.mjs';
 import {searchXhs} from './data/xiaohongshu/search.mjs';
+import {noteReadOptions,readXhsNote} from './data/xiaohongshu/note-read.mjs';
 import {noteCommand,validateNoteOptions} from './actions/xiaohongshu/note.mjs';
 import {readMemory,tabMemoryAction,memoryOperation,validateTabTarget,autoMemory,protectTab,validateAutoOptions,restoreSettings,validateRestoreOptions} from './browser/memory.mjs';
 import {source,status,installSkill,checkUpdate,updateInstall} from './maintenance.mjs';
@@ -42,7 +43,7 @@ export function parse(argv) {
     const key=word.slice(2);
     if(Object.hasOwn(options,key)) throw fail('INVALID_ARGUMENT','Duplicate option '+word);
     if(['json','help','yes','foreground','fixture','recover-login','all','defer'].includes(key))options[key]=true;
-    else if(['from-package','rule-json','rule-id','rule-ids-json','transform','expected-revision','agent','target','profile','instance','name','version','container','window-id','url','method','operation','params-json','report','plan','confirm','service','keyword','period','via','manifest','account-id','account-nick','preparation','digest','fixture-port','tab','expected-page-version','operation-id','enabled','idle-seconds','keep-awake','lazy-startup','max-background','output','cdp-method','cdp-target','item-id','item-ids','date','start-date','end-date','date-type','device','dataset','filters-json','report-id','out','xlsx-out','from-receipt','pages','title','seller-code','shop-name','shop-id','task-id','snapshot-id','ref','frame','dialog-id','decision','anchor-id','days','comparison-start-date','comparison-end-date','audience-days','audience-type'].includes(key)&&argv[i+1]&&!argv[i+1].startsWith('--')) options[key]=argv[++i];
+    else if(['from-package','rule-json','rule-id','rule-ids-json','transform','expected-revision','agent','target','profile','instance','name','version','id','container','window-id','url','method','operation','params-json','report','plan','confirm','service','keyword','period','via','manifest','account-id','account-nick','preparation','digest','fixture-port','tab','expected-page-version','operation-id','enabled','idle-seconds','keep-awake','lazy-startup','max-background','output','cdp-method','cdp-target','item-id','item-ids','date','start-date','end-date','date-type','device','dataset','filters-json','report-id','out','xlsx-out','from-receipt','pages','title','seller-code','shop-name','shop-id','task-id','snapshot-id','ref','frame','dialog-id','decision','anchor-id','days','comparison-start-date','comparison-end-date','audience-days','audience-type'].includes(key)&&argv[i+1]&&!argv[i+1].startsWith('--')) options[key]=argv[++i];
     else throw fail('INVALID_ARGUMENT','Unknown option or missing value: '+word);
   }
   let command=positions.join(' ')||'help';
@@ -59,7 +60,8 @@ export function parse(argv) {
   if(command==='alimama keyword-trend')alimamaKeywordTrendOptions(options);
   if(command==='dmp competitor-report')dmpCompetitorOptions(options);
   if(command.startsWith('routing '))routingPayload(command.slice(8),options);
-  if(command.startsWith('xhs note '))validateNoteOptions(command.slice(9),options);
+  if(command==='xhs note get')noteReadOptions(options);
+  else if(command.startsWith('xhs note '))validateNoteOptions(command.slice(9),options);
   if(command==='xhs search'&&(!options.container||typeof options.keyword!=='string'||!options.keyword.trim()||Buffer.byteLength(options.keyword.trim())>180||options.via!=='page'))throw fail('INVALID_ARGUMENT','Specify --container, --keyword (up to 180 UTF-8 bytes), and --via page; Cookie-only search is not yet supported');
   if(pageCommands.includes(command))validatePageOptions(command,options);
   if(command==='containers inspect'&&!options.container)throw fail('INVALID_ARGUMENT','containers inspect requires --container');
@@ -100,7 +102,7 @@ export function parse(argv) {
 export async function main(argv) {
   const {command,options,requested}=parse(argv);
   if(command.startsWith('routing ')){const update=await checkUpdate({automatic:true});if(update.available)process.stderr.write('Ecom CLI update available: '+update.latest+'\n');return routingCommand(command.slice(8),options);}
-  if(command==='help')return {ok:true,package:pkg.name,version:pkg.version,usage:'ecom-cli browser install | routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled | containers list|inspect|verify | shops open|open-login|login-status | taobao search|qianniu-products | xhs search --via page | xhs note preflight|open|upload|fill|verify|status|prepare|submit | item media|open | shop search|open | cdp endpoint|tabs|snapshot|call | task open|list|status|frames|dialog-respond|show|select|snapshot|click|fill|query|wait|handoff|resume|finish|fail|close | page read | media download | session request | data routes|schema|read | dmp competitor-report | erp wangdiantong-orders | pinduoduo product-overview | alimama keyword-trend | sycm operations|schema|run|open|capabilities|item-loss|shop-overview|chat-records|item-roi catalog|create|read|cleanup|item-overall catalog|create|read|cleanup|item-report list|catalog|create|read|cleanup|mutation plan|show|apply | skill source|status|install|update|migrate | update check|install | doctor; use help --json for required options',...capabilities(),...(capabilities().commandContracts[requested]??{})};
+  if(command==='help')return {ok:true,package:pkg.name,version:pkg.version,usage:'ecom-cli browser install | routing list|inspect|save|set-container|set-transform|enable|disable|delete|reorder|test|set-enabled | containers list|inspect|verify | shops open|open-login|login-status | taobao search|qianniu-products | xhs search --via page | xhs note get|preflight|open|upload|fill|verify|status|prepare|submit | item media|open | shop search|open | cdp endpoint|tabs|snapshot|call | task open|list|status|frames|dialog-respond|show|select|snapshot|click|fill|query|wait|handoff|resume|finish|fail|close | page read | media download | session request | data routes|schema|read | dmp competitor-report | erp wangdiantong-orders | pinduoduo product-overview | alimama keyword-trend | sycm operations|schema|run|open|capabilities|item-loss|shop-overview|chat-records|item-roi catalog|create|read|cleanup|item-overall catalog|create|read|cleanup|item-report list|catalog|create|read|cleanup|mutation plan|show|apply | skill source|status|install|update|migrate | update check|install | doctor; use help --json for required options',...capabilities(),...(capabilities().commandContracts[requested]??{})};
   if(command==='item media')return collectItemMedia(options);
   if(buyerPageCommands.includes(command))return buyerPageCommand(command,options);
   if(command.startsWith('cdp '))return cdpCommand(command.slice(4),options);
@@ -121,6 +123,7 @@ export async function main(argv) {
   if(command==='update check')return checkUpdate();
   if(command==='update install')return updateInstall(options);
   if(command==='browser install')return installBrowser(options);
+  if(command==='xhs note get')return readXhsNote(options);
   if(command.startsWith('xhs note '))return noteCommand(command.slice(9),options);
   if(command==='xhs search') {
     const update=await checkUpdate({automatic:true});
@@ -166,7 +169,7 @@ export async function main(argv) {
     return authorizePlan(options);
   }
   if(command==='doctor') {
-    let instance,error;try{const found=discover(options);instance={id:found.endpoint.instanceId,pid:found.endpoint.pid,channel:found.channel,businessReadProtocol:found.endpoint.businessReadProtocol??0,businessRouteProtocol:found.endpoint.businessRouteProtocol??0,signedDataReadProtocol:found.endpoint.signedDataReadProtocol??0,sycmRoiReportProtocol:found.endpoint.sycmRoiReportProtocol??0,sycmItemOverallReportProtocol:found.endpoint.sycmItemOverallReportProtocol??0,sycmItemTableReportProtocol:found.endpoint.sycmItemTableReportProtocol??0,signedBusinessRouteProtocol:found.endpoint.signedBusinessRouteProtocol??0,businessPageOpenProtocol:found.endpoint.businessPageOpenProtocol??0,qianniuProductsProtocol:found.endpoint.qianniuProductsProtocol??0,qianniuProductsRawProtocol:found.endpoint.qianniuProductsRawProtocol??0,taobaoSearchProtocol:found.endpoint.taobaoSearchProtocol??0,taobaoTaskPageProtocol:found.endpoint.taobaoTaskPageProtocol??0,xhsNoteProtocol:found.endpoint.xhsNoteProtocol??0,xhsNoteReviewProtocol:found.endpoint.xhsNoteReviewProtocol??0,businessRegistryMatches:found.endpoint.businessReadRegistryHash===nativeRegistryHash()};}catch(e){error={code:e.code,message:e.message};}
+    let instance,error;try{const found=discover(options);instance={id:found.endpoint.instanceId,pid:found.endpoint.pid,channel:found.channel,businessReadProtocol:found.endpoint.businessReadProtocol??0,businessRouteProtocol:found.endpoint.businessRouteProtocol??0,signedDataReadProtocol:found.endpoint.signedDataReadProtocol??0,sycmRoiReportProtocol:found.endpoint.sycmRoiReportProtocol??0,sycmItemOverallReportProtocol:found.endpoint.sycmItemOverallReportProtocol??0,sycmItemTableReportProtocol:found.endpoint.sycmItemTableReportProtocol??0,signedBusinessRouteProtocol:found.endpoint.signedBusinessRouteProtocol??0,businessPageOpenProtocol:found.endpoint.businessPageOpenProtocol??0,qianniuProductsProtocol:found.endpoint.qianniuProductsProtocol??0,qianniuProductsRawProtocol:found.endpoint.qianniuProductsRawProtocol??0,taobaoSearchProtocol:found.endpoint.taobaoSearchProtocol??0,taobaoTaskPageProtocol:found.endpoint.taobaoTaskPageProtocol??0,xhsPageSearchProtocol:found.endpoint.xhsPageSearchProtocol??0,xhsNoteReadProtocol:found.endpoint.xhsNoteReadProtocol??0,xhsNoteProtocol:found.endpoint.xhsNoteProtocol??0,xhsNoteReviewProtocol:found.endpoint.xhsNoteReviewProtocol??0,businessRegistryMatches:found.endpoint.businessReadRegistryHash===nativeRegistryHash()};}catch(e){error={code:e.code,message:e.message};}
     let desktop;
     try { const dependency=desktopDependency();desktop=dependency?{available:true,version:dependency.version}:{available:false,code:'PLATFORM_UNSUPPORTED'}; }
     catch(e) { desktop={available:false,code:e.code??'DESKTOP_DEPENDENCY_UNAVAILABLE'}; }

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {fail} from '../../common.mjs';
 import {discover,inspectInConnection,callMailbox} from '../../browser/session.mjs';
+import {parseNoteUrl} from './note-read.mjs';
 
 export function validateSearchResult(body, keyword) {
   if(body?.success!==true||body.transport!=='background-page-dom'||body.keyword!==keyword||body.data?.keyword!==keyword||body.data?.state!=='ready'||!Array.isArray(body.data.items)||!body.data.items.length||body.data.items.length>20)
@@ -10,9 +11,16 @@ export function validateSearchResult(body, keyword) {
     if(!item||typeof item.id!=='string'||!/^[a-f0-9]{24}$/.test(item.id)||seen.has(item.id)||typeof item.title!=='string'||item.title.length>500||typeof item.author!=='string'||item.author.length>100||typeof item.likes!=='string'||item.likes.length>30||item.url!=='https://www.xiaohongshu.com/explore/'+item.id)
       throw fail('PROTOCOL_MISMATCH','Invalid Xiaohongshu note projection',{executed:true});
     seen.add(item.id);
-    return {id:item.id,title:item.title,author:item.author,likes:item.likes,url:item.url};
+    const access = item.accessUrl === undefined ? null : parseNoteUrl(item.accessUrl);
+    if (item.accessUrl !== undefined && (access?.id !== item.id || access.url !== item.accessUrl ||
+        !new URL(access.url).searchParams.has('xsec_token'))) {
+      throw fail('PROTOCOL_MISMATCH','Invalid Xiaohongshu note access link',{executed:true});
+    }
+    return {id:item.id,title:item.title,author:item.author,likes:item.likes,url:item.url,
+      ...(access ? {accessUrl:access.url} : {})};
   });
-  return {transport:body.transport,pageClosed:body.pageClosed===true,keyword,count:items.length,items};
+  return {transport:body.transport,pageClosed:body.pageClosed===true,keyword,count:items.length,items,
+    pagination:{mode:'first-page-dom',pages:[1],pageSize:20,hasMore:null}};
 }
 export async function searchXhs(options, dependencies={}) {
   const keyword=options.keyword?.trim();

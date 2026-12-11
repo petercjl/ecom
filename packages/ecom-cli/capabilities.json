@@ -2781,9 +2781,10 @@
       "output": {
         "transport": "background-page-dom",
         "count": "1..20",
-        "items": "id, title, author, likes (display text), URL"
+        "items": "id, title, author, likes (display text), url, optional accessUrl",
+        "pagination": "mode=first-page-dom, pages=[1], pageSize=20, hasMore=null (unknown)"
       },
-      "compatibility": "Requires Ecom Dev with xhsPageSearchProtocol 1; macOS tested, other systems unverified"
+      "compatibility": "Requires Ecom with xhsPageSearchProtocol 1; accessUrl requires a build with xhsNoteReadProtocol 1 when supplied by the site"
     },
     "memory status": {
       "options": {
@@ -3178,6 +3179,27 @@
       },
       "sideEffects": "browser-settings",
       "authorization": "Persist next-session lazy startup and the background restoration admission limit; user-selected tabs load immediately; do not interrupt admitted loads"
+    },
+    "xhs note get": {
+      "options": {
+        "--container": {"type": "string", "required": true},
+        "--instance": {"type": "string"},
+        "--profile": {"type": "string"},
+        "--id": {"type": "string", "semantics": "24 lowercase hexadecimal characters; choose exactly one of --id and --url"},
+        "--url": {"type": "string", "semantics": "HTTPS www.xiaohongshu.com note URL; preserve xsec_token and xsec_source from search accessUrl"},
+        "--output": {"type": "string", "semantics": "Optional new .json path with an existing parent directory"},
+        "--json": {"type": "boolean"}
+      },
+      "sideEffects": "read",
+      "sideEffectDetails": "Reads a hidden page using the selected container. Writes a new private file only with --output.",
+      "output": {
+        "noteId": "24-character note ID",
+        "noteUrl": "canonical HTTPS note URL",
+        "note": "id, title, description, author, type, images in page order (index, url, width, height), coverUrl, and video (durationSeconds, width, height, url, protected) or null",
+        "coverage": "media=observed; comments=not-requested"
+      },
+      "errors": ["INVALID_ARGUMENT", "OUTPUT_EXISTS", "CONTAINER_NOT_FOUND", "XHS_CONTAINER_REQUIRED", "BROWSER_UPGRADE_REQUIRED", "XHS_LOGIN_REQUIRED", "XHS_VERIFICATION_REQUIRED", "XHS_ACCESS_RESTRICTED", "XHS_NOTE_NOT_READY", "XHS_NOTE_TARGET_UNAVAILABLE", "PROTOCOL_MISMATCH"],
+      "compatibility": "Requires Ecom with xhsNoteReadProtocol 1"
     },
     "xhs note preflight": {
       "options": {

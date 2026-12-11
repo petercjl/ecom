@@ -407,6 +407,7 @@ class NativeSessionService final : public ProfileObserver {
       metadata.Set("sycmItemOverallReportProtocol", 1);
       metadata.Set("sycmItemTableReportProtocol", 1);
       metadata.Set("xhsPageSearchProtocol", 1);
+      metadata.Set("xhsNoteReadProtocol", 1);
       metadata.Set("backgroundPageProtocol", 1);
       metadata.Set("qianniuProductsProtocol", 1);
       metadata.Set("qianniuProductsRawProtocol", 1);
@@ -612,7 +613,8 @@ class NativeSessionService final : public ProfileObserver {
       request.Set("url", kQianniuProductsUrl);
       method = request.FindString("method");
     }
-    const bool background_page = taobao_search || qianniu_products ||
+    const bool xhs_note_read = method && *method == "xhs.note.get";
+    const bool background_page = taobao_search || qianniu_products || xhs_note_read ||
         (method && (*method == "page.read" || *method == "media.download"));
     if (background_page) {
       const auto* url = request.FindString("url");
@@ -697,6 +699,20 @@ class NativeSessionService final : public ProfileObserver {
         Fail(id, "CONTAINER_NOT_FOUND");
         return;
       }
+      if (xhs_note_read) {
+        if (XhsNoteId(url).empty()) {
+          Fail(id, "INVALID_ARGUMENT");
+          return;
+        }
+        const auto* shop = profile_->GetPrefs()
+                               ->GetDict(containers::prefs::kShopContainers)
+                               .FindDict(*container_id);
+        const auto* platform = shop ? shop->FindString("platform") : nullptr;
+        if (!platform || *platform != "xiaohongshu") {
+          Fail(id, "XHS_CONTAINER_REQUIRED");
+          return;
+        }
+      }
       if (pages_.size() >= 2) {
         Fail(id, "BUSY");
         return;
@@ -735,6 +751,7 @@ class NativeSessionService final : public ProfileObserver {
           qianniu_raw ? PageRead::Mode::kQianniuProductsRaw
           : qianniu_products ? PageRead::Mode::kQianniuProducts
           : taobao_search  ? PageRead::Mode::kTaobaoSearch
+          : xhs_note_read ? PageRead::Mode::kXhsNote
           : *method == "media.download" ? PageRead::Mode::kDownload
                                         : PageRead::Mode::kRead;
       auto operation = std::make_unique<PageRead>(

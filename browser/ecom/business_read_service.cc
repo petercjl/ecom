@@ -519,17 +519,28 @@ private:
     auto script = std::string(R"JS(((keyword) => {
       if (location.origin !== 'https://www.xiaohongshu.com') return JSON.stringify({state:'wrong-page'});
       const visible = e => e && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
-      if ([...document.querySelectorAll('.login-container, .login-modal')].some(visible))
-        return JSON.stringify({state:'login-required'});
       if ([...document.querySelectorAll('[class*=captcha], iframe[src*=captcha]')].some(visible))
         return JSON.stringify({state:'verification-required'});
+      if ([...document.querySelectorAll('.login-container, .login-modal')].some(visible))
+        return JSON.stringify({state:'login-required'});
       if (location.pathname !== '/search_result' || new URLSearchParams(location.search).get('keyword') !== keyword)
         return JSON.stringify({state:'waiting'});
+      const seen = new Set();
       const items = [...document.querySelectorAll('section.note-item')].slice(0,20).map(el => {
-        const anchor = [...el.querySelectorAll('a[href]')].find(a => /\/(search_result|explore)\/[a-f0-9]{24}/.test(a.pathname));
-        const id = anchor?.pathname.match(/\/(?:search_result|explore)\/([a-f0-9]{24})/)?.[1];
+        const anchor = [...el.querySelectorAll('a[href]')].find(a => a.origin === location.origin &&
+          /^\/(search_result|explore)\/[a-f0-9]{24}$/.test(a.pathname));
+        const id = anchor?.pathname.split('/').at(-1);
+        if (!id || seen.has(id)) return null;
+        seen.add(id);
         const title = el.querySelector('.title')?.textContent.trim().slice(0,500) || '';
-        return id ? {id,title,author:el.querySelector('.author .name, .name')?.textContent.trim().slice(0,100)||'',likes:el.querySelector('.like-wrapper .count')?.textContent.trim().slice(0,30)||'',url:'https://www.xiaohongshu.com/explore/'+id} : null;
+        const url = 'https://www.xiaohongshu.com/explore/' + id;
+        const query = new URL(anchor.href).searchParams;
+        const token = query.get('xsec_token');
+        const source = query.get('xsec_source');
+        const access = new URL(url);
+        if (token && /^[a-zA-Z0-9_+/=-]{1,1024}$/.test(token)) access.searchParams.set('xsec_token', token);
+        if (source && /^[a-zA-Z0-9_-]{1,64}$/.test(source)) access.searchParams.set('xsec_source', source);
+        return {id,title,author:el.querySelector('.author .name, .name')?.textContent.trim().slice(0,100)||'',likes:el.querySelector('.like-wrapper .count')?.textContent.trim().slice(0,30)||'',url,...(access.searchParams.has('xsec_token') ? {accessUrl:access.href} : {})};
       }).filter(Boolean);
       return JSON.stringify(items.length ? {state:'ready',keyword,items} : {state:'waiting'});
     }))JS") + "(" + keyword + ")";

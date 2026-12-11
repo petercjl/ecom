@@ -18,6 +18,7 @@
 #include "brave/browser/ecom/qianniu_products_response.h"
 #include "brave/browser/ecom/taobao_search_page.h"
 #include "brave/browser/ecom/url_routing_rules.h"
+#include "brave/browser/ecom/xhs_note_page.h"
 #include "brave/components/containers/content/browser/storage_partition_utils.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -51,14 +52,14 @@ class PageRead {
  public:
   using Reply = base::OnceCallback<void(base::DictValue)>;
   enum class Mode { kRead, kDownload, kTaobaoSearch, kQianniuProducts,
-                    kQianniuProductsRaw };
+                    kQianniuProductsRaw, kXhsNote };
 
   PageRead(std::string container, GURL url, Mode mode, Reply reply,
            std::string settings = "{}");
   ~PageRead();
 
   void Start(Profile* profile) {
-    if (IsQianniuRead()) {
+    if (IsQianniuRead() || mode_ == Mode::kXhsNote) {
       const auto partition = content::StoragePartitionConfig::Create(
           profile, containers::kContainersStoragePartitionDomain, container_,
           false);
@@ -90,7 +91,8 @@ class PageRead {
       started_ = base::TimeTicks::Now();
       page_->GetController().LoadURLWithParams(
           content::NavigationController::LoadURLParams(url_));
-      timer_.Start(FROM_HERE, base::Minutes(4),
+      timer_.Start(FROM_HERE,
+                   mode_ == Mode::kXhsNote ? base::Seconds(24) : base::Minutes(4),
                    base::BindOnce(&PageRead::TimedOut, weak_.GetWeakPtr()));
       Poll();
       return;
@@ -142,6 +144,9 @@ class PageRead {
     if (mode_ == Mode::kTaobaoSearch) {
       return IsTaobaoSearchPageForQuery(current, url_);
     }
+    if (mode_ == Mode::kXhsNote) {
+      return XhsNoteId(current) == XhsNoteId(url_);
+    }
     return current.DeprecatedGetOriginAsURL() == url_.DeprecatedGetOriginAsURL() &&
            current.path() == url_.path() &&
            (IsQianniuRead() || current.query() == url_.query());
@@ -192,6 +197,19 @@ class PageRead {
         return;
       }
     }
+    if (mode_ == Mode::kXhsNote) {
+      const GURL& current = page_->GetLastCommittedURL();
+      if (current.SchemeIs("https") && current.host() == "www.xiaohongshu.com" &&
+          current.path() == "/login") {
+        Fail("XHS_LOGIN_REQUIRED");
+        return;
+      }
+      if (current.SchemeIs("https") && current.host() == "www.xiaohongshu.com" &&
+          (current.path() == "/404" || current.path() == "/error")) {
+        Fail("XHS_ACCESS_RESTRICTED");
+        return;
+      }
+    }
     if (!SameTarget() || !page_->GetPrimaryMainFrame()->IsRenderFrameLive()) {
       Wait();
       return;
@@ -236,8 +254,10 @@ class PageRead {
         media: [...direct].slice(0, 2)
       };
     })()))JS";
+    const char16_t* script = mode_ == Mode::kTaobaoSearch ? kReadTaobaoSearchPage
+                            : mode_ == Mode::kXhsNote ? kReadXhsNotePage : kRead;
     page_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
-        mode_ == Mode::kTaobaoSearch ? kReadTaobaoSearchPage : kRead,
+        script,
         base::BindOnce(&PageRead::OnRead, weak_.GetWeakPtr()),
         ISOLATED_WORLD_ID_CHROME_INTERNAL);
   }
@@ -259,6 +279,23 @@ class PageRead {
       return;
     }
     auto& data = parsed->GetDict();
+    if (mode_ == Mode::kXhsNote) {
+      const auto* state = data.FindString("state");
+      if (state && *state == "verification-required") {
+        Fail("XHS_VERIFICATION_REQUIRED");
+      } else if (state && *state == "login-required") {
+        Fail("XHS_LOGIN_REQUIRED");
+      } else if (state && *state == "access-restricted") {
+        Fail("XHS_ACCESS_RESTRICTED");
+      } else if (state && *state == "ready") {
+        data.Remove("state");
+        data.Set("id", std::string(XhsNoteId(url_)));
+        Finish(base::DictValue().Set("ok", true).Set("note", std::move(data)));
+      } else {
+        Wait();
+      }
+      return;
+    }
     if (IsQianniuRead()) {
       const auto* state = data.FindString("state");
       if (state && *state == "error") {
@@ -458,6 +495,10 @@ class PageRead {
   }
 
   void TimedOut() {
+    if (mode_ == Mode::kXhsNote) {
+      Fail(SameTarget() ? "XHS_NOTE_NOT_READY" : "XHS_NOTE_TARGET_UNAVAILABLE");
+      return;
+    }
     if (IsQianniuRead()) {
       Fail(qianniu_result_ ? "QIANNIU_RAW_RESPONSE_UNAVAILABLE"
                            : "QIANNIU_LIST_UNAVAILABLE");
