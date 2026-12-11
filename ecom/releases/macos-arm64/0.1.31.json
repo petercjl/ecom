@@ -44,7 +44,7 @@
     "evidencePath": "docs/ecom/release-evidence/macos-arm64-0.1.31.md"
   },
   "legacyMigrationVerified": true,
-  "publicInstallVerified": false,
+  "publicInstallVerified": true,
   "publishedAt": "2026-12-11T06:10:55.493Z",
   "integrity": "sha512-I6vR6bfLFj/z1XA6bWE288u8HhkOK68cKNijrSu/m2S397/5Ng7h9YxrvEbCTPkfBJDFVycabLl8cNEQH+LZtQ=="
 }

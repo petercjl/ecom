@@ -11,4 +11,4 @@
 
 公开 npm 已登记 `@lumyne/ecom-macos-arm64@0.1.31`，`latest` 指向 `0.1.31`，公开 SHA-512 SRI 为 `sha512-I6vR6bfLFj/z1XA6bWE288u8HhkOK68cKNijrSu/m2S397/5Ng7h9YxrvEbCTPkfBJDFVycabLl8cNEQH+LZtQ==`，与固定 tarball 一致。
 
-登记后复查时，公共 tarball 地址的直接读取及 `npm pack` 均返回 HTTP 404。公共安装回验仍待 npm 提供载荷。本机签名、附票、隔离启动和升级事务证据见上文。
+公开 tarball 下载后，SHA-256 和归档 SHA-256 与正式制品一致。用公开安装的 Ecom CLI `0.10.0` 从稳定渠道下载、验签，并安装到独立目录。安装后的应用通过严格签名和 Apple 附票复验。
