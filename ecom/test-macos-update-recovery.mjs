@@ -25,8 +25,11 @@ try {
   if (formal) verifyNotarizedApp(app);
   const seed = path.join(output, 'predecessor');
   let predecessor = actualPredecessor && fs.realpathSync(actualPredecessor);
+  let predecessorInfo;
   if (predecessor) {
     run('/usr/bin/codesign', ['--verify', '--deep', '--strict', predecessor]);
+    predecessorInfo = JSON.parse(run('/usr/bin/plutil', ['-convert', 'json', '-o', '-', path.join(predecessor, 'Contents/Info.plist')]));
+    if (predecessorInfo.EcomReleaseSigning === 'developer-id') verifyNotarizedApp(predecessor);
   } else {
     run(process.execPath, [path.join(root, 'ecom/create-update-seed.mjs'), app, seed]);
     predecessor = path.join(seed, 'Ecom.app');
@@ -91,9 +94,9 @@ try {
   const executable = path.join(output, 'RecoveryTest');
   if (fs.existsSync(executable)) throw new Error('Existing test executable preserved');
   run('/usr/bin/xcrun', ['swiftc', '-swift-version', '5', '-O', '-warnings-as-errors', '-parse-as-library', '-target', 'arm64-apple-macos13.0', swift, '-o', executable]);
-  const migration = Boolean(actualPredecessor && formal);
+  const migration = Boolean(actualPredecessor && formal && predecessorInfo.EcomReleaseSigning !== 'developer-id');
   run(executable, [app, predecessor, output, migration ? 'migrate' : 'transaction']);
-  const evidence = { ok: true, sourceRevision: info.EcomSourceRevision, version: info.EcomReleaseVersion, actualSignedBundle: true, actualPredecessor: Boolean(actualPredecessor), developerIDMigration: migration, productionTransactionFunctions: true, activation: true, rollback: true, failedActivationPreservesOriginal: true, isolatedProfilePreserved: true, browserLaunched: false, networkUpdateTest: false };
+  const evidence = { ok: true, sourceRevision: info.EcomSourceRevision, version: info.EcomReleaseVersion, previousVersion: predecessorInfo?.EcomReleaseVersion ?? null, actualSignedBundle: true, actualPredecessor: Boolean(actualPredecessor), developerIDMigration: migration, productionTransactionFunctions: true, activation: true, rollback: true, failedActivationPreservesOriginal: true, isolatedProfilePreserved: true, browserLaunched: false, networkUpdateTest: false };
   fs.writeFileSync(path.join(output, 'recovery-evidence.json'), JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   console.log(JSON.stringify({ ...evidence, output }));
 } catch (error) { console.error(error.message); process.exitCode = 1; }
