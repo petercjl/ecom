@@ -52,6 +52,9 @@ class XhsResearchSessionImpl final : public XhsResearchSession,
     page_ = content::WebContents::Create(params);
     if (containers::GetContainerIdForWebContents(page_.get()) != container_) return false;
     page_->Resize(gfx::Rect(1200, 900));
+    // The page has no tab-strip entry or window. A visible lifecycle lets
+    // site IntersectionObservers run for scrolling and comment pagination.
+    page_->WasShown();
     page_->SetAudioMuted(true);
     auto host = content::DevToolsAgentHost::GetOrCreateFor(page_.get());
     if (!host || !host->AttachClient(this)) return false;
@@ -99,6 +102,10 @@ class XhsResearchSessionImpl final : public XhsResearchSession,
           /^(登录|立即登录|登录小红书)$/.test(e.innerText.trim()) && e.closest('nav,aside,header,[class*=side-bar],[class*=sidebar]'));
         return {state:profile && !login ? 'logged-in' : login && !profile ? 'login-required' : 'waiting'};
       }
+      if (action === 'location') {
+        return navigator.permissions.query({name:'geolocation'})
+          .then(result => ({state:'location-' + result.state}), () => ({state:'location-unknown'}));
+      }
       if (/访问受限|请求过于频繁|笔记不存在|该笔记已删除/.test(bodyText) &&
           (location.pathname === '/404' || document.querySelector('.error-page,.error-wrapper'))) return {state:'access-restricted'};
       if (keyword && (location.pathname !== '/search_result' || new URLSearchParams(location.search).get('keyword') !== keyword)) return {state:'waiting'};
@@ -113,7 +120,7 @@ class XhsResearchSessionImpl final : public XhsResearchSession,
           }
         }
         window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'});
-        return {state:cards.length ? 'advanced' : 'waiting'};
+        return {state:cards.length ? 'advanced' : 'waiting',wheel:!!last,x:window.innerWidth/2,y:window.innerHeight/2};
       }
       if (action === 'search-filter') {
         const [group,label] = argument.split('|');
@@ -156,7 +163,7 @@ class XhsResearchSessionImpl final : public XhsResearchSession,
     pending_ = std::move(reply);
     RefreshExpiry();
     evaluation_ = sequence_ + 1;
-    Send("Runtime.evaluate", base::DictValue().Set("returnByValue", true)
+    Send("Runtime.evaluate", base::DictValue().Set("returnByValue", true).Set("awaitPromise",true)
         .Set("expression", std::string(kScript) + "(" + *input + ")"));
   }
 
@@ -242,6 +249,11 @@ class XhsResearchSessionImpl final : public XhsResearchSession,
         if (state && *state == "hover" && response.FindDouble("x") && response.FindDouble("y")) {
           Send("Input.dispatchMouseEvent",base::DictValue().Set("type","mouseMoved")
               .Set("x",*response.FindDouble("x")).Set("y",*response.FindDouble("y")));
+        }
+        if (response.FindBool("wheel").value_or(false) && response.FindDouble("x") && response.FindDouble("y")) {
+          Send("Input.dispatchMouseEvent",base::DictValue().Set("type","mouseWheel")
+              .Set("x",*response.FindDouble("x")).Set("y",*response.FindDouble("y"))
+              .Set("deltaX",0).Set("deltaY",900));
         }
         response.Set("ok",true);
         response.Set("containerId",container_);

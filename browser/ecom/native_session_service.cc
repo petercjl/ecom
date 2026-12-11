@@ -916,7 +916,7 @@ class NativeSessionService final : public ProfileObserver {
         "发布时间|半年内", "搜索范围|已看过", "搜索范围|未看过", "搜索范围|已关注",
         "位置距离|同城", "位置距离|附近"});
     if (method != "xhs.research.step" || !action ||
-        (*action != "poll" && *action != "auth" && *action != "search-next" && *action != "search-filter" &&
+        (*action != "poll" && *action != "auth" && *action != "location" && *action != "search-next" && *action != "search-filter" &&
          *action != "note-reply" && *action != "note-next" && *action != "note-data") ||
         (argument && argument->size() > 128) ||
         (*action == "search-filter" && (!argument || std::ranges::find(filters,*argument) == filters.end())) ||
