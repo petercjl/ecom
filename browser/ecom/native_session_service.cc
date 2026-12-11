@@ -890,7 +890,7 @@ class NativeSessionService final : public ProfileObserver {
         Fail(id,"URL_CONTAINER_CONFLICT");
         return;
       }
-      auto flow = std::make_unique<XhsResearchSession>(*container,std::move(url),keyword ? *keyword : "");
+      auto flow = CreateXhsResearchSession(*container,std::move(url),keyword ? *keyword : "");
       if (!flow->Start(profile_)) { Fail(id,"XHS_CAPTURE_UNAVAILABLE"); return; }
       xhs_research_.emplace(*session,std::move(flow));
       Respond(id,base::DictValue().Set("ok",true).Set("sessionId",*session).Set("containerId",*container));
