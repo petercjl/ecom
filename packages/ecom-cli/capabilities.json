@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "package": "@lumyne/ecom-cli",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "skills": [
     "ecom-cli"
   ],
@@ -2749,6 +2749,54 @@
       ],
       "sideEffectDetails": "Registered browser navigation in the selected container; no website submission."
     },
+    "xhs browser open": {
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "local-write",
+      "authorization": "Open the official storefront for manual login in the selected Ecom container",
+      "output": {
+        "container": "Selected container",
+        "url": "Official Xiaohongshu storefront",
+        "navigation": "started"
+      },
+      "compatibility": "Requires xhsResearchProtocol 1"
+    },
+    "xhs auth status": {
+      "options": {
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--json": {
+          "type": "boolean"
+        }
+      },
+      "sideEffects": "read",
+      "output": {
+        "state": "logged_in, login_required, verification_required, access_restricted, or unknown",
+        "evidence": "Observed storefront signal"
+      },
+      "compatibility": "Requires xhsResearchProtocol 1"
+    },
     "xhs search": {
       "options": {
         "--container": {
@@ -2758,6 +2806,76 @@
         "--keyword": {
           "type": "string",
           "required": true
+        },
+        "--output": {
+          "type": "string",
+          "semantics": "Optional new .xlsx file for the returned notes and search summary"
+        },
+        "--pages": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1
+        },
+        "--start-page": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1
+        },
+        "--page-size": {
+          "type": "integer",
+          "default": 20,
+          "enum": [
+            20
+          ]
+        },
+        "--sort": {
+          "type": "string",
+          "default": "general",
+          "enum": [
+            "general",
+            "latest",
+            "likes",
+            "comments",
+            "saves"
+          ]
+        },
+        "--note-type": {
+          "type": "string",
+          "default": "all",
+          "enum": [
+            "all",
+            "video",
+            "image"
+          ]
+        },
+        "--published-within": {
+          "type": "string",
+          "default": "all",
+          "enum": [
+            "all",
+            "day",
+            "week",
+            "half-year"
+          ]
+        },
+        "--scope": {
+          "type": "string",
+          "default": "all",
+          "enum": [
+            "all",
+            "viewed",
+            "unviewed",
+            "following"
+          ]
+        },
+        "--distance": {
+          "type": "string",
+          "default": "all",
+          "enum": [
+            "all",
+            "city",
+            "nearby"
+          ]
         },
         "--via": {
           "type": "string",
@@ -2777,14 +2895,15 @@
         }
       },
       "sideEffects": "local-write",
-      "authorization": "Read the first Xiaohongshu search page in the selected container using a temporary background tab; no foreground activation or debugging",
+      "authorization": "Read search results from the selected Xiaohongshu container. Set the last requested page to 40 or earlier.",
       "output": {
-        "transport": "background-page-dom",
-        "count": "1..20",
-        "items": "id, title, author, likes (display text), url, optional accessUrl",
-        "pagination": "mode=first-page-dom, pages=[1], pageSize=20, hasMore=null (unknown)"
+        "transport": "hidden-page-network or background-page-dom on older builds",
+        "count": "Number of note cards returned",
+        "items": "id, title, author, likes, url, optional accessUrl, page, rank, type, author and media fields where returned",
+        "pagination": "mode, requested pages returned, pageSize=20, hasMore (null if platform evidence is unavailable)",
+        "source": "Platform response pages with credential fields redacted, when using hidden-page-network"
       },
-      "compatibility": "Requires Ecom with xhsPageSearchProtocol 1; accessUrl requires a build with xhsNoteReadProtocol 1 when supplied by the site"
+      "compatibility": "Requires xhsResearchProtocol 1 for platform pagination and filters. xhsPageSearchProtocol 1 supplies a first-page DOM fallback."
     },
     "memory status": {
       "options": {
@@ -3182,13 +3301,43 @@
     },
     "xhs note get": {
       "options": {
-        "--container": {"type": "string", "required": true},
-        "--instance": {"type": "string"},
-        "--profile": {"type": "string"},
-        "--id": {"type": "string", "semantics": "24 lowercase hexadecimal characters; choose exactly one of --id and --url"},
-        "--url": {"type": "string", "semantics": "HTTPS www.xiaohongshu.com note URL; preserve xsec_token and xsec_source from search accessUrl"},
-        "--output": {"type": "string", "semantics": "Optional new .json path with an existing parent directory"},
-        "--json": {"type": "boolean"}
+        "--container": {
+          "type": "string",
+          "required": true
+        },
+        "--instance": {
+          "type": "string"
+        },
+        "--profile": {
+          "type": "string"
+        },
+        "--id": {
+          "type": "string",
+          "semantics": "24 lowercase hexadecimal characters; choose exactly one of --id and --url"
+        },
+        "--url": {
+          "type": "string",
+          "semantics": "HTTPS www.xiaohongshu.com note URL or xhslink.com share URL; prefer search accessUrl for a direct lookup"
+        },
+        "--comments": {
+          "type": "string",
+          "default": "all",
+          "enum": [
+            "all",
+            "none"
+          ]
+        },
+        "--output": {
+          "type": "string",
+          "semantics": "Optional new .json path with an existing parent directory"
+        },
+        "--download-media": {
+          "type": "boolean",
+          "semantics": "With --output, save observed direct CDN media beside the JSON and report per-asset results"
+        },
+        "--json": {
+          "type": "boolean"
+        }
       },
       "sideEffects": "read",
       "sideEffectDetails": "Reads a hidden page using the selected container. Writes a new private file only with --output.",
@@ -3196,10 +3345,24 @@
         "noteId": "24-character note ID",
         "noteUrl": "canonical HTTPS note URL",
         "note": "id, title, description, author, type, images in page order (index, url, width, height), coverUrl, and video (durationSeconds, width, height, url, protected) or null",
-        "coverage": "media=observed; comments=not-requested"
+        "coverage": "Media source and comment completion status; completeness includes unfinished threads and any failure",
+        "media": "With --download-media, local directory and per-asset status, byte count and SHA-256"
       },
-      "errors": ["INVALID_ARGUMENT", "OUTPUT_EXISTS", "CONTAINER_NOT_FOUND", "XHS_CONTAINER_REQUIRED", "BROWSER_UPGRADE_REQUIRED", "XHS_LOGIN_REQUIRED", "XHS_VERIFICATION_REQUIRED", "XHS_ACCESS_RESTRICTED", "XHS_NOTE_NOT_READY", "XHS_NOTE_TARGET_UNAVAILABLE", "PROTOCOL_MISMATCH"],
-      "compatibility": "Requires Ecom with xhsNoteReadProtocol 1"
+      "errors": [
+        "INVALID_ARGUMENT",
+        "OUTPUT_EXISTS",
+        "CONTAINER_NOT_FOUND",
+        "XHS_CONTAINER_REQUIRED",
+        "BROWSER_UPGRADE_REQUIRED",
+        "XHS_LOGIN_REQUIRED",
+        "XHS_VERIFICATION_REQUIRED",
+        "XHS_ACCESS_RESTRICTED",
+        "XHS_NOTE_NOT_READY",
+        "XHS_NOTE_TARGET_UNAVAILABLE",
+        "XHS_MEDIA_DOWNLOAD_INCOMPLETE",
+        "PROTOCOL_MISMATCH"
+      ],
+      "compatibility": "Requires Ecom with xhsResearchProtocol 1. xhsNoteReadProtocol 1 supplies a DOM fallback with --comments none."
     },
     "xhs note preflight": {
       "options": {

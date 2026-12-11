@@ -1,8 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import {parse} from '../lib/cli.mjs';
-import {searchXhs,validateSearchResult} from '../lib/data/xiaohongshu/search.mjs';
-import {parseNoteUrl, projectNote, readXhsNote} from '../lib/data/xiaohongshu/note-read.mjs';
+import {projectSearchPages,searchXhs,validateSearchResult} from '../lib/data/xiaohongshu/search.mjs';
+import {parseNoteUrl,projectNote,projectPlatformNote,readXhsNote} from '../lib/data/xiaohongshu/note-read.mjs';
+import {CommentPages} from '../lib/data/xiaohongshu/comments.mjs';
+import {downloadObservedMedia} from '../lib/data/xiaohongshu/media-download.mjs';
 const note={id:'0123456789abcdef01234567',title:'示例收纳',author:'示例作者',likes:'1.2万',url:'https://www.xiaohongshu.com/explore/0123456789abcdef01234567'};
 const body=()=>({success:true,transport:'background-page-dom',keyword:'收纳',pageClosed:true,data:{state:'ready',keyword:'收纳',items:[{...note}]}});
 test('search requires explicit page mode, target and bounded keyword',()=>{
@@ -62,7 +67,7 @@ test('note projection validates ID, image order and protected video', () => {
 });
 
 test('note read is bound to a single browser and native container and preserves blockers', async () => {
-  const options = {container:'XHS',url:note.url+'?xsec_token=example'};
+  const options = {container:'XHS',url:note.url+'?xsec_token=example',comments:'none'};
   const connection = {endpoint:{instanceId:'one',xhsNoteReadProtocol:1},channel:'dev'};
   const deps = {
     discover:() => connection,
@@ -89,4 +94,51 @@ test('note read is bound to a single browser and native container and preserves 
   }
   await assert.rejects(readXhsNote(options, {...deps,call:async () => ({containerId:'other'})}),
     {code:'PROTOCOL_MISMATCH'});
+});
+
+test('platform search keeps pagination, raw cards and structured media', () => {
+  assert.equal(parse(['xhs','search','--container','XHS','--keyword','收纳','--via','page',
+    '--pages','2','--start-page','2','--sort','latest','--note-type','image']).options.sort,'latest');
+  assert.throws(() => parse(['xhs','search','--container','XHS','--keyword','收纳','--via','page','--page-size','10']),
+    {code:'UNSUPPORTED_PAGE_SIZE'});
+  const pages = [{page:2,response:{success:true,data:{has_more:false,items:[{model_type:'non-note'}, {
+    id:note.id,model_type:'note',accessUrl:note.url+'?xsec_token=fixture',
+    note_card:{display_title:'示例',type:'normal',interact_info:{liked_count:'4'},image_list:[{width:500}]},
+  }]}}}];
+  const result = projectSearchPages('收纳',pages);
+  assert.deepEqual(result.pagination,{mode:'platform',pages:[2],pageSize:20,hasMore:false});
+  assert.equal(result.items[0].images[0].width,500);
+  assert.equal(result.otherItems,1);
+  assert.deepEqual(result.source.pages,pages);
+});
+
+test('comment completion waits for top-level and reply cursors and rejects stale pages', () => {
+  const pages = new CommentPages(note.id);
+  const id = 'a'.repeat(24);
+  const event = (kind,cursor,rootCommentId,comments,has_more,next) => ({kind,cursor,rootCommentId,
+    noteId:note.id,response:{data:{comments,has_more,cursor:next}}});
+  pages.record(event('top','',null,[{id,sub_comments:[],sub_comment_has_more:true,sub_comment_cursor:'next'}],false,''));
+  assert.equal(pages.summary().completeness.complete,false);
+  assert.deepEqual(pages.summary().completeness.pendingReplyThreads,[id]);
+  assert.throws(() => pages.record(event('sub','next',id,[],true,'next')),{code:'COMMENT_CURSOR_STALLED'});
+  pages.record(event('sub','next',id,[{id:'b'.repeat(24)}],false,''));
+  assert.equal(pages.summary().completeness.complete,true);
+  assert.equal(pages.summary().comments[0].sub_comments.length,1);
+});
+
+test('media output preserves platform image order, live motion and incomplete assets', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(),'ecom-xhs-media-test-'));
+  t.after(() => fs.rm(root,{recursive:true,force:true}));
+  const directory = path.join(root,'note.media');
+  const resource = file => 'http://sns-webpic-qc.xhscdn.com/' + file;
+  const media = projectPlatformNote({type:'normal',imageList:[{urlDefault:resource('first'),livePhoto:true,
+    stream:{EF4:[{masterUrl:resource('motion')}] }},{urlDefault:resource('second')}]},note.id);
+  const result = await downloadObservedMedia(media,directory,async url => new Response(
+    url.pathname === '/first' ? Buffer.from('ffd8ff000000','hex') :
+    url.pathname === '/motion' ? Buffer.from('00000018667479706d703432','hex') : 'not an image'));
+  assert.equal(result.complete,false);
+  assert.deepEqual(result.files.map(file => [file.role,file.index,file.status]),
+    [['image',1,'downloaded'],['motion',1,'downloaded'],['image',2,'failed']]);
+  assert.equal(result.files[0].sha256.length,64);
+  assert.deepEqual((await fs.readdir(directory)).sort(),['image-01.jpg','motion-01.mp4']);
 });

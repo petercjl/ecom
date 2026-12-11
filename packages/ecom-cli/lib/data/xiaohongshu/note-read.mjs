@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {exists, fail, writeNew} from '../../common.mjs';
 import {callMailbox, discover, inspectInConnection, instanceOf} from '../../browser/session.mjs';
+import {downloadObservedMedia} from './media-download.mjs';
+import {researchNote} from './comments.mjs';
+import {lookupNoteLink} from './note-links.mjs';
 
 const noteOrigin = 'https://www.xiaohongshu.com';
 const noteId = /^[a-f0-9]{24}$/;
@@ -26,17 +29,38 @@ export function parseNoteUrl(value) {
 export function noteReadOptions(options) {
   const hasId = options.id !== undefined;
   const hasUrl = options.url !== undefined;
-  const target = hasId && noteId.test(options.id) ?
+  let target = hasId && noteId.test(options.id) ?
     parseNoteUrl(noteOrigin + '/explore/' + options.id) : parseNoteUrl(options.url);
+  if (hasUrl && !target) {
+    try {
+      const candidate = new URL(options.url);
+      if (candidate.origin === 'https://xhslink.com' && !candidate.username && !candidate.password &&
+          candidate.href.length <= 4096 && candidate.pathname !== '/') target = {shareUrl:candidate.href};
+    } catch {}
+  }
   if (!options.container?.trim() || hasId === hasUrl || !target ||
       (hasId && target.id !== options.id)) {
-    throw fail('INVALID_ARGUMENT', 'Specify --container and exactly one of --id or a www.xiaohongshu.com note --url');
+    throw fail('INVALID_ARGUMENT', 'Specify --container and exactly one of --id or an HTTPS Xiaohongshu note or share --url');
   }
-  if (options.output === undefined) return target;
+  const commentScope = options.comments ?? 'all';
+  if (!['all','none'].includes(commentScope)) throw fail('INVALID_ARGUMENT','Specify --comments all or none');
+  if (options.output === undefined) {
+    if (options['download-media']) throw fail('INVALID_ARGUMENT', '--download-media requires --output');
+    return {...target,commentScope};
+  }
   if (!options.output.trim() || path.extname(options.output).toLowerCase() !== '.json') {
     throw fail('INVALID_ARGUMENT', 'Specify a new .json file with --output');
   }
-  return {...target, output:path.resolve(options.output)};
+  const output = path.resolve(options.output);
+  return {...target,commentScope,output,...(options['download-media'] ? {directory:output.slice(0,-5)+'.media'} : {})};
+}
+
+async function resolveShare(shareUrl, request = fetch) {
+  const reply = await request(shareUrl,{redirect:'manual',signal:AbortSignal.timeout(10000)});
+  await reply.body?.cancel();
+  const target = [301,302,303,307,308].includes(reply.status) ? parseNoteUrl(reply.headers.get('location')) : null;
+  if (!target) throw fail('XHS_SHARE_LINK_UNRESOLVED','Use the full www.xiaohongshu.com note link from the selected container');
+  return target;
 }
 
 function mediaUrl(value) {
@@ -71,9 +95,48 @@ export function projectNote(note, id) {
     }};
 }
 
+function observedCdnUrl(value) {
+  if (typeof value !== 'string') return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'http:' && /(^|\.)xhscdn\.com$/.test(url.hostname)) url.protocol = 'https:';
+    return mediaUrl(url.href) ? url.href : null;
+  } catch { return null; }
+}
+
+function directStream(streams) {
+  const all = Object.values(streams ?? {}).filter(Array.isArray).flat();
+  return all.toSorted((a,b) => ((b?.width ?? 0) * (b?.height ?? 0)) - ((a?.width ?? 0) * (a?.height ?? 0)))
+    .flatMap(stream => {
+      const urls = [stream?.masterUrl,...(Array.isArray(stream?.backupUrls) ? stream.backupUrls : [])]
+        .map(observedCdnUrl).filter(Boolean);
+      return urls.length ? [{stream,urls:[...new Set(urls)]}] : [];
+    })[0] ?? null;
+}
+
+export function projectPlatformNote(raw, id) {
+  const images = (Array.isArray(raw.imageList) ? raw.imageList : []).map((image,index) => {
+    const info = Array.isArray(image?.infoList) ? image.infoList : [];
+    const urls = [image?.urlDefault,image?.url,image?.urlPre,...info.map(i => i?.url)]
+      .map(observedCdnUrl).filter(Boolean);
+    return {index:index+1,url:urls[0] ?? null,urls:[...new Set(urls)],width:image?.width ?? null,height:image?.height ?? null,
+      ...(image?.livePhoto === true ? {motionUrls:directStream(image.stream)?.urls ?? []} : {})};
+  });
+  const video = directStream(raw.video?.media?.stream);
+  const videoDuration = video?.stream.videoDuration ?? video?.stream.duration;
+  return {id,title:raw.title ?? '',description:raw.desc ?? '',author:raw.user?.nickname ?? raw.user?.nickName ?? '',
+    type:raw.type === 'video' ? 'video' : images.length ? 'image' : 'unknown',
+    images,coverUrl:raw.type === 'video' ? images[0]?.url ?? null : null,
+    video:raw.type === 'video' ? {url:video?.urls[0] ?? null,urls:video?.urls ?? [],
+      durationSeconds:Number.isFinite(videoDuration) ? videoDuration/1000 : null,
+      width:video?.stream.width ?? null,height:video?.stream.height ?? null,protected:false} : null};
+}
+
 export async function readXhsNote(options, deps = {}) {
-  const {id,url,output} = noteReadOptions(options);
+  const query = noteReadOptions(options);
+  const {output,directory,commentScope} = query;
   if (output && exists(output)) throw fail('OUTPUT_EXISTS', 'Choose a new note output file');
+  if (directory && exists(directory)) throw fail('OUTPUT_EXISTS', 'Choose an unused note media directory');
   if (output && !fs.statSync(path.dirname(output), {throwIfNoEntry:false})?.isDirectory()) {
     throw fail('INVALID_ARGUMENT', 'Output parent directory must exist');
   }
@@ -82,21 +145,51 @@ export async function readXhsNote(options, deps = {}) {
   if (container.platform !== 'xiaohongshu') {
     throw fail('XHS_CONTAINER_REQUIRED', 'Select a Xiaohongshu account container');
   }
-  if (connection.endpoint.xhsNoteReadProtocol !== 1) {
-    throw fail('BROWSER_UPGRADE_REQUIRED', 'Use Ecom with xhsNoteReadProtocol 1');
+  const research = connection.endpoint.xhsResearchProtocol === 1;
+  if (!research && (commentScope !== 'none' || connection.endpoint.xhsNoteReadProtocol !== 1)) {
+    throw fail('BROWSER_UPGRADE_REQUIRED', 'Use Ecom with xhsResearchProtocol 1 for note data and all comments');
   }
-  const reply = await (deps.call ?? callMailbox)(connection, {
-    method:'xhs.note.get', containerId:container.id, url,
-  }, 29000);
-  if (reply.containerId !== container.id || reply.closeRequested !== true) {
-    throw fail('PROTOCOL_MISMATCH', 'Note response does not match the selected container or page lifecycle',
-      {operationId:reply.operationId,executed:'unknown'});
+  let target = query.shareUrl ? await resolveShare(query.shareUrl,deps.resolveShare) : query;
+  if (options.id) {
+    const cached = parseNoteUrl(lookupNoteLink(connection,container.id,target.id));
+    if (cached?.id === target.id) target = cached;
   }
-  const note = projectNote(reply.note, id);
-  const result = {ok:true,schemaVersion:1,operationId:reply.operationId,
+  const {id,url} = target;
+  let note, operationId, collected;
+  if (research) {
+    collected = await researchNote(connection,container,{id,url,commentScope},deps);
+    note = projectPlatformNote(collected.rawNote,id);
+    operationId = collected.operationId;
+  } else {
+    const reply = await (deps.call ?? callMailbox)(connection, {method:'xhs.note.get',containerId:container.id,url},29000);
+    if (reply.containerId !== container.id || reply.closeRequested !== true) {
+      throw fail('PROTOCOL_MISMATCH','Note response does not match the selected container or page lifecycle',
+        {operationId:reply.operationId,executed:'unknown'});
+    }
+    note = projectNote(reply.note,id);
+    operationId = reply.operationId;
+  }
+  let media;
+  if (directory) {
+    try { media = await downloadObservedMedia(note, directory, deps.fetch); }
+    catch (error) {
+      if (error.code === 'EEXIST') throw fail('OUTPUT_EXISTS','Choose an unused note media directory',{executed:true});
+      throw error;
+    }
+  }
+  const failure = collected?.completeness?.failure ?? (media && !media.complete ? {
+    code:'XHS_MEDIA_DOWNLOAD_INCOMPLETE',message:'Some assets could not be saved. Read the note JSON for each asset result.',
+  } : null);
+  const result = {ok:!failure,schemaVersion:1,operationId,capturedAt:new Date().toISOString(),
     instance:instanceOf(connection),container:{id:container.id,name:container.name},
-    transport:'hidden-page-dom',noteId:id,noteUrl:noteOrigin + '/explore/' + id,note,
-    coverage:{media:'observed',comments:'not-requested'}};
+    transport:research ? 'hidden-page-network' : 'hidden-page-dom',noteId:id,noteUrl:noteOrigin + '/explore/' + id,note,
+    coverage:{media:research ? 'platform-note' : 'observed',comments:commentScope === 'none' ? 'not-requested' : collected.completeness.complete ? 'complete' : 'partial'},
+    ...(collected ? {rawNote:collected.rawNote,pageClosed:collected.pageClosed,requestWaitsMs:collected.requestWaitsMs} : {}),
+    ...(collected?.comments ? {comments:collected.comments,source:{commentPages:collected.pages},
+      topLevelComments:collected.comments.length,replies:collected.comments.reduce((sum,root) => sum + root.sub_comments.length,0)} : {}),
+    ...(media ? {media,mediaComplete:media.complete,mediaDownloaded:media.files.filter(file => file.status === 'downloaded').length,
+      mediaFailed:media.files.filter(file => file.status === 'failed').length} : {}),
+    complete:!failure,completeness:{...collected?.completeness,complete:!failure,failure}};
   if (output) {
     try { writeNew(output, result); }
     catch (error) {
