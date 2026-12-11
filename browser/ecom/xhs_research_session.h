@@ -1,0 +1,275 @@
+// Copyright 2026 The Ecom Authors. All rights reserved.
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. https://mozilla.org/MPL/2.0/
+#ifndef BRAVE_BROWSER_ECOM_XHS_RESEARCH_SESSION_H_
+#define BRAVE_BROWSER_ECOM_XHS_RESEARCH_SESSION_H_
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "base/base64.h"
+#include "base/containers/span.h"
+#include "base/functional/callback.h"
+#include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
+#include "base/strings/string_view_util.h"
+#include "base/time/time.h"
+#include "base/timer/timer.h"
+#include "base/values.h"
+#include "brave/browser/ecom/xhs_note_page.h"
+#include "brave/components/containers/content/browser/storage_partition_utils.h"
+#include "chrome/browser/profiles/profile.h"
+#include "content/public/browser/devtools_agent_host.h"
+#include "content/public/browser/devtools_agent_host_client.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/site_instance.h"
+#include "content/public/browser/web_contents.h"
+#include "net/base/url_util.h"
+#include "url/gurl.h"
+
+namespace ecom {
+
+// Private research session. The browser creates a hidden page in the pinned
+// partition and inspects only website-issued read responses for one operation.
+class XhsResearchSession final : public content::DevToolsAgentHostClient {
+ public:
+  using Reply = base::OnceCallback<void(base::DictValue)>;
+
+  XhsResearchSession(std::string container, GURL url, std::string keyword)
+      : container_(std::move(container)), url_(std::move(url)),
+        keyword_(std::move(keyword)), note_id_(XhsNoteId(url_)) {}
+  ~XhsResearchSession() override { Close(); }
+
+  bool Start(Profile* profile) {
+    auto partition = content::StoragePartitionConfig::Create(
+        profile, containers::kContainersStoragePartitionDomain, container_, false);
+    content::WebContents::CreateParams params(
+        profile, content::SiteInstance::CreateForFixedStoragePartition(profile, url_, partition));
+    params.initially_hidden = true;
+    page_ = content::WebContents::Create(params);
+    if (containers::GetContainerIdForWebContents(page_.get()) != container_) return false;
+    page_->SetAudioMuted(true);
+    auto host = content::DevToolsAgentHost::GetOrCreateFor(page_.get());
+    if (!host || !host->AttachClient(this)) return false;
+    host_ = std::move(host);
+    Send("Network.enable", base::DictValue().Set("maxTotalBufferSize", 4 * kMaxBody)
+                                    .Set("maxResourceBufferSize", kMaxBody)
+                                    .Set("maxPostDataSize", 8192));
+    page_->GetController().LoadURLWithParams(content::NavigationController::LoadURLParams(url_));
+    RefreshExpiry();
+    return true;
+  }
+
+  void Close() {
+    if (host_) {
+      host_->DetachClient(this);
+      host_.reset();
+    }
+    page_.reset();
+    if (pending_) std::move(pending_).Run(Error("XHS_RESEARCH_CLOSED"));
+  }
+
+  bool active() const { return page_ && host_; }
+  const std::string& container() const { return container_; }
+
+  void Step(std::string_view action, const std::string& argument, Reply reply) {
+    if (!active()) { std::move(reply).Run(Error("XHS_RESEARCH_CLOSED")); return; }
+    if (pending_) { std::move(reply).Run(Error("BUSY")); return; }
+    if ((keyword_.empty() && action.starts_with("search-")) ||
+        (note_id_.empty() && action.starts_with("note-"))) {
+      std::move(reply).Run(Error("INVALID_ARGUMENT"));
+      return;
+    }
+    constexpr std::string_view kScript = R"JS((({action,argument,keyword,id}) => {
+      const visible = e => e && e.getClientRects().length && getComputedStyle(e).visibility === 'visible' && getComputedStyle(e).opacity !== '0';
+      const bodyText = document.body?.innerText.slice(0,500) || '';
+      if (location.origin !== 'https://www.xiaohongshu.com') return {state:'waiting'};
+      if ([...document.querySelectorAll('iframe[src*=captcha],[class*=captcha]')].some(visible) ||
+          /安全验证|请完成验证|滑动验证/.test(bodyText)) return {state:'verification-required'};
+      if (/^\/login(?:\/|$)/.test(location.pathname) ||
+          [...document.querySelectorAll('.login-container,.login-modal')].some(visible)) return {state:'login-required'};
+      if (/访问受限|请求过于频繁|笔记不存在|该笔记已删除/.test(bodyText) &&
+          (location.pathname === '/404' || document.querySelector('.error-page,.error-wrapper'))) return {state:'access-restricted'};
+      if (keyword && (location.pathname !== '/search_result' || new URLSearchParams(location.search).get('keyword') !== keyword)) return {state:'waiting'};
+      if (id && !new RegExp('^/(explore|discovery/item|search_result)/'+id+'$').test(location.pathname)) return {state:'waiting'};
+      if (action === 'search-next') {
+        const cards = document.querySelectorAll('section.note-item');
+        cards[cards.length - 1]?.scrollIntoView({block:'end'});
+        window.scrollTo(0,document.documentElement.scrollHeight);
+        return {state:cards.length ? 'advanced' : 'waiting'};
+      }
+      if (action === 'search-filter') {
+        const [group,label] = argument.split('|');
+        const control = document.querySelector('.search-layout__top .filter');
+        if (!visible(control)) return {state:'waiting'};
+        control.dispatchEvent(new MouseEvent('mouseenter'));
+        control.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
+        const panel = [...document.querySelectorAll('.filter-panel .filters')].find(e => e.firstElementChild?.textContent.trim() === group);
+        const option = [...(panel?.querySelectorAll('.tags:not([aria-hidden="true"])') || [])].find(e => visible(e) && e.textContent.trim() === label);
+        if (!option) return {state:'waiting'};
+        option.click();
+        return {state:'advanced'};
+      }
+      if (action === 'note-next') {
+        const scroller = document.querySelector('.note-scroller');
+        if (!scroller) return {state:'waiting'};
+        scroller.scrollTop = scroller.scrollHeight;
+        return {state:'advanced'};
+      }
+      if (action === 'note-reply') {
+        const button = document.getElementById('comment-' + argument)?.closest('.parent-comment')?.querySelector('.show-more');
+        if (!visible(button)) return {state:'waiting'};
+        button.scrollIntoView({block:'center'});
+        button.click();
+        return {state:'advanced'};
+      }
+      if (action === 'note-data') {
+        const ref = window.__INITIAL_STATE__?.note?.noteDetailMap;
+        const item = (ref?.__v_isRef ? ref.value ?? ref._value : ref)?.[id]?.note;
+        return item?.noteId === id ? {state:'ready',note:item} : {state:'waiting'};
+      }
+      return {state:'ready'};
+    }))JS";
+    auto input = base::WriteJson(base::DictValue().Set("action", action)
+        .Set("argument", argument).Set("keyword", keyword_).Set("id", note_id_));
+    if (!input) { std::move(reply).Run(Error("INVALID_ARGUMENT")); return; }
+    pending_ = std::move(reply);
+    RefreshExpiry();
+    evaluation_ = sequence_ + 1;
+    Send("Runtime.evaluate", base::DictValue().Set("returnByValue", true)
+        .Set("expression", std::string(kScript) + "(" + *input + ")"));
+  }
+
+ private:
+  static constexpr int kMaxBody = 384 * 1024;
+
+  struct Request {
+    GURL url;
+    base::DictValue query;
+    int status = 0;
+  };
+
+  static base::DictValue Error(std::string_view code) {
+    return base::DictValue().Set("ok",false).Set("error",base::DictValue().Set("code",code));
+  }
+
+  void RefreshExpiry() {
+    expiry_.Start(FROM_HERE, base::Seconds(60), this, &XhsResearchSession::Close);
+  }
+
+  bool IsTrusted() override { return false; }
+  bool MayReadLocalFiles() override { return false; }
+  bool MayWriteLocalFiles() override { return false; }
+  bool AllowUnsafeOperations() override { return false; }
+  void AgentHostClosed(content::DevToolsAgentHost*) override { host_.reset(); }
+
+  void Send(const char* method, base::DictValue params) {
+    auto command = base::WriteJson(base::DictValue().Set("id", ++sequence_)
+        .Set("method", method).Set("params", std::move(params)));
+    if (host_ && command) host_->DispatchProtocolMessage(this, base::as_byte_span(*command));
+  }
+
+  std::optional<Request> Describe(const base::DictValue& event) const {
+    const auto* address = event.FindStringByDottedPath("params.request.url");
+    const auto* method = event.FindStringByDottedPath("params.request.method");
+    if (!address || !method) return std::nullopt;
+    GURL url(*address);
+    if (!url.SchemeIs("https") || url.has_port() || url.has_username() || url.has_password() ||
+        (url.host() != "edith.xiaohongshu.com" && url.host() != "so.xiaohongshu.com")) return std::nullopt;
+    if (!keyword_.empty() && *method == "POST" &&
+        (url.path() == "/api/sns/web/v2/search/notes" || url.path() == "/api/sns/web/v1/search/notes")) {
+      const auto* body = event.FindStringByDottedPath("params.request.postData");
+      auto input = body && body->size() <= 8192 ? base::JSONReader::ReadDict(*body, base::JSON_PARSE_RFC) : std::nullopt;
+      if (!input || !input->FindString("keyword") || *input->FindString("keyword") != keyword_ || !input->FindInt("page")) return std::nullopt;
+      auto query = base::DictValue().Set("kind", "search").Set("page", *input->FindInt("page"))
+          .Set("pageSize", input->FindInt("page_size").value_or(0));
+      if (auto* filters = input->FindList("filters")) query.Set("filters",std::move(*filters));
+      return Request{url,std::move(query)};
+    }
+    const bool top = url.path() == "/api/sns/web/v2/comment/page";
+    if (note_id_.empty() || *method != "GET" || (!top && url.path() != "/api/sns/web/v2/comment/sub/page")) return std::nullopt;
+    std::string id,cursor,root;
+    if (!net::GetValueForKeyInQuery(url,"note_id",&id) || id != note_id_) return std::nullopt;
+    net::GetValueForKeyInQuery(url,"cursor",&cursor);
+    net::GetValueForKeyInQuery(url,"root_comment_id",&root);
+    return Request{url,base::DictValue().Set("kind",top ? "top" : "sub")
+        .Set("noteId", id).Set("cursor",cursor).Set("rootCommentId",root)};
+  }
+
+  void Record(Request request, const base::DictValue& reply) {
+    if (events_.size() >= 8) { overflow_ = true; return; }
+    const auto* body = reply.FindStringByDottedPath("result.body");
+    std::string decoded;
+    if (body && reply.FindBoolByDottedPath("result.base64Encoded").value_or(false)) {
+      body = base::Base64Decode(*body, &decoded) ? &decoded : nullptr;
+    }
+    auto data = body && body->size() <= kMaxBody ? base::JSONReader::ReadDict(*body,base::JSON_PARSE_RFC) : std::nullopt;
+    if (body && body->size() > kMaxBody) { overflow_ = true; return; }
+    request.query.Set("httpStatus",request.status);
+    if (data) request.query.Set("response", std::move(*data));
+    events_.Append(std::move(request.query));
+  }
+
+  void DispatchProtocolMessage(content::DevToolsAgentHost*, base::span<const uint8_t> message) override {
+    auto event = base::JSONReader::ReadDict(base::as_string_view(message), base::JSON_PARSE_RFC);
+    if (!event) return;
+    if (auto id = event->FindInt("id")) {
+      if (*id == evaluation_ && pending_) {
+        auto* result = event->FindDictByDottedPath("result.result.value");
+        if (overflow_) { std::move(pending_).Run(Error("XHS_RESPONSE_TOO_LARGE")); return; }
+        auto response = result ? std::move(*result) : base::DictValue().Set("state","waiting");
+        response.Set("ok",true).Set("containerId",container_);
+        response.Set("events",std::exchange(events_,base::ListValue()));
+        std::move(pending_).Run(std::move(response));
+      } else {
+        auto item = responses_.extract(*id);
+        if (!item.empty()) Record(std::move(item.mapped()), *event);
+      }
+      return;
+    }
+    const auto* method = event->FindString("method");
+    const auto* id = event->FindStringByDottedPath("params.requestId");
+    if (!method || !id) return;
+    if (*method == "Network.requestWillBeSent") {
+      requests_.erase(*id);
+      auto request = Describe(*event);
+      if (request && requests_.size() < 8) requests_.emplace(*id,std::move(*request));
+    } else if (*method == "Network.responseReceived") {
+      const auto request = requests_.find(*id);
+      if (request == requests_.end()) return;
+      const auto* address = event->FindStringByDottedPath("params.response.url");
+      if (!address || request->second.url != GURL(*address)) { requests_.erase(request); return; }
+      request->second.status = event->FindIntByDottedPath("params.response.status").value_or(0);
+    } else if (*method == "Network.loadingFailed") {
+      auto item = requests_.extract(*id);
+      if (!item.empty()) Record(std::move(item.mapped()),base::DictValue());
+    } else if (*method == "Network.loadingFinished") {
+      auto item = requests_.extract(*id);
+      if (item.empty()) return;
+      responses_.emplace(sequence_ + 1,std::move(item.mapped()));
+      Send("Network.getResponseBody",base::DictValue().Set("requestId",*id));
+    }
+  }
+
+  const std::string container_;
+  const GURL url_;
+  const std::string keyword_;
+  const std::string note_id_;
+  std::unique_ptr<content::WebContents> page_;
+  scoped_refptr<content::DevToolsAgentHost> host_;
+  std::map<std::string,Request> requests_;
+  std::map<int,Request> responses_;
+  base::ListValue events_;
+  base::OneShotTimer expiry_;
+  Reply pending_;
+  int sequence_ = 0;
+  int evaluation_ = 0;
+  bool overflow_ = false;
+};
+
+}  // namespace ecom
+
+#endif  // BRAVE_BROWSER_ECOM_XHS_RESEARCH_SESSION_H_

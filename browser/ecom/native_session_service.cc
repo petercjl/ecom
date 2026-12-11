@@ -56,6 +56,7 @@
 #include "brave/browser/ecom/memory_snapshot.h"
 #include "brave/browser/ecom/memory_actions.h"
 #include "brave/browser/ecom/page_read.h"
+#include "brave/browser/ecom/xhs_research_session.h"
 #include "brave/browser/ecom/qianniu_products_page.h"
 #include "brave/browser/ecom/shop_container_service.h"
 #include "brave/browser/ecom/sycm_read_registry.h"
@@ -333,6 +334,7 @@ class NativeSessionService final : public ProfileObserver {
     xhs_notes_.reset();
 #endif
     pages_.clear();
+    xhs_research_.clear();
     profile_->RemoveObserver(this);
     profile_ = nullptr;
     if (io_.IsRunning()) {
@@ -408,6 +410,7 @@ class NativeSessionService final : public ProfileObserver {
       metadata.Set("sycmItemTableReportProtocol", 1);
       metadata.Set("xhsPageSearchProtocol", 1);
       metadata.Set("xhsNoteReadProtocol", 1);
+      metadata.Set("xhsResearchProtocol", 1);
       metadata.Set("backgroundPageProtocol", 1);
       metadata.Set("qianniuProductsProtocol", 1);
       metadata.Set("qianniuProductsRawProtocol", 1);
@@ -591,6 +594,10 @@ class NativeSessionService final : public ProfileObserver {
       return;
     }
     const auto* method = request.FindString("method");
+    if (method && method->starts_with("xhs.research.")) {
+      ResearchXhs(id,*method,request);
+      return;
+    }
     if (method && method->starts_with("routing.")) {
       Respond(id, RunUrlRoutingCommand(profile_, request));
       return;
@@ -843,6 +850,109 @@ class NativeSessionService final : public ProfileObserver {
       result.Set("qianniuRaw", true);
     Respond(id, std::move(result));
     pages_.erase(id);
+  }
+
+  void ResearchXhs(const std::string& id, std::string_view method,
+                   const base::DictValue& request) {
+    const auto* container = request.FindString("containerId");
+    const auto* session = request.FindString("sessionId");
+    if (origin_.Serialize() != "https://sycm.taobao.com" || !container ||
+        !session || !base::Uuid::ParseLowercase(*session).is_valid()) {
+      Fail(id,"INVALID_ARGUMENT");
+      return;
+    }
+    if (method == "xhs.research.open") {
+      std::erase_if(xhs_research_,[](const auto& item) { return !item.second->active(); });
+      const auto* shop = profile_->GetPrefs()->GetDict(containers::prefs::kShopContainers).FindDict(*container);
+      if (!shop || !shop->FindString("platform") || *shop->FindString("platform") != "xiaohongshu" ||
+          !containers::GetContainerFromPrefs(*profile_->GetPrefs(),*container)) {
+        Fail(id,"XHS_CONTAINER_REQUIRED");
+        return;
+      }
+      if (xhs_research_.contains(*session) || xhs_research_.size() >= 2 ||
+          std::ranges::any_of(xhs_research_, [&](const auto& item) { return item.second->container() == *container; })) {
+        Fail(id,"BUSY");
+        return;
+      }
+      const auto* address = request.FindString("url");
+      const auto* keyword = request.FindString("keyword");
+      if (!!address == !!keyword || (address && address->size() > 4096) ||
+          (keyword && (keyword->empty() || keyword->size() > 180 || keyword->find_first_of("\r\n\t") != std::string::npos))) {
+        Fail(id,"INVALID_ARGUMENT");
+        return;
+      }
+      auto url = address ? GURL(*address) : net::AppendQueryParameter(
+          GURL("https://www.xiaohongshu.com/search_result?source=web_explore_feed"),"keyword",*keyword);
+      if (address && XhsNoteId(url).empty()) { Fail(id,"INVALID_ARGUMENT"); return; }
+      auto routing = ResolveUrlRouting(profile_,url,*container);
+      if (!routing.empty() && (!routing.FindBool("available").value_or(false) ||
+          !routing.FindString("containerId") || *routing.FindString("containerId") != *container)) {
+        Fail(id,"URL_CONTAINER_CONFLICT");
+        return;
+      }
+      auto flow = std::make_unique<XhsResearchSession>(*container,std::move(url),keyword ? *keyword : "");
+      if (!flow->Start(profile_)) { Fail(id,"XHS_CAPTURE_UNAVAILABLE"); return; }
+      xhs_research_.emplace(*session,std::move(flow));
+      Respond(id,base::DictValue().Set("ok",true).Set("sessionId",*session).Set("containerId",*container));
+      return;
+    }
+    auto flow = xhs_research_.find(*session);
+    if (flow == xhs_research_.end() || flow->second->container() != *container) {
+      Fail(id,"XHS_RESEARCH_NOT_FOUND");
+      return;
+    }
+    if (method == "xhs.research.close") {
+      xhs_research_.erase(flow);
+      Respond(id,base::DictValue().Set("ok",true).Set("sessionId",*session).Set("containerId",*container));
+      return;
+    }
+    const auto* action = request.FindString("action");
+    const auto* argument = request.FindString("argument");
+    constexpr auto filters = std::to_array<std::string_view>({
+        "排序依据|最新", "排序依据|最多点赞", "排序依据|最多评论", "排序依据|最多收藏",
+        "笔记类型|视频", "笔记类型|图文", "发布时间|一天内", "发布时间|一周内",
+        "发布时间|半年内", "搜索范围|已看过", "搜索范围|未看过", "搜索范围|已关注",
+        "位置距离|同城", "位置距离|附近"});
+    if (method != "xhs.research.step" || !action ||
+        (*action != "poll" && *action != "search-next" && *action != "search-filter" &&
+         *action != "note-reply" && *action != "note-next" && *action != "note-data") ||
+        (argument && argument->size() > 128) ||
+        (*action == "search-filter" && (!argument || std::ranges::find(filters,*argument) == filters.end())) ||
+        (*action == "note-reply" && (!argument || argument->empty() ||
+         argument->find_first_not_of("0123456789abcdef") != std::string::npos))) {
+      Fail(id,"INVALID_ARGUMENT");
+      return;
+    }
+    flow->second->Step(*action,argument ? *argument : "",base::BindOnce(
+        &NativeSessionService::XhsResearchResult,weak_.GetWeakPtr(),id,*session));
+  }
+
+  void XhsResearchResult(std::string id, std::string session, base::DictValue result) {
+    auto* events = result.FindList("events");
+    if (events) {
+      for (auto& event : *events) {
+        auto* response = event.GetDict().Find("response");
+        auto* items = response ? response->GetDict().FindListByDottedPath("data.items") : nullptr;
+        std::map<size_t,std::string> access_links;
+        for (size_t i = 0; items && i < items->size(); ++i) {
+          auto* item = (*items)[i].GetIfDict();
+          const auto* note_id = item ? item->FindString("id") : nullptr;
+          const auto* access = item ? item->FindString("xsec_token") : nullptr;
+          if (!note_id || !access || access->empty() || access->size() > 1024 ||
+              access->find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_+/=-") != std::string::npos) continue;
+          const GURL note("https://www.xiaohongshu.com/explore/" + *note_id);
+          if (!XhsNoteId(note).empty()) {
+            auto link = net::AppendQueryParameter(note,"xsec_token",*access);
+            access_links.emplace(i,net::AppendQueryParameter(link,"xsec_source","pc_search").spec());
+          }
+        }
+        if (response) Redact(*response);
+        for (const auto& [index,link] : access_links) (*items)[index].GetDict().Set("accessUrl",link);
+      }
+    }
+    if (auto* note = result.Find("note")) Redact(*note);
+    result.Set("sessionId",std::move(session));
+    Respond(id,std::move(result));
   }
 
   void ItemReport(const std::string& id, const base::DictValue& request,
@@ -1141,6 +1251,7 @@ class NativeSessionService final : public ProfileObserver {
   std::unique_ptr<XhsNoteService> xhs_notes_;
 #endif
   std::map<std::string, std::unique_ptr<PageRead>> pages_;
+  std::map<std::string, std::unique_ptr<XhsResearchSession>> xhs_research_;
   base::WeakPtrFactory<NativeSessionService> weak_{this};
 };
 
