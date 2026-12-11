@@ -27,6 +27,7 @@
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/web_contents.h"
 #include "net/base/url_util.h"
+#include "ui/gfx/geometry/rect.h"
 #include "url/gurl.h"
 
 namespace ecom {
@@ -50,6 +51,7 @@ class XhsResearchSessionImpl final : public XhsResearchSession,
     params.initially_hidden = true;
     page_ = content::WebContents::Create(params);
     if (containers::GetContainerIdForWebContents(page_.get()) != container_) return false;
+    page_->Resize(gfx::Rect(1200, 900));
     page_->SetAudioMuted(true);
     auto host = content::DevToolsAgentHost::GetOrCreateFor(page_.get());
     if (!host || !host->AttachClient(this)) return false;
@@ -90,14 +92,27 @@ class XhsResearchSessionImpl final : public XhsResearchSession,
           /安全验证|请完成验证|滑动验证/.test(bodyText)) return {state:'verification-required'};
       if (/^\/login(?:\/|$)/.test(location.pathname) ||
           [...document.querySelectorAll('.login-container,.login-modal')].some(visible)) return {state:'login-required'};
+      if (action === 'auth') {
+        const profile = [...document.querySelectorAll('a[href^="/user/profile/"]')].some(e =>
+          visible(e) && /^(我|我的)$/.test(e.innerText.trim()) && e.closest('nav,aside,header,[class*=side-bar],[class*=sidebar]'));
+        const login = [...document.querySelectorAll('button,a,[role=button]')].some(e => visible(e) &&
+          /^(登录|立即登录|登录小红书)$/.test(e.innerText.trim()) && e.closest('nav,aside,header,[class*=side-bar],[class*=sidebar]'));
+        return {state:profile && !login ? 'logged-in' : login && !profile ? 'login-required' : 'waiting'};
+      }
       if (/访问受限|请求过于频繁|笔记不存在|该笔记已删除/.test(bodyText) &&
           (location.pathname === '/404' || document.querySelector('.error-page,.error-wrapper'))) return {state:'access-restricted'};
       if (keyword && (location.pathname !== '/search_result' || new URLSearchParams(location.search).get('keyword') !== keyword)) return {state:'waiting'};
       if (id && !new RegExp('^/(explore|discovery/item|search_result)/'+id+'$').test(location.pathname)) return {state:'waiting'};
       if (action === 'search-next') {
         const cards = document.querySelectorAll('section.note-item');
-        cards[cards.length - 1]?.scrollIntoView({block:'end'});
-        window.scrollTo(0,document.documentElement.scrollHeight);
+        const last = cards[cards.length - 1];
+        last?.scrollIntoView({block:'end',behavior:'instant'});
+        for (let parent = last?.parentElement; parent; parent = parent.parentElement) {
+          if (parent.scrollHeight > parent.clientHeight && /auto|scroll/.test(getComputedStyle(parent).overflowY)) {
+            parent.scrollTop = parent.scrollHeight;
+          }
+        }
+        window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'});
         return {state:cards.length ? 'advanced' : 'waiting'};
       }
       if (action === 'search-filter') {
@@ -108,7 +123,10 @@ class XhsResearchSessionImpl final : public XhsResearchSession,
         control.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
         const panel = [...document.querySelectorAll('.filter-panel .filters')].find(e => e.firstElementChild?.textContent.trim() === group);
         const option = [...(panel?.querySelectorAll('.tags:not([aria-hidden="true"])') || [])].find(e => visible(e) && e.textContent.trim() === label);
-        if (!option) return {state:'waiting'};
+        if (!option) {
+          const r = control.getBoundingClientRect();
+          return {state:'hover',x:r.x + r.width/2,y:r.y + r.height/2};
+        }
         option.click();
         return {state:'advanced'};
       }
@@ -220,6 +238,11 @@ class XhsResearchSessionImpl final : public XhsResearchSession,
         auto* result = event->FindDictByDottedPath("result.result.value");
         if (overflow_) { std::move(pending_).Run(Error("XHS_RESPONSE_TOO_LARGE")); return; }
         auto response = result ? std::move(*result) : base::DictValue().Set("state","waiting");
+        const auto* state = response.FindString("state");
+        if (state && *state == "hover" && response.FindDouble("x") && response.FindDouble("y")) {
+          Send("Input.dispatchMouseEvent",base::DictValue().Set("type","mouseMoved")
+              .Set("x",*response.FindDouble("x")).Set("y",*response.FindDouble("y")));
+        }
         response.Set("ok",true);
         response.Set("containerId",container_);
         response.Set("events",std::exchange(events_,base::ListValue()));

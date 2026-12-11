@@ -1154,6 +1154,12 @@ class ShopService final : public base::SupportsUserData::Data,
           return;
         }
         url = "https://login.taobao.com/member/login.jhtml";
+      } else if (service == "xiaohongshu-front") {
+        if (platform_id != "xiaohongshu") {
+          Send(std::move(callback), Error("SERVICE_UNSUPPORTED"));
+          return;
+        }
+        url = "https://www.xiaohongshu.com/explore";
       } else if (const auto* operation = request.FindString("businessOperation")) {
         if (const auto* route = request.Find("route");
             route && (!route->is_dict() ||

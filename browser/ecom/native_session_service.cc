@@ -876,12 +876,14 @@ class NativeSessionService final : public ProfileObserver {
       }
       const auto* address = request.FindString("url");
       const auto* keyword = request.FindString("keyword");
-      if (!!address == !!keyword || (address && address->size() > 4096) ||
+      const bool front = request.FindBool("front").value_or(false);
+      if (int(!!address) + int(!!keyword) + int(front) != 1 || (address && address->size() > 4096) ||
           (keyword && (keyword->empty() || keyword->size() > 180 || keyword->find_first_of("\r\n\t") != std::string::npos))) {
         Fail(id,"INVALID_ARGUMENT");
         return;
       }
-      auto url = address ? GURL(*address) : net::AppendQueryParameter(
+      auto url = front ? GURL("https://www.xiaohongshu.com/explore")
+                       : address ? GURL(*address) : net::AppendQueryParameter(
           GURL("https://www.xiaohongshu.com/search_result?source=web_explore_feed"),"keyword",*keyword);
       if (address && XhsNoteId(url).empty()) { Fail(id,"INVALID_ARGUMENT"); return; }
       auto routing = ResolveUrlRouting(profile_,url,*container);
@@ -914,7 +916,7 @@ class NativeSessionService final : public ProfileObserver {
         "发布时间|半年内", "搜索范围|已看过", "搜索范围|未看过", "搜索范围|已关注",
         "位置距离|同城", "位置距离|附近"});
     if (method != "xhs.research.step" || !action ||
-        (*action != "poll" && *action != "search-next" && *action != "search-filter" &&
+        (*action != "poll" && *action != "auth" && *action != "search-next" && *action != "search-filter" &&
          *action != "note-reply" && *action != "note-next" && *action != "note-data") ||
         (argument && argument->size() > 128) ||
         (*action == "search-filter" && (!argument || std::ranges::find(filters,*argument) == filters.end())) ||
