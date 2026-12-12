@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "package": "@lumyne/ecom-cli",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "skills": [
     "ecom-cli"
   ],
@@ -10,11 +10,25 @@
       "description": "Write one JSON report of 1688 offer media URLs, SKU prices, attributes, certificates and packaging",
       "usage": "ecom-cli 1688 media <OFFER_ID|DETAIL_URL> [--out NEW.json] [--json]",
       "options": {
-        "--target": {"type":"string","description":"Alternative to the positional offer ID or detail URL"},
-        "--item-id": {"type":"string","description":"Alternative numeric offer ID"},
-        "--url": {"type":"string","description":"Alternative HTTPS detail.1688.com offer URL"},
-        "--out": {"type":"string","description":"New private JSON report path, defaults to 1688-<OFFER_ID>.json in the working directory"},
-        "--json": {"type":"boolean"}
+        "--target": {
+          "type": "string",
+          "description": "Alternative to the positional offer ID or detail URL"
+        },
+        "--item-id": {
+          "type": "string",
+          "description": "Alternative numeric offer ID"
+        },
+        "--url": {
+          "type": "string",
+          "description": "Alternative HTTPS detail.1688.com offer URL"
+        },
+        "--out": {
+          "type": "string",
+          "description": "New private JSON report path, defaults to 1688-<OFFER_ID>.json in the working directory"
+        },
+        "--json": {
+          "type": "boolean"
+        }
       },
       "requires": {
         "transport": "existing ecommerce Google Chrome CDP at http://127.0.0.1:9223",
@@ -23,9 +37,9 @@
       "sideEffects": "local-write",
       "authorization": "Read one exact 1688 offer in a temporary background tab, close that tab, and write a new private JSON report",
       "output": {
-        "status":"completed or partial capture",
-        "output":"One JSON file. Report fields include mainImages, galleryImages, mainVideos, price, skus, attributes, certificates, packaging and descriptionImages",
-        "coverage":"Per-category count and captured, absent, partial or unavailable status"
+        "status": "completed or partial capture",
+        "output": "One JSON file. Report fields include mainImages, galleryImages, mainVideos, price, skus, attributes, certificates, packaging and descriptionImages",
+        "coverage": "Per-category count and captured, absent, partial or unavailable status"
       }
     },
     "item open": {
