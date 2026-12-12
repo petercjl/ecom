@@ -259,6 +259,14 @@ std::string EffectiveContainerPasswordOrigin(Profile* profile,
       IsTaobaoBuyerContainer(profile, id)) {
     return kTaobaoBuyerLoginOrigin;
   }
+  // The 1688 presets use Taobao's HTTPS login page. Migrate only the
+  // credential binding that matches the container's configured homepage.
+  if ((saved_origin == "https://www.1688.com" ||
+       saved_origin == "https://work.1688.com") &&
+      url::Origin::Create(GetShopHomepage(profile, std::string(id)))
+              .Serialize() == saved_origin) {
+    return kTaobaoBuyerLoginOrigin;
+  }
   return std::string(saved_origin);
 }
 

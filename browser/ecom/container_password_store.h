@@ -17,7 +17,7 @@ namespace ecom {
 inline constexpr char kTaobaoBuyerStorefrontOrigin[] = "https://www.taobao.com";
 inline constexpr char kTaobaoBuyerLoginOrigin[] = "https://login.taobao.com";
 
-// Resolves the former Taobao storefront credential binding to its login site.
+// Resolves supported storefront and seller homepage bindings to their login site.
 std::string EffectiveContainerPasswordOrigin(Profile* profile,
                                              std::string_view id,
                                              std::string_view saved_origin);
