@@ -6,6 +6,28 @@
     "ecom-cli"
   ],
   "commandContracts": {
+    "1688 media": {
+      "description": "Write one JSON report of 1688 offer media URLs, SKU prices, attributes, certificates and packaging",
+      "usage": "ecom-cli 1688 media <OFFER_ID|DETAIL_URL> [--out NEW.json] [--json]",
+      "options": {
+        "--target": {"type":"string","description":"Alternative to the positional offer ID or detail URL"},
+        "--item-id": {"type":"string","description":"Alternative numeric offer ID"},
+        "--url": {"type":"string","description":"Alternative HTTPS detail.1688.com offer URL"},
+        "--out": {"type":"string","description":"New private JSON report path, defaults to 1688-<OFFER_ID>.json in the working directory"},
+        "--json": {"type":"boolean"}
+      },
+      "requires": {
+        "transport": "existing ecommerce Google Chrome CDP at http://127.0.0.1:9223",
+        "verifiedPlatform": "macOS"
+      },
+      "sideEffects": "local-write",
+      "authorization": "Read one exact 1688 offer in a temporary background tab, close that tab, and write a new private JSON report",
+      "output": {
+        "status":"completed or partial capture",
+        "output":"One JSON file. Report fields include mainImages, galleryImages, mainVideos, price, skus, attributes, certificates, packaging and descriptionImages",
+        "coverage":"Per-category count and captured, absent, partial or unavailable status"
+      }
+    },
     "item open": {
       "description": "Open or reuse a readable Taobao or Tmall product tab in the selected buyer container",
       "options": {

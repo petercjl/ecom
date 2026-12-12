@@ -28,6 +28,10 @@ GUI navigation can open a matching page in another container while preserving th
 
 When explicitly asked to use CDP, target the Ecom Dev profile started in CDP mode. Use `cdp tabs --profile PATH --json` to select the intended website tab by target ID. Use `cdp call --profile PATH --cdp-target ID --cdp-method Runtime.evaluate --params-json JSON --json` for a single command. Use `cdp endpoint --profile PATH --json` to attach a CDP client for event subscriptions and multi-step workflows. Confirm the target when multiple tabs match. An explicitly enabled CDP endpoint gives local clients browser-wide access, including other tabs. Treat WebSocket addresses and protocol results as local data. Regular business commands retain their own container and authorization contracts.
 
+## 1688 offer details
+
+Use `1688 media <OFFER_ID|DETAIL_URL> --json` to write one 1688 offer JSON report using the ecommerce Chrome on loopback port 9223. The report includes gallery links, SKU names, prices and image links, attributes, optional certificates and packaging, and description image links. Use `--out NEW.json` to choose the file path. Check capture coverage and have the user handle any platform login or verification in the selected Chrome. See [1688 offer details](references/topics/1688-offer-media.md) for the source fields and price interpretation.
+
 ## Taobao buyer pages
 
 Use the explicitly selected buyer container on an Ecom build with native Taobao task page protocol 1. Use `shop search --container ID --keyword NAME --json` for exact shop-name results, `item open --container ID --item-id ID --json` for a retained product tab, and `shop open --container ID --target SHOP --json` for a retained shop shelf tab. Reference the command help for accepted input forms. Verify the command reports `ready` or `reused` with the observed URL and tab identity. Keep the same browser instance and container for later reads. Treat a login or verification status as a manual handoff and a shelf timeout as an unverified page.

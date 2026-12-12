@@ -101,6 +101,8 @@
         "reportId",
         "requestedPeriod",
         "itemId",
+        "coverage",
+        "output",
         "period",
         "tables",
         "periods",

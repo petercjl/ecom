@@ -30,6 +30,14 @@ Provide the account name or stable container ID. For requests, supply an authori
 
 Container names may identify accounts. Use a trusted Agent and share results intentionally. Installing the plugin does not authorize website operations, cookie export or account modification.
 
+## 1688 商品详情
+
+在已运行的电商 Chrome 中准备好 1688 会话，然后向当前 Agent 发送：
+
+> 用 Ecom CLI 获取这个 1688 商品的详情并保存为 JSON，商品链接或 ID 是……。
+
+报告包含主图、主图视频、SKU 图片与价格、商品属性、资质证书、包装信息及详情图。素材以链接保存。
+
 ## 网页打开规则
 
 直接告诉当前 Agent 需要打开的网址和目标容器：

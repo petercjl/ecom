@@ -1,5 +1,7 @@
 # Ecom business reference index
 
+- [1688 offer details](topics/1688-offer-media.md) for product media links, SKU prices, attributes, certificates, and packaging.
+
 - [First install Ecom from npm](topics/browser-install.md) for an explicit browser installation request.
 - [Shop web tasks](topics/shop-tasks.md) for popup tab membership, target selection, iframe discovery and operation, webpage dialogs, snapshots, click blockers, query and element waiting, task download tracking, toolbar reminders, tab location and takeover, and completion in a selected shop container.
 - [生意参谋首页店铺概况](topics/sycm-shop-overview.md) for shop ranking, monthly target progress, ranking history and experience scores.
