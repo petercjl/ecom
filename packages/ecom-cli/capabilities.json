@@ -1003,7 +1003,7 @@
       "authorization": "Open the saved homepage or explicit Qianniu entry in a foreground tab in the selected container"
     },
     "shops open-login": {
-      "description": "Open an exact account in the selected Ecom instance. Qianniu waits for Ecom-managed credential filling before clicking Login and retries confirmed non-delivery. Pinduoduo requires confirmed prefill.",
+      "description": "Open an exact account in the selected Ecom instance. Qianniu and 1688 wait for Ecom-managed credential filling before clicking Login and retry only confirmed non-delivery. Pinduoduo requires confirmed prefill.",
       "options": {
         "--container": {
           "type": "string",
@@ -1046,6 +1046,13 @@
         "pinduoduoPrefillPlatforms": [
           "darwin"
         ],
+        "alibaba1688Login": {
+          "origin": "https://login.taobao.com",
+          "redirectOrigin": "https://login.1688.com",
+          "redirectPath": "/member/jump.htm",
+          "maxAttempts": 3,
+          "retryWhen": "confirmed-non-delivery"
+        },
         "qianniuLoginClick": {
           "initialDelayMs": 500,
           "retryDelayMs": 300,
@@ -1075,7 +1082,7 @@
           "unknown"
         ],
         "backendEvidence": "Recognized Taobao or Pinduoduo merchant destination and document title in the verified container.",
-        "focusAttempts": "Number of attempts to bring the pinned Qianniu window forward, when needed.",
+        "focusAttempts": "Number of attempts to bring the pinned Qianniu or 1688 window forward, when needed.",
         "errors": [
           "CONTAINER_NOT_FOUND",
           "CONTAINER_AMBIGUOUS",

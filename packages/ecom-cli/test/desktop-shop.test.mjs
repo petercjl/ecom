@@ -33,6 +33,14 @@ const pddForm = (account = 'fixture-account') => ['拼多多商家后台', pddLo
   node('textfield', '请输入密码', [], {states: ['secure'], bounds: {x: 30, y: 40, width: 80, height: 20}}),
   button('登录', '@form:login'),
 ])];
+const alibaba1688Url = new URL('https://login.taobao.com/');
+alibaba1688Url.searchParams.set('from', '1688web');
+alibaba1688Url.searchParams.set('redirect_url', 'https://login.1688.com/member/jump.htm');
+const alibaba1688Form = (address = alibaba1688Url.href, secure = true) => ['1688 登录', address, node('group', '', [
+  node('textfield', '账号名/邮箱/手机号'),
+  node('textfield', '请输入登录密码', [], {states: secure ? ['secure'] : []}),
+  button('登录', '@form:login'),
+])];
 
 function scenario({initial = manager('Ecom · 账号管理'), landing = login, after = backend, clickError, wrongContainer, initiallyClosed = false, activeContainer = false, duplicateOpenRef = false, accountForm, prefill, onLoginDelay, focused = true, focusError, nativeNavigation = false, windowsPointer = false, boundedPage} = {}) {
   let page = initial;
@@ -107,6 +115,46 @@ function scenario({initial = manager('Ecom · 账号管理'), landing = login, a
     focusDelay:async ms=>{focusWaits.push(ms);}});
   return {run, clicks, loginWaits, focusWaits};
 }
+
+test('1688 reuses the verified container login page and sends one click after waiting for autofill', async () => {
+  const landing = alibaba1688Form();
+  const s = scenario({initial: landing, landing, activeContainer: true,
+    after: ['登录-身份验证', 'https://login.taobao.com/member/login_unusual.htm']});
+  const result = await s.run();
+  assert.equal(result.navigation, 'reused');
+  assert.equal(result.loginClick, 'delivered');
+  assert.equal(result.status, 'verification-required');
+  assert.deepEqual(s.loginWaits, [500]);
+  assert.deepEqual(s.clicks, [['@form:login', true]]);
+});
+
+test('1688 leaves an existing identity verification page open without another login click', async () => {
+  const s = scenario({initial: ['登录-身份验证', 'https://login.taobao.com/member/login_unusual.htm'],
+    activeContainer: true});
+  const result = await s.run();
+  assert.equal(result.status, 'verification-required');
+  assert.equal(result.loginClick, 'not-attempted');
+  assert.deepEqual(s.clicks, []);
+});
+
+test('1688 requires the exact HTTPS jump route and a top-document password form', async () => {
+  const unrelated = new URL(alibaba1688Url);
+  unrelated.searchParams.set('redirect_url', 'https://login.1688.com.example.com/member/jump.htm');
+  const [title, address, form] = alibaba1688Form();
+  const embedded = [title, address, node('webarea', 'Embedded page', [form])];
+  for (const landing of [alibaba1688Form(unrelated.href), alibaba1688Form(address, false), embedded]) {
+    const s = scenario({landing});
+    assert.equal((await s.run()).loginClick, 'not-attempted');
+    assert.ok(!s.clicks.some(([ref]) => ref === '@form:login'));
+  }
+});
+
+test('1688 never repeats a login click with unknown delivery', async () => {
+  const s = scenario({landing: alibaba1688Form(),
+    clickError: fail('FIXTURE', 'Unknown delivery', {executed: 'unknown'})});
+  await assert.rejects(s.run(), {code: 'LOGIN_CLICK_FAILED', executed: 'unknown'});
+  assert.equal(s.clicks.filter(([ref]) => ref === '@form:login').length, 1);
+});
 
 test('discovers the desktop command and the pinned platform executable layouts', () => {
   assert.deepEqual(parse(['shops', 'open-login', '--container', name, '--window-id', window.id]).options,

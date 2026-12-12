@@ -26,6 +26,12 @@ Through the installed Skill runtime, use `shops login-status --container EXACT_A
 
 Use the desktop receipt's `loginClick` to report whether this run submitted a click. `delivered` records a click and `not-attempted` records that no click was sent. Confirm session usability through the authorized business read. For example, `taobao qianniu-products --container EXACT_ACCOUNT_NAME --pages 1 --profile PATH --json` reads one page. Check the shop, `businessStatus` and rows, and use `loginRecovered` to identify any login recovery during that read. Report page observations, login delivery and business results as separate evidence.
 
+### 1688
+
+Use `shops open-login` with the exact 1688 container name. Ecom fills credentials saved for that container. The CLI checks the password form on the Taobao login page reached through the 1688 sign-in redirect, waits for autofill, and clicks **Login**. A click can be retried only after confirmed non-delivery and a fresh check of the same container and form.
+
+Use `loginClick` to report delivery. If the site requests verification, keep the same tab open for the user. Confirm a usable 1688 session through the authorized page or business operation.
+
 ### Pinduoduo Merchant
 
 On `mms.pinduoduo.com/login/`, the CLI switches from QR sign-in to **Account login** when needed, waits for the existing Ecom credentials to fill, and checks that both fields are nonempty. The macOS password check observes only presence. A positive prefill check permits one headed click of **Login**. If either field is empty, `LOGIN_CREDENTIALS_MISSING` means sign-in cannot proceed until the owner saves both credentials in the original container. `LOGIN_PREFILL_UNVERIFIABLE` means presence could not be established, including on platforms without a supported secure-field check. Keep the form available for the user's manual action. Obtain any SMS or security verification from the user in the same container.

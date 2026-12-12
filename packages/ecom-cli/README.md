@@ -126,7 +126,9 @@ Register new platform reads under an explicit platform or service command group.
 
 The command is `shops open-login --container NAME --json`. It defaults to formal Ecom and starts it when needed. On macOS and Windows, pass `--profile` or `--instance` to pin a compatible running instance such as Ecom Dev. A Windows browser selected explicitly must expose the Ecom native mailbox. The command matches the exact name in the selected instance's current Account manager table. It requires an interactive desktop session on macOS or Windows. The npm dependency supplies the desktop executable and the managed Skill keeps its own platform copy.
 
-`backend-page` confirms the observed Taobao merchant page. `verification-required` means the user needs to finish verification in the open tab. `login-pending` and `unconfirmed` describe outcomes awaiting positive evidence. A failed click and a tab crash return distinct JSON errors. Inspect the current tab before retrying an uncertain click.
+For a 1688 account, Ecom fills the saved credentials on the 1688 sign-in form hosted by Taobao. The CLI waits for autofill and clicks Login in the selected account. Use `loginClick` to check delivery and an authenticated 1688 page or business read to confirm the session.
+
+`backend-page` confirms the observed merchant page. `verification-required` means the user needs to finish verification in the open tab. `login-pending` and `unconfirmed` describe outcomes awaiting positive evidence. A failed click and a tab crash return distinct JSON errors. Inspect the current tab before retrying an uncertain click.
 
 ## 业务能力迁移（开发中）
 
