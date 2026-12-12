@@ -82,6 +82,77 @@ test('keyword category retries an empty default first page once using the previo
   await run({page:2});
   assert.equal(attempts.length,4);
 });
+test('related words uses the default Shanghai period and preserves all rows and page responses',async()=>{
+  const calls=[];
+  const row=value=>({relatedSekeyword:{value},futureMetric:{value:'1 ~ 5',cycleCrc:'-10%',nested:{unknown:null}}});
+  const headers={container:{id:'store-id'},instance:{id:'stable'},httpStatus:200};
+  const replies=[
+    {code:0,traceId:'first',data:{recordCount:3,data:[row('one'),row('two')],unknownPageField:'original'}},
+    {code:0,traceId:'second',data:{recordCount:3,data:[row('three')],unknownPageField:'second'}},
+  ];
+  const result=await runRead({operation:'word.related',container:'Store','params-json':'{"keyWord":"ski","pageSize":2}'},{
+    now:()=>new Date('2026-12-12T16:15:00Z'),
+    discover:()=>({endpoint:{businessReadProtocol:1,businessRouteProtocol:1}}),
+    randomInt:(min,max)=>{assert.deepEqual([min,max],[1800,3001]);return 2123;},
+    pause:async ms=>calls.push(ms),
+    registeredRequest:async(_connection,options,_id,params,_hash,route)=>{
+      assert.deepEqual(route.requiredParams,['keyWord','dateRange']);
+      assert.equal(options.container,params.page===1?'Store':'store-id');
+      calls.push(params.page);
+      assert.equal(params.dateType,'recent30');
+      assert.equal(params.dateRange,'2026-11-13|2026-12-12');
+      return {...headers,operationId:'page-'+params.page,data:replies[params.page-1]};
+    },
+  });
+  assert.deepEqual(calls,[1,2123,2]);
+  assert.equal(result.businessStatus,'success');
+  assert.deepEqual(result.pagination,{mode:'all',pageSize:2,total:3,returned:3,pagesRead:2,complete:true});
+  assert.deepEqual(result.data.data.data,[row('one'),row('two'),row('three')]);
+  assert.deepEqual(result.pages.map(page=>page.response),replies);
+});
+test('related words stops on a challenge, bounds overlap recovery and preserves explicit single pages',async()=>{
+  const row={relatedSekeyword:{value:'one'}};
+  const params={keyWord:'ski',pageSize:1,dateType:'day',dateRange:'2026-12-11|2026-12-11'};
+  const run=async(fields,onSecond)=>{
+    const calls=[];
+    const result=await runRead({operation:'word.related',container:'store','params-json':JSON.stringify({...params,...fields})},{
+      discover:()=>({endpoint:{businessReadProtocol:1,businessRouteProtocol:1}}),
+      pause:async()=>{},
+      registeredRequest:async(_connection,_options,_id,input)=>{
+        calls.push(input.page);
+        assert.equal(input.dateRange,params.dateRange);
+        if(calls.length===2)return onSecond();
+        return {data:{code:0,data:{recordCount:3,data:[row]}}};
+      },
+    });
+    return {calls,result};
+  };
+  const blocked=await run({},()=>{throw fail('RISK_VERIFICATION_REQUIRED','verification required');});
+  assert.deepEqual(blocked.calls,[1,2]);
+  assert.equal(blocked.result.businessStatus,'partial');
+  assert.equal(blocked.result.pagination.incomplete.code,'RISK_VERIFICATION_REQUIRED');
+  assert.deepEqual(blocked.result.data.data.data,[row]);
+  const overlap=await run({},()=>({data:{code:0,data:{recordCount:3,data:[row]}}}));
+  assert.deepEqual(overlap.calls,[1,2,3,1,2,3]);
+  assert.equal(overlap.result.pagination.incomplete.code,'UNIQUE_TOTAL_MISMATCH');
+  assert.equal(overlap.result.pages.length,6);
+  const single=await run({page:2});
+  assert.deepEqual(single.calls,[2]);
+  assert.equal(single.result.pagination,undefined);
+});
+test('related words recovers a row that moves between adjacent pages without dropping the raw pages',async()=>{
+  const payload=value=>({data:{code:0,data:{recordCount:2,data:[{relatedSekeyword:{value}}]}}});
+  const replies=[payload('first'),payload('first'),payload('second')];
+  const result=await runRead({operation:'word.related',container:'store','params-json':'{"keyWord":"ski","pageSize":1}'},{
+    discover:()=>({endpoint:{businessReadProtocol:1,businessRouteProtocol:1}}),
+    pause:async()=>{},
+    registeredRequest:async()=>replies.shift(),
+  });
+  assert.equal(result.pagination.complete,true);
+  assert.equal(result.pagination.recoveryPagesRead,1);
+  assert.deepEqual(result.data.data.data.map(x=>x.relatedSekeyword.value),['first','second']);
+  assert.deepEqual(result.pages.map(x=>[x.page,x.recovery??false]),[[1,false],[2,false],[1,true]]);
+});
 test('business errors and credential fields do not become false successes or leak diagnostics',async()=>{
   for(const body of [{content:{code:5810,data:null,message:'请登录'}},{hasError:true,content:{data:null}}, {code:5810,message:'请登录 https://example.com/?token=private'},{success:false,info:{message:'无权限'}},{code:1,message:'滑块验证'}])assert.throws(()=>businessResponse(body),e=>e.executed===true&&!e.message.includes('private'));
   assert.throws(()=>businessResponse({}),e=>e.code==='BUSINESS_RESPONSE_INVALID');
@@ -231,7 +302,9 @@ test('new native protocol dispatches every registered service without a Chrome r
   let calls=0;
   const connection={endpoint:{businessReadProtocol:1}},deps={discover:()=>connection,registeredRequest:async(c,options,id,params,hash)=>{
     assert.equal(c,connection);assert.equal(options.container,'sample-container');assert.equal(hash,nativeRegistryHash());calls++;
-    return {container:{id:'sample-container'},instance:{id:'sample-instance'},operationId:'sample-op',data:{code:0,data:{operation:id,...(id==='alimama.item-first-listed'?{count:0,list:[]}:{})}}};
+    const response=id==='alimama.item-first-listed'?{count:0,list:[]}:
+      id==='word.related'?{recordCount:0,data:[]}:{};
+    return {container:{id:'sample-container'},instance:{id:'sample-instance'},operationId:'sample-op',data:{code:0,data:{operation:id,...response}}};
   }};
   for(const op of inventory().operations.filter(operation=>!operation.browserOperation&&operation.id!=='dmp.audience-dimension')){
     const params=Object.fromEntries(op.requiredParams.map(k=>[k,/Time$/.test(k)?'2026-11-01':'sample']));

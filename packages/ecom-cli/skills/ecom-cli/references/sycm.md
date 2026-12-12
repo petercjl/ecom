@@ -34,6 +34,10 @@ Use the optional `pageQuery` or `pageQueries` metadata from discovery and schema
 
 For 生意参谋 → 市场 → 搜索排行 → 搜索词详情 → 类目分析, run `word.category` with `keyWord`. If the date range is omitted, the CLI queries 30 inclusive calendar days ending yesterday in Asia/Shanghai using `dateType: recent30`. If the default first page returns the platform's empty unpaged response, the CLI tries one 30-day window ending a day earlier and uses it if data is returned. For explicit dates, pass `dateRange` and the intended `dateType` (for example, `day` for one day). The JSON includes the source response under `data` and the requested or effective dates under `queryPeriod`. Pass that exact period for subsequent pages.
 
+## Related search terms
+
+For 生意参谋 → 市场 → 搜索排行 → 搜索词详情 → 相关分析, use [related search terms](topics/sycm-word-related.md). Supply `keyWord` and the shop container. The command applies the same 30-day default and reads the entire selected ranking through sequential pages, retaining all platform fields and each page response.
+
 ## Item loss report
 
 For 生意参谋 → 商品 → 商品360 → 跳失去向分析, use the [item loss command](topics/sycm-item-loss.md). It composes the destination rankings and product detail module metrics into two tables.

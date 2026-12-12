@@ -10,26 +10,28 @@ import {openDesktopShop} from '../../login/open-shop.mjs';
 import {listOperations,operationRegistry,getService,validateOperationParams} from '../../sycm-vendor/operation-registry.mjs';
 import {businessCapabilities,mutationCapabilities} from '../../sycm-vendor/business-capabilities.mjs';
 import {audienceBehaviors,audienceDays,audienceDimensions,audienceOptions,audienceRequest,dmpFailure,dmpReads,dmpTerminalError} from './dmp-reads.mjs';
+import {readAllRelatedWords,relatedWordsId,relatedWordsPagination,validateRelatedWordsPage,waitForRelatedWordsPage} from './sycm-word-related.mjs';
 
 const ORIGIN='https://sycm.taobao.com';
 const wordCategoryId='word.category';
+const searchWordPeriodOperations=new Set([wordCategoryId,relatedWordsId]);
 const shanghaiDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'});
 const millisecondsPerDay=86400000;
-const wordCategoryWindow={days:30,timeZone:'Asia/Shanghai',dateType:'recent30',
+const searchWordWindow={days:30,timeZone:'Asia/Shanghai',dateType:'recent30',
   end:'yesterday',fallback:'previous day when the default first page returns an empty unpaged response'};
 
-function wordCategoryDateRange(now, lag=1) {
+function searchWordDateRange(now, lag=1) {
   const today=Date.parse(shanghaiDate.format(now));
   const date=days=>new Date(today-days*millisecondsPerDay).toISOString().slice(0,10);
-  return date(lag+wordCategoryWindow.days-1)+'|'+date(lag);
+  return date(lag+searchWordWindow.days-1)+'|'+date(lag);
 }
 
-function applyWordCategoryDefault(params, now) {
+function applySearchWordDefault(params, now) {
   if(Object.hasOwn(params,'dateRange'))return false;
-  if(Object.hasOwn(params,'dateType')&&params.dateType!==wordCategoryWindow.dateType)
-    throw fail('MISSING_ARGUMENT','Specify dateRange when selecting a dateType other than recent30 for word.category');
-  params.dateType=wordCategoryWindow.dateType;
-  params.dateRange=wordCategoryDateRange(now);
+  if(Object.hasOwn(params,'dateType')&&params.dateType!==searchWordWindow.dateType)
+    throw fail('MISSING_ARGUMENT','Specify dateRange when selecting a dateType other than recent30');
+  params.dateType=searchWordWindow.dateType;
+  params.dateRange=searchWordDateRange(now);
   return true;
 }
 // Additional first-class reads implemented outside the source registry in src/sycm.mjs.
@@ -140,7 +142,8 @@ export function operationSchema(id) {
   const op=resolveOperation(id), service=getService(op.service);
   const pageQuery=pageQueries.get(op.id);
   return {...op,...(pageQuery?{pageQuery}:{}),origin:op.origin??service.origin,entryUrl:op.entryUrl??service.entryUrl,tokenStrategy:service.tokenStrategy,transport:'native-business-read',legacyTransport:transportFor(op),runtimeVerified:false,
-    ...(id===wordCategoryId?{requiredParams:['keyWord'],periodDefault:wordCategoryWindow}:{}),
+    ...(searchWordPeriodOperations.has(id)?{requiredParams:['keyWord'],periodDefault:searchWordWindow}:{}),
+    ...(id===relatedWordsId?{pagination:relatedWordsPagination}:{}),
     ...(op===itemFirstListed?{pagination:{offset:{default:0,min:0,max:2147483647},pageSize:{default:50,min:1,max:200},totalPath:'data.data.count',rowsPath:'data.data.list'},resultFields:{itemId:'商品 ID',firstStartsTime:'商品首次上架时间，保留平台原值'}}:{}),
     ...(id===alimamaReportOperation?{
       pageQuery:alimamaReportPageQueries.item_promotion,
@@ -168,8 +171,8 @@ export function inventory() {
     mutations:mutationCapabilities.map(x=>({...x,execution:'plan-and-authorization-only',automaticSubmission:false}))};
 }
 export function buildRead(id,input) {
-  const params=id===wordCategoryId&&input&&typeof input==='object'&&!Array.isArray(input)?{...input}:input;
-  if(params!==input)applyWordCategoryDefault(params,new Date());
+  const params=searchWordPeriodOperations.has(id)&&input&&typeof input==='object'&&!Array.isArray(input)?{...input}:input;
+  if(params!==input)applySearchWordDefault(params,new Date());
   const op=resolveOperation(id);assertPublicParams(params);validateOperationParams(op,params);
   if((id.startsWith('market.')||['word.related','word.category'].includes(id))&&params.pageSize!==undefined&&(!Number.isInteger(Number(params.pageSize))||Number(params.pageSize)<1||Number(params.pageSize)>20))throw fail('INVALID_ARGUMENT','Market pageSize must be an integer from 1 through 20');
   if(transportFor(op)!=='native-session-get')throw fail('SERVICE_ADAPTER_REQUIRED','This registered operation requires a native '+op.service+' adapter; no alternate browser will be opened');
@@ -293,8 +296,16 @@ export async function runRead(options,deps={}) {
       readRegisteredOperation(op,browserOperation,params,connection,selected,deps),deps);
   }
   const params=paramsObject(options['params-json']);
-  const now=op.id===wordCategoryId?(deps.now??(()=>new Date()))():null;
-  const defaulted=now!==null&&applyWordCategoryDefault(params,now);
+  const now=searchWordPeriodOperations.has(op.id)?(deps.now??(()=>new Date()))():null;
+  const defaulted=now!==null&&applySearchWordDefault(params,now);
+  const relatedAll=op.id===relatedWordsId&&!Object.hasOwn(params,'page');
+  if(op.id===relatedWordsId) {
+    validateRelatedWordsPage(params);
+    if(relatedAll) {
+      params.page=1;
+      params.pageSize=Number(params.pageSize??relatedWordsPagination.defaultPageSize);
+    }
+  }
   if(op.id===dailyTrade.id) {
     const date=params.date;
     if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||
@@ -328,15 +339,27 @@ export async function runRead(options,deps={}) {
     return readAllDmpDimensions(options,audience,connection,readDimension,deps);
   }
   const read=async targetOptions=>{
-    const result=await readRegisteredOperation(op,browserOperation,params,connection,targetOptions,deps);
-    if(op.id!==wordCategoryId)return result;
-    const queryPeriod={dateRange:params.dateRange,dateType:params.dateType??null,defaulted};
+    let selected=targetOptions;
+    const readPage=pageParams=>readRegisteredOperation(op,browserOperation,pageParams,connection,selected,deps);
+    let result=await readPage(params);
+    if(now===null)return result;
+    if(result.container?.id)selected={...targetOptions,container:result.container.id};
+    let effective=params;
+    let previousDayFallback=false;
     if(defaulted&&Number(params.page??1)===1&&Array.isArray(result.data.data)&&result.data.data.length===0) {
-      const dateRange=wordCategoryDateRange(now,2);
-      await (deps.pause??pause)(2500);
-      const prior=await readRegisteredOperation(op,browserOperation,{...params,dateRange},connection,targetOptions,deps);
-      if(prior.data.data?.data?.length>0)return {...prior,queryPeriod:{...queryPeriod,dateRange,previousDayFallback:true}};
+      if(op.id===relatedWordsId)await waitForRelatedWordsPage(deps);
+      else await (deps.pause??pause)(2500);
+      const earlier={...params,dateRange:searchWordDateRange(now,2)};
+      const prior=await readPage(earlier);
+      if(prior.data.data?.data?.length>0) {
+        result=prior;
+        effective=earlier;
+        previousDayFallback=true;
+      }
     }
+    const queryPeriod={dateRange:effective.dateRange,dateType:effective.dateType??null,defaulted,
+      ...(previousDayFallback?{previousDayFallback:true}:{})};
+    if(relatedAll)result=await readAllRelatedWords({result,params:effective},readPage,deps);
     return {...result,queryPeriod};
   };
   return options['recover-login']?readWithSycmSignIn(options,connection,read,deps):read(options);
