@@ -38,6 +38,50 @@ test('real CLI parser exposes strict business commands and missing targets fail 
   assert.throws(()=>parse(['sycm','open','--operation','shop.trade-daily','--container','example','--recover-login']),{code:'INVALID_ARGUMENT'});
   const result=await main(['sycm','operations','--json']);assert.equal(result.count,148);
 });
+test('keyword category uses 30 Shanghai days by default and preserves explicit periods',async()=>{
+  const connection={endpoint:{businessReadProtocol:1,businessRouteProtocol:1}};
+  const attempts=[];
+  const deps={
+    now:()=>new Date('2026-12-12T16:15:00Z'),
+    discover:()=>connection,
+    registeredRequest:async(current,options,id,params,_hash,route)=>{
+      assert.equal(current,connection);
+      assert.equal(id,'word.category');
+      assert.deepEqual(route.requiredParams,['keyWord','dateRange']);
+      attempts.push(params);
+      return {data:{code:0,data:{data:[{cateId:1}],recordCount:1}}};
+    },
+  };
+  const run=fields=>runRead({operation:'word.category',container:'store','params-json':JSON.stringify({keyWord:'ski',...fields})},deps);
+  assert.deepEqual((await run()).queryPeriod,{dateRange:'2026-11-13|2026-12-12',dateType:'recent30',defaulted:true});
+  assert.deepEqual((await run({dateRange:'2026-12-11|2026-12-11',dateType:'day'})).queryPeriod,
+    {dateRange:'2026-12-11|2026-12-11',dateType:'day',defaulted:false});
+  await run({dateRange:'2026-12-01|2026-12-07'});
+  assert.equal(attempts.at(-1).dateType,undefined);
+  await assert.rejects(run({dateType:'day'}),{code:'MISSING_ARGUMENT'});
+  assert.deepEqual(inventory().operations.find(op=>op.id==='word.category').requiredParams,['keyWord']);
+});
+test('keyword category retries an empty default first page once using the previous complete window',async()=>{
+  const attempts=[];
+  const pauses=[];
+  const deps={
+    now:()=>new Date('2026-12-12T16:15:00Z'),
+    discover:()=>({endpoint:{businessReadProtocol:1,businessRouteProtocol:1}}),
+    pause:async ms=>pauses.push(ms),
+    registeredRequest:async(_connection,_options,_id,params)=>{
+      attempts.push(params);
+      return {data:{code:0,data:params.dateRange.endsWith('12-11')?{data:[{cateId:1}],recordCount:1}:[]}};
+    },
+  };
+  const run=fields=>runRead({operation:'word.category',container:'store','params-json':JSON.stringify({keyWord:'ski',...fields})},deps);
+  assert.deepEqual((await run({})).queryPeriod,
+    {dateRange:'2026-11-12|2026-12-11',dateType:'recent30',defaulted:true,previousDayFallback:true});
+  assert.deepEqual(attempts.map(x=>x.dateRange),['2026-11-13|2026-12-12','2026-11-12|2026-12-11']);
+  assert.deepEqual(pauses,[2500]);
+  await run({dateRange:'2026-11-13|2026-12-12',dateType:'recent30'});
+  await run({page:2});
+  assert.equal(attempts.length,4);
+});
 test('business errors and credential fields do not become false successes or leak diagnostics',async()=>{
   for(const body of [{content:{code:5810,data:null,message:'请登录'}},{hasError:true,content:{data:null}}, {code:5810,message:'请登录 https://example.com/?token=private'},{success:false,info:{message:'无权限'}},{code:1,message:'滑块验证'}])assert.throws(()=>businessResponse(body),e=>e.executed===true&&!e.message.includes('private'));
   assert.throws(()=>businessResponse({}),e=>e.code==='BUSINESS_RESPONSE_INVALID');

@@ -30,6 +30,10 @@ Use the optional `pageQuery` or `pageQueries` metadata from discovery and schema
 - For “获取最近7日，分日店铺交易概况”, resolve the reporting dates and run the daily operation once per date in the same pinned instance and container. Label each result with its requested date and report any missing days. When the period does not come back in the response, describe the date as the requested period. For an aggregate “最近7天” or an explicit calendar week, use the summary operation with the corresponding `dateType` and explicit `dateRange`. If a user specifies dates, preserve them.
 - A request such as “查昨天店铺的支付金额” can match this page by meaning when the shop-wide definition is clear. Keep all available business fields returned by Ecom for each read. Select the requested figures only when presenting a result or preparing a report. Preserve missing fields and platform values as returned.
 
+## Search-term category analysis
+
+For 生意参谋 → 市场 → 搜索排行 → 搜索词详情 → 类目分析, run `word.category` with `keyWord`. If the date range is omitted, the CLI queries 30 inclusive calendar days ending yesterday in Asia/Shanghai using `dateType: recent30`. If the default first page returns the platform's empty unpaged response, the CLI tries one 30-day window ending a day earlier and uses it if data is returned. For explicit dates, pass `dateRange` and the intended `dateType` (for example, `day` for one day). The JSON includes the source response under `data` and the requested or effective dates under `queryPeriod`. Pass that exact period for subsequent pages.
+
 ## Item loss report
 
 For 生意参谋 → 商品 → 商品360 → 跳失去向分析, use the [item loss command](topics/sycm-item-loss.md). It composes the destination rankings and product detail module metrics into two tables.
