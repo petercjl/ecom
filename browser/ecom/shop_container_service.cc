@@ -88,6 +88,7 @@
 #include "content/public/browser/web_ui_message_handler.h"
 #include "content/public/browser/weak_document_ptr.h"
 #include "content/public/common/referrer.h"
+#include "net/base/isolation_info.h"
 #include "net/base/load_flags.h"
 #include "net/base/net_errors.h"
 #include "net/cookies/canonical_cookie.h"
@@ -3214,6 +3215,11 @@ class ShopService final : public base::SupportsUserData::Data,
       case AccountLoginPlatform::kAlibaba1688:
         request->url = GURL(kAlibaba1688AccountApi);
         request->referrer = GURL(kAlibaba1688Storefront);
+        request->destination = network::mojom::RequestDestination::kScript;
+        request->trusted_params = network::ResourceRequest::TrustedParams();
+        request->trusted_params->isolation_info =
+            net::IsolationInfo::CreateForInternalRequest(
+                url::Origin::Create(request->referrer));
         break;
     }
     request->load_flags = net::LOAD_BYPASS_CACHE | net::LOAD_DISABLE_CACHE;
