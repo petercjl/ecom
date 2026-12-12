@@ -15,6 +15,7 @@ std::optional<base::DictValue> ParseEmbeddedShopIdentity(std::string_view html);
 std::optional<base::DictValue> ParsePersonalViewShopIdentity(std::string_view json);
 // A service response is required; cookies alone never establish buyer login.
 std::string ParseTaobaoBuyerLogin(std::string_view json);
+std::string ParseAlibaba1688AccountLogin(std::string_view jsonp);
 std::string ParsePinduoduoMerchantLogin(std::string_view json);
 std::string ParseXiaohongshuMerchantLogin(int http_status,
                                         std::string_view json);

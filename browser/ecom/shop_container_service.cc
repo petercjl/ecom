@@ -134,6 +134,10 @@ constexpr char kXiaohongshuMerchantOrigin[] = "https://ark.xiaohongshu.com/";
 constexpr char kXiaohongshuFrontOrigin[] = "https://www.xiaohongshu.com/";
 constexpr char kXiaohongshuMerchantLoginApi[] =
     "https://ark.xiaohongshu.com/api/edith/seller/info/v2";
+constexpr char kAlibaba1688Storefront[] = "https://www.1688.com/";
+constexpr char kAlibaba1688AccountApi[] =
+    "https://gobuy.1688.com/pc/base/account?callback=ecomLoginCheck";
+enum class AccountLoginPlatform { kPinduoduo, kXiaohongshu, kAlibaba1688 };
 constexpr char kXiaohongshuFrontSource[] = "xiaohongshu-front-page";
 constexpr char kXiaohongshuPageRequired[] = "XHS_FRONT_PAGE_REQUIRED";
 constexpr char16_t kDouyinFrontLoginScript[] = uR"JS((() => {
@@ -571,11 +575,17 @@ const FrontLoginCheck* GetFrontLoginCheck(const base::DictValue& metadata) {
   return nullptr;
 }
 
+bool UsesAlibaba1688Verification(const base::DictValue& metadata) {
+  return Field(metadata, "platform") == "custom" &&
+         url::Origin::Create(GURL(HomeUrl(metadata))) ==
+             url::Origin::Create(GURL(kAlibaba1688Storefront));
+}
+
 bool SupportsVerification(const base::DictValue& metadata) {
   const auto platform = Field(metadata, "platform");
   return platform == "taobao" || platform == "pinduoduo" ||
          GetXiaohongshuSurface(metadata) == XiaohongshuSurface::kMerchant ||
-         GetFrontLoginCheck(metadata);
+         GetFrontLoginCheck(metadata) || UsesAlibaba1688Verification(metadata);
 }
 bool UsesBuyerVerification(const base::DictValue& metadata) {
   if (Field(metadata, "platform") != "taobao") {
@@ -2893,6 +2903,8 @@ class ShopService final : public base::SupportsUserData::Data,
       return "INVALID_PLATFORM_INPUT";
     }
     if (!old || UsesBuyerVerification(*old) != UsesBuyerVerification(updated) ||
+        UsesAlibaba1688Verification(*old) !=
+            UsesAlibaba1688Verification(updated) ||
         GetXiaohongshuSurface(*old) != GetXiaohongshuSurface(updated) ||
         GetFrontLoginCheck(*old) != GetFrontLoginCheck(updated)) {
       updated.Remove("candidate");
@@ -3129,7 +3141,8 @@ class ShopService final : public base::SupportsUserData::Data,
     attempts_[id] = base::Time::Now();
     const auto& shop = *Metadata().FindDict(id);
     if (Field(shop, "platform") == "pinduoduo") {
-      CheckMerchantLogin(id, std::move(callback), false);
+      CheckAccountLogin(id, std::move(callback),
+                        AccountLoginPlatform::kPinduoduo);
       return;
     }
     if (const auto* front_check = GetFrontLoginCheck(shop)) {
@@ -3137,7 +3150,13 @@ class ShopService final : public base::SupportsUserData::Data,
       return;
     }
     if (GetXiaohongshuSurface(shop) == XiaohongshuSurface::kMerchant) {
-      CheckMerchantLogin(id, std::move(callback), true);
+      CheckAccountLogin(id, std::move(callback),
+                        AccountLoginPlatform::kXiaohongshu);
+      return;
+    }
+    if (UsesAlibaba1688Verification(shop)) {
+      CheckAccountLogin(id, std::move(callback),
+                        AccountLoginPlatform::kAlibaba1688);
       return;
     }
     if (UsesBuyerVerification(shop)) {
@@ -3180,25 +3199,40 @@ class ShopService final : public base::SupportsUserData::Data,
         base::BindOnce(&ShopService::Verified, weak_.GetWeakPtr(), id),
         2 * 1024 * 1024);
   }
-  void CheckMerchantLogin(const std::string& id,
-                          Reply callback,
-                          bool xiaohongshu) {
+  void CheckAccountLogin(const std::string& id,
+                         Reply callback,
+                         AccountLoginPlatform platform) {
     auto request = std::make_unique<network::ResourceRequest>();
-    request->url =
-        GURL(xiaohongshu ? kXiaohongshuMerchantLoginApi : kPinduoduoLoginApi);
-    request->method = xiaohongshu ? "GET" : "POST";
+    switch (platform) {
+      case AccountLoginPlatform::kPinduoduo:
+        request->url = GURL(kPinduoduoLoginApi);
+        request->method = "POST";
+        break;
+      case AccountLoginPlatform::kXiaohongshu:
+        request->url = GURL(kXiaohongshuMerchantLoginApi);
+        break;
+      case AccountLoginPlatform::kAlibaba1688:
+        request->url = GURL(kAlibaba1688AccountApi);
+        request->referrer = GURL(kAlibaba1688Storefront);
+        break;
+    }
     request->load_flags = net::LOAD_BYPASS_CACHE | net::LOAD_DISABLE_CACHE;
     request->credentials_mode = network::mojom::CredentialsMode::kInclude;
     request->redirect_mode = network::mojom::RedirectMode::kError;
-    request->site_for_cookies = net::SiteForCookies::FromUrl(request->url);
-    request->request_initiator = url::Origin::Create(request->url);
-    request->headers.SetHeader("Accept", "application/json");
+    const GURL& site =
+        request->referrer.is_empty() ? request->url : request->referrer;
+    request->site_for_cookies = net::SiteForCookies::FromUrl(site);
+    request->request_initiator = url::Origin::Create(site);
+    request->headers.SetHeader(
+        "Accept", platform == AccountLoginPlatform::kAlibaba1688
+                      ? "*/*"
+                      : "application/json");
     request->headers.SetHeader("User-Agent", embedder_support::GetUserAgent());
     constexpr auto annotation = net::DefineNetworkTrafficAnnotation(
         "ecom_platform_merchant_login_check", R"(
       semantics {
         sender: "Ecom shop containers"
-        description: "Reads the current Pinduoduo or Xiaohongshu merchant login status."
+        description: "Reads the current Pinduoduo or Xiaohongshu merchant login status or the 1688 storefront login status."
         trigger: "Periodic check or user refresh."
         data: "Selected container cookies. Pinduoduo also receives an empty JSON request."
         destination: WEBSITE
@@ -3206,15 +3240,15 @@ class ShopService final : public base::SupportsUserData::Data,
       policy {
         cookies_allowed: YES
         cookies_store: "Selected container"
-        setting: "Managed Pinduoduo or Xiaohongshu merchant containers."
+        setting: "Managed Pinduoduo, Xiaohongshu merchant, or 1688 storefront containers."
         policy_exception_justification: "User managed container login checks."
       })");
     auto loader =
         network::SimpleURLLoader::Create(std::move(request), annotation);
     loader->SetTimeoutDuration(base::Seconds(8));
-    if (xiaohongshu) {
+    if (platform == AccountLoginPlatform::kXiaohongshu) {
       loader->SetAllowHttpErrorResults(true);
-    } else {
+    } else if (platform == AccountLoginPlatform::kPinduoduo) {
       loader->AttachStringForUpload("{}", "application/json");
     }
     auto* pending = loader.get();
@@ -3225,29 +3259,37 @@ class ShopService final : public base::SupportsUserData::Data,
                        ->GetURLLoaderFactoryForBrowserProcess();
     pending->DownloadToString(
         factory.get(),
-        base::BindOnce(&ShopService::MerchantLoginChecked,
-                       weak_.GetWeakPtr(), id, xiaohongshu),
+        base::BindOnce(&ShopService::AccountLoginChecked, weak_.GetWeakPtr(),
+                       id, platform),
         64 * 1024);
   }
 
-  void MerchantLoginChecked(const std::string& id,
-                            bool xiaohongshu,
-                            std::optional<std::string> body) {
+  void AccountLoginChecked(const std::string& id,
+                           AccountLoginPlatform platform,
+                           std::optional<std::string> body) {
     const auto& loader = *loaders_.at(id).loader;
     const auto* response = loader.ResponseInfo();
     const int status = response && response->headers
                            ? response->headers->response_code()
                            : 0;
-    if (xiaohongshu) {
+    const bool valid = body && loader.NetError() == net::OK;
+    if (platform == AccountLoginPlatform::kXiaohongshu) {
       FinishSessionCheck(id, "xiaohongshu", "xiaohongshu-ark-seller-info",
-                         body && loader.NetError() == net::OK
-                             ? ParseXiaohongshuMerchantLogin(status, *body)
+                         valid ? ParseXiaohongshuMerchantLogin(status, *body)
+                               : "unknown",
+                         status);
+      return;
+    }
+    if (platform == AccountLoginPlatform::kAlibaba1688) {
+      FinishSessionCheck(id, "1688", "1688-storefront-account",
+                         valid && status == 200
+                             ? ParseAlibaba1688AccountLogin(*body)
                              : "unknown",
                          status);
       return;
     }
     FinishSessionCheck(id, "pinduoduo", "pinduoduo-merchant-check-login",
-                       body && status == 200 && loader.NetError() == net::OK
+                       valid && status == 200
                            ? ParsePinduoduoMerchantLogin(*body)
                            : "unknown",
                        status);
@@ -3522,6 +3564,10 @@ class ShopService final : public base::SupportsUserData::Data,
     }
     if (service == kDouyinFrontCheck.service &&
         GetFrontLoginCheck(*metadata) != &kDouyinFrontCheck) {
+      Send(std::move(pending.callback), Error("LOGIN_CHECK_TARGET_CHANGED"));
+      return;
+    }
+    if (service == "1688" && !UsesAlibaba1688Verification(*metadata)) {
       Send(std::move(pending.callback), Error("LOGIN_CHECK_TARGET_CHANGED"));
       return;
     }

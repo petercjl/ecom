@@ -23,6 +23,24 @@ TEST(ShopIdentityParser, BuyerLoginRequiresSuccessfulPlatformAccountResponse) {
     EXPECT_EQ(ParseTaobaoBuyerLogin(response), "unknown") << response;
   }
 }
+TEST(ShopIdentityParser, Alibaba1688AccountLoginRequiresPlatformEvidence) {
+  EXPECT_EQ(ParseAlibaba1688AccountLogin(
+                R"(ecomLoginCheck({"success":true,"httpStatusCode":200,"model":{"userId":12345}});)"),
+            "authenticated");
+  EXPECT_EQ(ParseAlibaba1688AccountLogin(
+                R"(ecomLoginCheck({"success":true,"httpStatusCode":200}))"),
+            "signed-out");
+  for (const auto* response : {
+           R"(ecomLoginCheck({"success":false,"httpStatusCode":200}))",
+           R"(ecomLoginCheck({"success":true,"httpStatusCode":403}))",
+           R"(ecomLoginCheck({"success":true,"httpStatusCode":200,"model":{}}))",
+           R"(ecomLoginCheck({"success":true,"httpStatusCode":200,"model":{"userId":0}}))",
+           R"(otherCallback({"success":true,"httpStatusCode":200}))",
+           R"(ecomLoginCheck({"success":true,"httpStatusCode":200});alert(1);)",
+           "<html>login</html>"}) {
+    EXPECT_EQ(ParseAlibaba1688AccountLogin(response), "unknown") << response;
+  }
+}
 TEST(ShopIdentityParser, PinduoduoLoginRequiresExplicitBoolean) {
   EXPECT_EQ(ParsePinduoduoMerchantLogin(
                 R"({"success":true,"result":{"login":true}})"),

@@ -206,6 +206,31 @@ std::string ParseTaobaoBuyerLogin(std::string_view json) {
              : "unknown";
 }
 
+std::string ParseAlibaba1688AccountLogin(std::string_view jsonp) {
+  constexpr std::string_view kPrefix = "ecomLoginCheck(";
+  jsonp = base::TrimWhitespaceASCII(jsonp, base::TRIM_ALL);
+  if (jsonp.ends_with(';')) {
+    jsonp.remove_suffix(1);
+  }
+  if (!jsonp.starts_with(kPrefix) || !jsonp.ends_with(')')) {
+    return "unknown";
+  }
+  // Parse the fixed JSONP response as data without evaluating JavaScript.
+  jsonp.remove_prefix(kPrefix.size());
+  jsonp.remove_suffix(1);
+  const auto envelope = base::JSONReader::ReadDict(jsonp, base::JSON_PARSE_RFC);
+  if (!envelope || envelope->FindBool("success") != true ||
+      envelope->FindInt("httpStatusCode") != 200) {
+    return "unknown";
+  }
+  if (!envelope->Find("model")) {
+    return "signed-out";
+  }
+  const auto* model = envelope->FindDict("model");
+  return model && !IdentityId(*model, "userId").empty() ? "authenticated"
+                                                       : "unknown";
+}
+
 std::string ParsePinduoduoMerchantLogin(std::string_view json) {
   const auto envelope = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
   if (!envelope || envelope->FindBool("success") != true) {
